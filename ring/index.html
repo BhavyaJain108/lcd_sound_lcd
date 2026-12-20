@@ -70,6 +70,7 @@
       in from all sides and condenses into a globe that the figure and the
       pole stand on. It is far bigger than the screen, so only its top curve
       shows. Everything above is left white, with a little of the same texture.
+      As the globe arrives the figure and the pole begin to cast shadows on it.
   12. It takes the pole and swings up level at its top, then waves in and out
       of the screen a few times, rapidly. As it waves the camera moves up a
       little and looks down on the figure and the pole. The end result is
@@ -150,6 +151,9 @@ const GLOW_DENSITY = 0.62;                 // share of pixels lit right at a fig
 const TILT_UP   = 26, TILT_OVER = -10;     // 12: how far the camera goes up (to look down) and over, degrees
 const GLOBE     = { x: -25, r: 900, rise: 2, condense: 2.0 };   // 11: the globe the static becomes: where, how big, how far its top
                                                               // stands above the ground line (drawing px), how long it takes
+const SUN       = [-0.50, 0.80, -0.45];    // 11: where the light on the globe comes from: up, left and behind,
+                                           //     so shadows fall forward onto the part of the globe we see
+const SHADOW    = 0.62;                    // how much of the globe's light a shadow takes away
 const EYE       = 2600;                    // how far off the eye stands, drawing px
 const PIVOT     = [60, 235, 0];            // the camera moves about the place the flag will hang
 
@@ -290,7 +294,7 @@ const RIG = {
   thigh: 62.5, shin: 62.5,
   armR: 22, arm: 25.5                        // arms as thick as legs; raised, they barely clear the head
 };
-const POLE = { x: -104, r: 9, top: 366, gripLo: 268, gripHi: 336 };          // thin, and well clear to the left
+const POLE = { x: -104, r: 13, top: 366, gripLo: 268, gripHi: 336 };         // slim, and well clear to the left
 POLE.hold = POLE.x + POLE.r + 14;            // where a hand sits when it has the pole
 const DEG = Math.PI / 180;
 
@@ -589,22 +593,23 @@ void main() {
   o = texelFetch(uPrev, src, 0);
 }`;
 
-// The central figure once it can move, and the pole. Not a set of parts: one
-// surface, found by walking each pixel's line of sight until it meets the
-// smooth blend of the bones' rods. Where two rods meet they flow into each
-// other, so the body has no joints to see.
-const FIGURE_FRAG = `#version 300 es
-precision highp float;
+// The moving figure and the pole as a surface, and the camera's line of sight
+// through a pixel. Shared by the pass that draws them and the one that needs
+// to know where their shadows fall.
+const RIG_SDF = `
 uniform vec3 uMap;            // pixel -> drawing pixels on the picture plane: x offset, y offset, scale
 uniform mat3 uRot;            // the tilt of the view, turned back into the figure's own space
 uniform vec3 uPivot;          // the point the view tilts about
 uniform float uEye;           // how far off the eye stands
 uniform vec3 uJ[15];          // the joints (see rigJoints)
 uniform vec4 uPole;           // x, bottom, top, radius (0 = no pole yet)
-uniform vec4 uGlobe;          // the globe it comes up out of: middle, radius
-uniform float uOpacity, uAbsorb;
-out vec4 o;
-${METAL}
+uniform vec4 uBall;           // the globe: middle, radius
+void sight(out vec3 ro, out vec3 rd) {
+  vec2 q = uMap.xy + gl_FragCoord.xy * uMap.z;
+  vec3 eye = vec3(uPivot.xy, uEye);
+  ro = uPivot + uRot * (eye - uPivot);
+  rd = uRot * normalize(vec3(q, 0.0) - eye);
+}
 float rod(vec3 p, vec3 a, vec3 b, float r) {
   vec3 pa = p - a, ba = b - a;
   return length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0)) - r;
@@ -627,15 +632,23 @@ float body(vec3 p) {
 float pole(vec3 p) {
   if (uPole.w <= 0.0) return 1e5;
   float d = rod(p, vec3(uPole.x, uPole.y, 0.0), vec3(uPole.x, uPole.z, 0.0), uPole.w);
-  return max(d, uGlobe.w - length(p - uGlobe.xyz));    // only what is above the globe's surface
+  return max(d, uBall.w - length(p - uBall.xyz));      // only what is above the globe's surface
 }
-float scene(vec3 p) { return min(body(p), pole(p)); }
+float scene(vec3 p) { return min(body(p), pole(p)); }`;
 
+// The central figure once it can move, and the pole. Not a set of parts: one
+// surface, found by walking each pixel's line of sight until it meets the
+// smooth blend of the bones' rods. Where two rods meet they flow into each
+// other, so the body has no joints to see.
+const FIGURE_FRAG = `#version 300 es
+precision highp float;
+uniform float uOpacity, uAbsorb;
+out vec4 o;
+${METAL}
+${RIG_SDF}
 void main() {
-  vec2 q = uMap.xy + gl_FragCoord.xy * uMap.z;
-  vec3 eye = vec3(uPivot.xy, uEye);
-  vec3 ro = uPivot + uRot * (eye - uPivot);
-  vec3 rd = uRot * normalize(vec3(q, 0.0) - eye);
+  vec3 ro, rd;
+  sight(ro, rd);
 
   // nothing to find outside this box
   vec3 t0 = (vec3(-170.0, -40.0, -280.0) - ro) / rd, t1 = (vec3(400.0, 430.0, 280.0) - ro) / rd;
@@ -694,10 +707,29 @@ uniform vec2 uRes;
 uniform vec3 uLow, uHigh;
 uniform float uFloor, uGain, uDensity, uPulseAmt;
 uniform vec4 uGlobe;                                   // the static's edge: middle x, y, radius (pixels), how far condensed
+uniform vec3 uSun, uSunSeen;                           // the light on the globe: as it lies, and as the camera sees it
+uniform float uShadow;                                 // how dark the figure's shadow on it is (0 = none yet)
 uniform vec3 uPulse;                                   // a burst of particles: x, y, reach in pixels
 uniform uint uFrame;
 out vec4 o;
 ${HASH}
+${RIG_SDF}
+// How much light reaches a point on the globe past the figure and the pole:
+// 1 in the open, 0 in full shadow, soft toward the edge and softer further off.
+float sunlight(vec3 from) {
+  vec3 oc = from - vec3(70.0, 200.0, 0.0);                                // nowhere near them: in the open
+  float b = dot(oc, uSun), c = dot(oc, oc) - 360.0 * 360.0;
+  if (c > 0.0 && (b > 0.0 || b * b < c)) return 1.0;
+  float open = 1.0, t = 5.0;
+  for (int i = 0; i < 44; i++) {
+    float d = scene(from + uSun * t);
+    open = min(open, 14.0 * d / t);
+    if (open < 0.02 || t > 1100.0) break;
+    t += clamp(d, 3.0, 70.0);
+  }
+  return clamp(open, 0.0, 1.0);
+}
+
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   float t = texelFetch(uField, p, 0).r;
@@ -710,7 +742,17 @@ void main() {
   vec2 g = (gl_FragCoord.xy - uGlobe.xy) / uGlobe.z;
   float inside = 1.0 - smoothstep(-0.75, 0.75, (length(g) - 1.0) * uGlobe.z);
   vec3 round = vec3(g, sqrt(max(0.0, 1.0 - dot(g, g))));                 // the globe's surface, lit from above
-  float lit = 0.34 + 0.82 * max(dot(round, normalize(vec3(-0.35, 0.62, 0.70))), 0.0);
+  float lit = 0.60 + 0.62 * max(dot(round, uSunSeen), 0.0);
+  if (uShadow > 0.0 && inside > 0.0) {                                   // where the figure and the pole stand in its light
+    vec3 ro, rd;
+    sight(ro, rd);
+    vec3 oc = ro - uBall.xyz;
+    float b = dot(oc, rd), h = b * b - dot(oc, oc) + uBall.w * uBall.w;
+    if (h > 0.0) {
+      vec3 on = ro + rd * (-b - sqrt(h));
+      lit *= 1.0 - uShadow * (1.0 - sunlight(on + normalize(on - uBall.xyz) * 1.5));
+    }
+  }
   field *= mix(1.0, lit, uGlobe.w);
   vec3 white = vec3(0.965) - 0.085 * (1.0 - t);
   field = mix(white, field, inside);
@@ -751,14 +793,15 @@ function program(vert, frag, names) {
 }
 const BODY  = program(VERT, FRAG, ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
   'uGrad', 'uSpin', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve', 'uSheen', 'uHalo']);
-const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uGlobe', 'uOpacity', 'uAbsorb']);
+const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uOpacity', 'uAbsorb']);
 const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uCenter', 'uLocal', 'uUV', 'uAngle', 'uUnit', 'uScale', 'uTex',
   'uOpacity', 'uAbsorb', 'uPart', 'uGone']);
 const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR', 'uFirst']);
 const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain',
-  'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe']);
+  'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow',
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -1115,21 +1158,23 @@ function render(t) {
     }
     drawMesh(lathe, body, { clip: pr < 1, grad, spin });
   }
+  // the moving body, the pole and the globe, as both passes below need them
+  const up = phase(t, T_POLE, POLE_RISE), poleTop = POLE.top * (0.3 * up + 0.7 * smooth(up));
+  const joints = moving > 0 ? rigJoints(t).flat() : null;                // 10, 12 — the body
+  const rigUniforms = to => {
+    gl.uniform3f(to.uMap, mapX, mapY, scale);
+    gl.uniformMatrix3fv(to.uRot, false, [cam[0], cam[4], cam[8], cam[1], cam[5], cam[9], cam[2], cam[6], cam[10]]);
+    gl.uniform3fv(to.uPivot, PIVOT);
+    gl.uniform1f(to.uEye, EYE);
+    gl.uniform3fv(to.uJ, joints);
+    gl.uniform4f(to.uPole, POLE.x, poleTop - POLE.top - 60, poleTop, up > 0 ? POLE.r : 0);   // 11 — the pole comes up
+    gl.uniform4f(to.uBall, GLOBE.x, GLOBE.rise - GLOBE.r, 0, GLOBE.r);
+  };
   if (moving > 0) {
     gl.bindVertexArray(bareVao);
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
     gl.useProgram(FIGURE.prog);
-    gl.uniform3f(FIGURE.uMap, mapX, mapY, scale);
-    gl.uniformMatrix3fv(FIGURE.uRot, false, [cam[0], cam[4], cam[8], cam[1], cam[5], cam[9], cam[2], cam[6], cam[10]]);
-    gl.uniform3fv(FIGURE.uPivot, PIVOT);
-    gl.uniform1f(FIGURE.uEye, EYE);
-
-    // 11 — the pole comes up out of the ground
-    const up = phase(t, T_POLE, POLE_RISE), top = POLE.top * (0.3 * up + 0.7 * smooth(up));
-    gl.uniform4f(FIGURE.uPole, POLE.x, top - POLE.top - 60, top, up > 0 ? POLE.r : 0);
-    gl.uniform4f(FIGURE.uGlobe, GLOBE.x, GLOBE.rise - GLOBE.r, 0, GLOBE.r);
-
-    gl.uniform3fv(FIGURE.uJ, rigJoints(t).flat());      // 10, 12 — the body
+    rigUniforms(FIGURE);
     gl.uniform1f(FIGURE.uOpacity, moving);
     gl.uniform1f(FIGURE.uAbsorb, ABSORB);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1178,6 +1223,13 @@ function render(t) {
   gl.uniform3fv(SHOW.uPulse, pulse);
   gl.uniform1f(SHOW.uPulseAmt, pulseAmt);
   gl.uniform4fv(SHOW.uGlobe, globePx);
+  const sun = v3.mul(SUN, 1 / v3.len(SUN));
+  gl.uniform3fv(SHOW.uSun, sun);
+  gl.uniform3f(SHOW.uSunSeen, cam[0] * sun[0] + cam[4] * sun[1] + cam[8] * sun[2],
+    cam[1] * sun[0] + cam[5] * sun[1] + cam[9] * sun[2], cam[2] * sun[0] + cam[6] * sun[1] + cam[10] * sun[2]);
+  const shadow = joints ? SHADOW * globePx[3] : 0;      // 11 — shadows come in with the globe
+  gl.uniform1f(SHOW.uShadow, shadow);
+  if (shadow > 0) rigUniforms(SHOW);
   gl.uniform2f(SHOW.uRes, W, HGT);
   gl.uniform3fv(SHOW.uLow, DIM_LOW);
   gl.uniform3fv(SHOW.uHigh, DIM_HIGH);
