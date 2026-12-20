@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ring</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; }
+  #ring { position: fixed; left: 50%; top: 50%; width: 0; height: 0; opacity: 0;
+          pointer-events: none; transform-origin: 0 0; will-change: transform, opacity; }
+  #ring img { position: absolute; display: block; user-select: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ring"></div>
+<!--
+  Ring — animation built from ring.png (sketch + instructions).
+
+  Every figure is a crop of the drawing (see crop_figures.py, figures/ and
+  figures.js). The eight ring figures are shown as those crops. The central
+  figure is the central crop's own outline, measured row by row here and
+  revolved; nothing is redrawn by hand.
+
+  1. The central figure is revolved around its vertical axis (a lathe), so it
+     is symmetric when seen from head to feet.
+  2. It rises out of the ground with a glass reflection: dark reflective metal
+     with a head-to-toe gradient; the reflection is a third of the body long and
+     fades into white.
+  3. Once risen it settles into a dark metallic monochrome and the reflection
+     dissolves with a slight ripple.
+  4. It spins once on its vertical axis, slow to fast (visible through the sheen).
+  5. As the spin completes, the circle of eight figures shoots out, fading in.
+     It starts just clear of the central figure and never overlaps it.
+  6. Ring (clockwise) and central figure turn once more together, slow-fast-slow.
+
+  Click / tap / space: replay.   ?loop  loops.   ?t=<seconds>  freezes a frame.
+  No dependencies; plain WebGL2 for the central figure, <img> for the ring.
+-->
+<script src="figures.js"></script>
+<script>
+'use strict';
+
+/* ------------------------------------------------------------------ timing */
+const DUR = {
+  lead:   0.5,   // empty white before anything happens
+  rise:   4.2,   // 2: rise out of the ground
+  settle: 2.2,   // 3: gradient -> monochrome, reflection ripples away
+  spin:   3.4,   // 4: one slow-to-fast spin
+  shoot:  0.8,   // 5: ring shoots out
+  turn:   4.6,   // 6: ring + centre, one more turn
+  hold:   3.0    // rest on the final mark (only matters with ?loop)
+};
+const SHOOT_LEAD = 0.22;  // ring starts leaving this long before the spin lands
+
+const T_RISE   = DUR.lead;
+const T_SETTLE = T_RISE + DUR.rise;
+const T_SPIN   = T_SETTLE + DUR.settle;
+const T_SHOOT  = T_SPIN + DUR.spin - SHOOT_LEAD;
+const T_TURN   = T_SHOOT + DUR.shoot;
+const T_END    = T_TURN + DUR.turn;
+
+/* ------------------------------------------------------------------ layout */
+// Everything is placed from the drawing. Lengths below are in units of
+// (central figure height / 2.25); FIG holds source pixels.
+const FIG    = window.RING_FIGURES;
+const RING_N = FIG.ring.length;
+let UNIT, H, GROUND, AXIS_X, REFL_LEN, VIEW_HALF;   // set once the central crop is measured
+
+/* ------------------------------------------------------------------ easing */
+const clamp01 = x => Math.min(1, Math.max(0, x));
+const phase = (t, start, dur) => clamp01((t - start) / dur);
+const smooth = x => x * x * (3 - 2 * x);
+const easeInOutCubic = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const easeOutCubic = x => 1 - Math.pow(1 - x, 3);
+const easeOutQuart = x => 1 - Math.pow(1 - x, 4);
+
+// Slow-to-fast spin: speed keeps building, then lands in a short, firm stop.
+const spinCurve = (() => {
+  const N = 400, BRAKE = 0.9, tab = new Float32Array(N + 1);
+  const vel = u => u < BRAKE
+    ? Math.pow(u, 2.3)
+    : Math.pow(BRAKE, 2.3) * Math.pow(1 - smooth((u - BRAKE) / (1 - BRAKE)), 1.2);
+  let acc = 0;
+  for (let i = 1; i <= N; i++) { acc += (vel((i - 1) / N) + vel(i / N)) / 2; tab[i] = acc; }
+  return u => {
+    const x = clamp01(u) * N, i = Math.min(N - 1, Math.floor(x)), f = x - i;
+    return (tab[i] + (tab[i + 1] - tab[i]) * f) / acc;
+  };
+})();
+
+/* ---------------------------------------------------------------- geometry */
+// Outline of the central crop as (radius, height) in source pixels, feet to
+// head: for every pixel row, half the distance between its outer edges.
+function measureFigure(image) {
+  const w = image.naturalWidth, h = image.naturalHeight;
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.drawImage(image, 0, 0);
+  const px = cx.getImageData(0, 0, w, h).data;
+  const al = (x, y) => (x < 0 || x >= w) ? 0 : px[(y * w + x) * 4 + 3];
+
+  const rows = [];
+  for (let y = 0; y < h; y++) {
+    let l = 0, r = w - 1;
+    while (l < w && al(l, y) < 128) l++;
+    if (l === w) continue;
+    while (al(r, y) < 128) r--;
+    // edges to a fraction of a pixel: where the ink crosses half coverage
+    const le = l + 0.5 - (al(l, y) - 128) / Math.max(1, al(l, y) - al(l - 1, y));
+    const re = r + 0.5 + (al(r, y) - 128) / Math.max(1, al(r, y) - al(r + 1, y));
+    rows.push({ y, half: (re - le) / 2, mid: (re + le) / 2 });
+  }
+  const top = rows[0].y, bottom = rows[rows.length - 1].y + 1;
+  const axis = rows.reduce((a, r) => a + r.mid * r.half, 0) / rows.reduce((a, r) => a + r.half, 0);
+
+  // take the pixel staircase off the outline without moving it
+  let half = rows.map(r => r.half);
+  for (let pass = 0; pass < 2; pass++)
+    half = half.map((v, i) => (half[Math.max(0, i - 1)] + 2 * v + half[Math.min(half.length - 1, i + 1)]) / 4);
+
+  const pts = [[0, 0]];
+  for (let i = rows.length - 1; i >= 0; i--) pts.push([half[i], bottom - (rows[i].y + 0.5)]);
+  pts.push([0, bottom - top]);
+  return { pts, axis, top, bottom, height: bottom - top };
+}
+
+// same outline, resampled at even spacing so ripple / shading stay smooth
+function resample(pts, step) {
+  const out = [pts[0]];
+  let carry = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [r0, y0] = pts[i - 1], [r1, y1] = pts[i];
+    const len = Math.hypot(r1 - r0, y1 - y0);
+    if (len === 0) continue;
+    let d = step - carry;
+    while (d <= len) { const f = d / len; out.push([r0 + (r1 - r0) * f, y0 + (y1 - y0) * f]); d += step; }
+    carry = (carry + len) % step;
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
+function buildLathe(profile, segs) {
+  const rings = profile.length, pos = [], nor = [], idx = [];
+  for (let i = 0; i < rings; i++) {
+    const a = profile[Math.max(0, i - 3)], b = profile[Math.min(rings - 1, i + 3)];
+    let nr = b[1] - a[1], ny = -(b[0] - a[0]);
+    const l = Math.hypot(nr, ny) || 1; nr /= l; ny /= l;
+    const [r, y] = profile[i];
+    for (let j = 0; j <= segs; j++) {
+      const p = j / segs * Math.PI * 2, c = Math.cos(p), s = Math.sin(p);
+      pos.push(r * c, y, r * s);
+      nor.push(nr * c, ny, nr * s);
+    }
+  }
+  const w = segs + 1;
+  for (let i = 0; i < rings - 1; i++) for (let j = 0; j < segs; j++) {
+    const a = i * w + j, b = a + 1, c = a + w, d = c + 1;
+    idx.push(a, c, b, b, c, d);   // counter-clockwise seen from outside
+  }
+  return { pos: new Float32Array(pos), nor: new Float32Array(nor), idx: new Uint32Array(idx) };
+}
+
+/* ------------------------------------------------------------------ matrices */
+const M = {
+  ident: () => [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1],
+  mul(a, b) {
+    const o = new Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++)
+      o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    return o;
+  },
+  translate: (x, y, z) => [1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1],
+  scale: (x, y, z) => [x,0,0,0, 0,y,0,0, 0,0,z,0, 0,0,0,1],
+  rotY: a => { const c = Math.cos(a), s = Math.sin(a); return [c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]; },
+  rotZ: a => { const c = Math.cos(a), s = Math.sin(a); return [c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1]; },
+  ortho: (hw, hh, depth) => [1/hw,0,0,0, 0,1/hh,0,0, 0,0,-1/depth,0, 0,0,0,1]
+};
+
+/* ------------------------------------------------------------------- shaders */
+const VERT = `#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNor;
+uniform mat4 uModel, uVP;
+uniform float uMirror, uGround, uRipple, uTime, uHeight;
+out vec3 vN, vW;
+out float vV;
+void main() {
+  vec4 w = uModel * vec4(aPos, 1.0);
+  if (uMirror > 0.5) {                       // the reflection wobbles as it dissolves
+    float d = max(uGround - w.y, 0.0);
+    float grip = smoothstep(0.0, 0.10, d);
+    w.x += uRipple * grip * (sin(d * 30.0 - uTime * 6.5) + 0.45 * sin(d * 71.0 - uTime * 10.0 + 1.3));
+  }
+  vN = mat3(uModel) * aNor;
+  vW = w.xyz;
+  vV = aPos.y / uHeight;                     // 0 at the feet, 1 at the head
+  gl_Position = uVP * w;
+}`;
+
+const FRAG = `#version 300 es
+precision highp float;
+in vec3 vN, vW;
+in float vV;
+uniform float uMirror, uGround, uClip, uTime;
+uniform float uGrad, uAlpha, uSpin, uSheen;
+uniform float uReflLen, uReflFade, uDissolve;
+out vec4 outColor;
+
+const float PI = 3.14159265, TAU = 6.2831853;
+
+// soft light strip centred on angle c, half-width w
+float band(float a, float c, float w) {
+  float d = abs(mod(a - c + PI, TAU) - PI);
+  float k = 1.0 - smoothstep(0.0, w, d);
+  return k * k;
+}
+
+void main() {
+  if (uMirror > 0.5) { if (vW.y > uGround) discard; }
+  else if (uClip > 0.5 && vW.y < uGround) discard;
+
+  vec3 N = normalize(vN);
+  vec3 R = reflect(vec3(0.0, 0.0, -1.0), N);     // camera looks straight down -z
+  float az = atan(R.x, R.z);
+  float front = smoothstep(-0.10, 0.50, R.z);    // nothing bright behind: edges stay dark
+  float side = 1.0 - smoothstep(0.55, 0.95, abs(R.y));
+
+  // fixed studio: key strip, thin fill strip, overhead panel, glow off the white floor
+  float keyY  = smoothstep(-0.95, -0.35, R.y) * (1.0 - smoothstep(0.50, 0.90, R.y));
+  float key   = (0.72 * band(az, -0.62, 0.30) + 0.16 * band(az, -0.55, 1.15)) * keyY;
+  float fill  = (0.26 * band(az, 1.02, 0.17) + 0.07 * band(az, 0.95, 0.80)) * side;
+  float top   = smoothstep(0.60, 0.93, R.y) * front;
+  float floorGlow = smoothstep(-0.50, -0.97, R.y) * front;
+  float env = key + fill + 0.55 * top + 0.16 * floorGlow;
+
+  // faint streaks that belong to the body, so its spin can be read
+  float a2 = az - uSpin;
+  float sheen = 0.50 * band(a2, 2.25, 0.36) + 0.30 * band(a2, 0.55, 0.60)
+              + 0.24 * band(a2, -1.45, 0.85) + 0.42 * band(a2, -2.80, 0.24);
+  env += uSheen * sheen * front * side;
+
+  // body tone: head-to-toe gradient while rising, one dark tone once settled
+  float g = smoothstep(0.0, 1.0, vV);
+  float tone = mix(0.035, mix(0.015, 0.46, g * g * 0.35 + g * 0.65), uGrad);
+  float facing = max(N.z, 0.0);
+  float body = tone * (0.50 + 0.50 * facing);
+  float gloss = mix(0.82, 1.0, uGrad * g);
+
+  vec3 col = vec3(body) + env * gloss * vec3(0.93, 0.96, 1.0);
+  col = min(col, vec3(1.0));
+
+  float alpha = uAlpha;
+  if (uMirror > 0.5) {
+    // same colour where body and reflection meet, gone a third of a body below
+    float d = uGround - vW.y;
+    float k = pow(1.0 - clamp(d / uReflLen, 0.0, 1.0), 1.6);
+    float rings = 0.5 + 0.5 * sin(d * 46.0 - uTime * 8.0);
+    k *= uReflFade * (1.0 - uDissolve * 0.75 * rings);
+    col = mix(vec3(1.0), col, clamp(k, 0.0, 1.0));
+  }
+  outColor = vec4(col, alpha);
+}`;
+
+/* --------------------------------------------------------------------- setup */
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, premultipliedAlpha: false });
+if (!gl) {
+  document.body.textContent = 'This animation needs WebGL2.';
+  throw new Error('WebGL2 unavailable');
+}
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+
+const U = {};
+for (const n of ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
+                 'uGrad', 'uAlpha', 'uSpin', 'uSheen', 'uReflLen', 'uReflFade', 'uDissolve'])
+  U[n] = gl.getUniformLocation(prog, n);
+
+let mesh;
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+const attr = (loc, data) => {
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+};
+gl.clearColor(1, 1, 1, 1);
+gl.enable(gl.CULL_FACE);
+gl.depthFunc(gl.LEQUAL);
+gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
+  const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, w, h);
+  const aspect = w / h;
+  const hh = aspect >= 1 ? VIEW_HALF : VIEW_HALF / aspect;
+  gl.uniformMatrix4fv(U.uVP, false, M.ortho(hh * aspect, hh, 20));
+  return canvas.clientHeight / (2 * hh) / UNIT;     // CSS pixels per source pixel
+}
+
+// ring: the eight crops, laid out exactly as drawn around the ring centre
+const ringEl = document.getElementById('ring');
+const ringImgs = FIG.ring.map(f => {
+  const im = new Image();
+  im.src = f.src; im.alt = ''; im.draggable = false;
+  im.style.left = f.x + 'px';
+  im.style.top = f.y + 'px';
+  im.style.width = f.w + 'px';
+  im.style.height = f.h + 'px';
+  ringEl.appendChild(im);
+  return im;
+});
+
+function drawFigure(model, o) {
+  gl.uniformMatrix4fv(U.uModel, false, model);
+  gl.uniform1f(U.uMirror, o.mirror ? 1 : 0);
+  gl.uniform1f(U.uClip, o.clip ? 1 : 0);
+  gl.uniform1f(U.uGrad, o.grad || 0);
+  gl.uniform1f(U.uAlpha, o.alpha === undefined ? 1 : o.alpha);
+  gl.uniform1f(U.uSpin, o.spin || 0);
+  gl.uniform1f(U.uSheen, o.sheen || 0);
+  gl.uniform1f(U.uRipple, o.ripple || 0);
+  gl.uniform1f(U.uReflFade, o.reflFade || 0);
+  gl.uniform1f(U.uDissolve, o.dissolve || 0);
+  gl.drawElements(gl.TRIANGLES, mesh.idx.length, gl.UNSIGNED_INT, 0);
+}
+
+/* --------------------------------------------------------------------- frame */
+function render(t) {
+  const scale = resize();
+  gl.uniform1f(U.uTime, t);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  // 2 — rise
+  const pr = phase(t, T_RISE, DUR.rise);
+  const rise = 0.35 * pr + 0.65 * smooth(pr);
+  const lift = -(H + 0.02) * (1 - rise);
+
+  // 3 — settle
+  const ps = phase(t, T_SETTLE, DUR.settle);
+  const grad = 1 - smooth(clamp01(ps / 0.7));
+  const reflFade = 1 - smooth(clamp01((ps - 0.12) / 0.88));
+  const ripple = 0.05 * Math.pow(ps, 0.8);
+
+  // 4 + 6 — spin, then one more turn together with the ring
+  const pt = phase(t, T_TURN, DUR.turn);
+  const turn = easeInOutCubic(pt);
+  const spin = Math.PI * 2 * (spinCurve(phase(t, T_SPIN, DUR.spin)) + turn);
+
+  // 5 — ring shoots out and fades in, from just clear of the central figure
+  const pk = phase(t, T_SHOOT, DUR.shoot);
+  const inset = FIG.shootFrom * (1 - easeOutQuart(pk));     // source pixels short of its place
+  ringEl.style.opacity = pk > 0 ? easeOutCubic(pk) : 0;
+  ringEl.style.transform = `scale(${scale}) rotate(${360 * turn}deg)`;   // clockwise
+  for (let k = 0; k < RING_N; k++) {
+    const d = FIG.ring[k].dir;
+    ringImgs[k].style.transform = `translate(${-d[0] * inset}px, ${-d[1] * inset}px)`;
+  }
+  if (t < T_RISE) return;
+
+  gl.enable(gl.DEPTH_TEST);
+  const body = M.mul(M.translate(AXIS_X, GROUND + lift, 0), M.rotY(spin));
+  const rising = pr < 1;
+
+  if (reflFade > 0.001) {
+    const mirror = M.mul(M.translate(0, GROUND, 0), M.mul(M.scale(1, -1, 1), M.translate(0, -GROUND, 0)));
+    gl.frontFace(gl.CW);                              // mirroring flips the winding
+    drawFigure(M.mul(mirror, body), { mirror: true, grad, spin, sheen: 1, ripple, reflFade, dissolve: ps });
+    gl.frontFace(gl.CCW);
+  }
+  drawFigure(body, { clip: rising, grad, spin, sheen: 1 });
+}
+
+/* ---------------------------------------------------------------------- loop */
+const params = new URLSearchParams(location.search);
+const LOOP = params.has('loop');
+const FREEZE = params.has('t') ? parseFloat(params.get('t')) : null;
+
+let t0 = null;
+const restart = () => { t0 = null; };
+canvas.addEventListener('click', restart);
+addEventListener('keydown', e => { if (e.code === 'Space' || e.key === 'r') { e.preventDefault(); restart(); } });
+
+function tick(now) {
+  if (FREEZE !== null) {
+    render(FREEZE);
+  } else {
+    if (t0 === null) t0 = now;
+    let t = (now - t0) / 1000;
+    if (LOOP && t > T_END + DUR.hold) { t0 = now; t = 0; }
+    render(Math.min(t, T_END));
+  }
+  requestAnimationFrame(tick);
+}
+
+async function init() {
+  const centre = new Image();
+  centre.src = FIG.center.src;
+  await Promise.all([centre, ...ringImgs].map(im => im.decode()));
+
+  const fig = measureFigure(centre);
+  UNIT      = fig.height / 2.25;
+  H         = fig.height / UNIT;
+  AXIS_X    = (FIG.center.x + fig.axis) / UNIT;
+  GROUND    = -(FIG.center.y + fig.bottom) / UNIT;   // glass plane at the drawn feet
+  REFL_LEN  = H / 3;
+  VIEW_HALF = FIG.ringOuter * 1.32 / UNIT;
+
+  mesh = buildLathe(resample(fig.pts, 1).map(([r, y]) => [r / UNIT, y / UNIT]), 128);
+  attr(0, mesh.pos);
+  attr(1, mesh.nor);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.idx, gl.STATIC_DRAW);
+  gl.uniform1f(U.uHeight, H);
+  gl.uniform1f(U.uGround, GROUND);
+  gl.uniform1f(U.uReflLen, REFL_LEN);
+
+  requestAnimationFrame(tick);
+}
+init();
+</script>
+</body>
+</html>
