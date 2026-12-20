@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring</title>
+<meta name="claude:search" content="Ring is a short generative animation on a dim field of moving static. A dark, light-absorbing figure rises out of the ground with a glass reflection, spins, and a circle of eight figures shoots out around it and turns clockwise. Tap to replay. Also describable as a motion logo, WebGL noise piece or pixel-field animation.">
 <style>
   html, body { margin: 0; height: 100%; background: #070708; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; image-rendering: pixelated; }
@@ -458,7 +459,7 @@ function resize() {
     reseed();
   }
   const aspect = w / h;
-  const hh = aspect >= 1 ? VIEW_HALF : VIEW_HALF / aspect;
+  const hh = aspect >= 1 ? VIEW_HALF : VIEW_HALF * 0.86 / aspect;   // upright screens: fill more of the width
   viewProj = M.ortho(hh * aspect, hh, 20);
 }
 
