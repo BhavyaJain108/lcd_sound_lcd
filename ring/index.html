@@ -5,29 +5,32 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #fff; overflow: hidden; }
-  canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; }
-  #ring { position: fixed; left: 50%; top: 50%; width: 0; height: 0; opacity: 0;
-          pointer-events: none; transform-origin: 0 0; will-change: transform, opacity; }
-  #ring img { position: absolute; display: block; user-select: none; }
+  html, body { margin: 0; height: 100%; background: #070708; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; image-rendering: pixelated; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="ring"></div>
 <!--
   Ring — animation built from ring.png (sketch + instructions).
 
   Every figure is a crop of the drawing (see crop_figures.py, figures/ and
-  figures.js). The eight ring figures are shown as those crops. The central
-  figure is the central crop's own outline, measured row by row here and
-  revolved; nothing is redrawn by hand.
+  figures.js). The eight ring figures are those crops. The central figure is
+  the central crop's own outline, measured row by row here and revolved;
+  nothing is redrawn by hand.
+
+  The screen is a dim field of static, after the Interplanetary piece: a cloud
+  of pixels that keep stealing each other's value. Nothing is painted on it.
+  A figure is only a place where the same static is flipped and held down
+  almost to black, so it surfaces through the noise instead of sitting on it.
+  The material takes in nearly all light; what little it gives back shows as
+  slightly brighter static.
 
   1. The central figure is revolved around its vertical axis (a lathe), so it
      is symmetric when seen from head to feet.
-  2. It rises out of the ground with a glass reflection: dark reflective metal
-     with a head-to-toe gradient; the reflection is a third of the body long and
-     fades into white.
+  2. It rises out of the ground with a glass reflection: a head-to-toe gradient
+     from reflective metal down to the absorbing dark; the reflection is a
+     third of the body long and fades into the field.
   3. Once risen it settles into a dark metallic monochrome and the reflection
      dissolves with a slight ripple.
   4. It spins once on its vertical axis, slow to fast (visible through the sheen).
@@ -36,7 +39,7 @@
   6. Ring (clockwise) and central figure turn once more together, slow-fast-slow.
 
   Click / tap / space: replay.   ?loop  loops.   ?t=<seconds>  freezes a frame.
-  No dependencies; plain WebGL2 for the central figure, <img> for the ring.
+  No dependencies; plain WebGL2.
 -->
 <script src="figures.js"></script>
 <script>
@@ -44,7 +47,7 @@
 
 /* ------------------------------------------------------------------ timing */
 const DUR = {
-  lead:   0.5,   // empty white before anything happens
+  lead:   0.8,   // static alone before anything happens
   rise:   4.2,   // 2: rise out of the ground
   settle: 2.2,   // 3: gradient -> monochrome, reflection ripples away
   spin:   3.4,   // 4: one slow-to-fast spin
@@ -61,9 +64,19 @@ const T_SHOOT  = T_SPIN + DUR.spin - SHOOT_LEAD;
 const T_TURN   = T_SHOOT + DUR.shoot;
 const T_END    = T_TURN + DUR.turn;
 
+/* -------------------------------------------------------------------- look */
+const PIXEL     = 1;                       // CSS pixels per pixel of static
+const RADIUS    = 60;                      // how far a pixel reaches to steal a value
+const SWITCH    = Math.pow(10, -0.5);      // chance per frame that it does (~32%)
+const DIM_LOW   = [0.016, 0.017, 0.020];   // the two ends of the dim field
+const DIM_HIGH  = [0.290, 0.300, 0.325];
+const FIG_FLOOR = 0.13;                    // share of the field an absorbing body lets through
+const FIG_GAIN  = 2.6;                     // how strongly its faint reflections lift the static
+const ABSORB    = 0.26;                    // share of light the settled material gives back
+
 /* ------------------------------------------------------------------ layout */
 // Everything is placed from the drawing. Lengths below are in units of
-// (central figure height / 2.25); FIG holds source pixels.
+// (central figure height / 2.25); FIG holds drawing pixels.
 const FIG    = window.RING_FIGURES;
 const RING_N = FIG.ring.length;
 let UNIT, H, GROUND, AXIS_X, REFL_LEN, VIEW_HALF;   // set once the central crop is measured
@@ -91,7 +104,7 @@ const spinCurve = (() => {
 })();
 
 /* ---------------------------------------------------------------- geometry */
-// Outline of the central crop as (radius, height) in source pixels, feet to
+// Outline of the central crop as (radius, height) in drawing pixels, feet to
 // head: for every pixel row, half the distance between its outer edges.
 function measureFigure(image) {
   const w = image.naturalWidth, h = image.naturalHeight;
@@ -166,7 +179,6 @@ function buildLathe(profile, segs) {
 
 /* ------------------------------------------------------------------ matrices */
 const M = {
-  ident: () => [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1],
   mul(a, b) {
     const o = new Array(16);
     for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++)
@@ -176,11 +188,12 @@ const M = {
   translate: (x, y, z) => [1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1],
   scale: (x, y, z) => [x,0,0,0, 0,y,0,0, 0,0,z,0, 0,0,0,1],
   rotY: a => { const c = Math.cos(a), s = Math.sin(a); return [c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]; },
-  rotZ: a => { const c = Math.cos(a), s = Math.sin(a); return [c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1]; },
   ortho: (hw, hh, depth) => [1/hw,0,0,0, 0,1/hh,0,0, 0,0,-1/depth,0, 0,0,0,1]
 };
 
 /* ------------------------------------------------------------------- shaders */
+// The central figure. It is drawn on its own, not onto the screen: rgb is the
+// light it gives back, alpha how much of the pixel it covers.
 const VERT = `#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
@@ -206,7 +219,7 @@ precision highp float;
 in vec3 vN, vW;
 in float vV;
 uniform float uMirror, uGround, uClip, uTime;
-uniform float uGrad, uAlpha, uSpin, uSheen;
+uniform float uGrad, uSpin, uSheen, uAbsorb;
 uniform float uReflLen, uReflFade, uDissolve;
 out vec4 outColor;
 
@@ -229,7 +242,7 @@ void main() {
   float front = smoothstep(-0.10, 0.50, R.z);    // nothing bright behind: edges stay dark
   float side = 1.0 - smoothstep(0.55, 0.95, abs(R.y));
 
-  // fixed studio: key strip, thin fill strip, overhead panel, glow off the white floor
+  // fixed studio: key strip, thin fill strip, overhead panel, glow off the floor
   float keyY  = smoothstep(-0.95, -0.35, R.y) * (1.0 - smoothstep(0.50, 0.90, R.y));
   float key   = (0.72 * band(az, -0.62, 0.30) + 0.16 * band(az, -0.55, 1.15)) * keyY;
   float fill  = (0.26 * band(az, 1.02, 0.17) + 0.07 * band(az, 0.95, 0.80)) * side;
@@ -243,112 +256,257 @@ void main() {
               + 0.24 * band(a2, -1.45, 0.85) + 0.42 * band(a2, -2.80, 0.24);
   env += uSheen * sheen * front * side;
 
-  // body tone: head-to-toe gradient while rising, one dark tone once settled
+  // head-to-toe gradient while rising: reflective at the head, absorbing at
+  // the feet. Once settled the whole body swallows nearly all light.
   float g = smoothstep(0.0, 1.0, vV);
-  float tone = mix(0.035, mix(0.015, 0.46, g * g * 0.35 + g * 0.65), uGrad);
+  float tone = mix(0.004, mix(0.004, 0.40, g * g * 0.35 + g * 0.65), uGrad);
   float facing = max(N.z, 0.0);
   float body = tone * (0.50 + 0.50 * facing);
-  float gloss = mix(0.82, 1.0, uGrad * g);
+  float gloss = mix(uAbsorb, 1.0, uGrad * g);
 
-  vec3 col = vec3(body) + env * gloss * vec3(0.93, 0.96, 1.0);
-  col = min(col, vec3(1.0));
+  vec3 col = min(vec3(body) + env * gloss, vec3(1.0));
 
-  float alpha = uAlpha;
+  float a = 1.0;
   if (uMirror > 0.5) {
     // same colour where body and reflection meet, gone a third of a body below
     float d = uGround - vW.y;
     float k = pow(1.0 - clamp(d / uReflLen, 0.0, 1.0), 1.6);
     float rings = 0.5 + 0.5 * sin(d * 46.0 - uTime * 8.0);
-    k *= uReflFade * (1.0 - uDissolve * 0.75 * rings);
-    col = mix(vec3(1.0), col, clamp(k, 0.0, 1.0));
+    a = clamp(k * uReflFade * (1.0 - uDissolve * 0.75 * rings), 0.0, 1.0);
   }
-  outColor = vec4(col, alpha);
+  outColor = vec4(col * a, a);
+}`;
+
+// A ring figure: the crop itself, as pure coverage (it gives back no light).
+const CROP_VERT = `#version 300 es
+uniform mat4 uVP;
+uniform vec4 uRect;        // crop corner and size in the drawing, relative to the ring centre
+uniform vec2 uShift;
+uniform float uAngle, uUnit;
+out vec2 vUV;
+void main() {
+  vec2 uv = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+  vec2 p = uRect.xy + uv * uRect.zw + uShift;          // drawing pixels, y down
+  float c = cos(uAngle), s = sin(uAngle);
+  p = vec2(p.x * c - p.y * s, p.x * s + p.y * c);      // clockwise on screen
+  vUV = uv;
+  gl_Position = uVP * vec4(p.x / uUnit, -p.y / uUnit, 0.0, 1.0);
+}`;
+const CROP_FRAG = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform float uOpacity;
+in vec2 vUV;
+out vec4 o;
+void main() { o = vec4(0.0, 0.0, 0.0, texture(uTex, vUV).a * uOpacity); }`;
+
+// One triangle over the whole screen, for the passes below.
+const FULL_VERT = `#version 300 es
+void main() {
+  gl_Position = vec4(float((gl_VertexID << 1) & 2) * 2.0 - 1.0, float(gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const HASH = `
+uvec3 pcg3d(uvec3 v) {
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return v;
+}`;
+
+// The starting cloud: smooth billows, stretched until they reach both ends.
+const SEED_FRAG = `#version 300 es
+precision highp float; precision highp int;
+uniform uint uSeed;
+uniform vec2 uRes;
+out vec4 o;
+${HASH}
+float lattice(ivec2 q, uint s) { return float(pcg3d(uvec3(uvec2(q + 4096), s)).x) / 4294967296.0; }
+float vnoise(vec2 p, uint s) {
+  ivec2 i = ivec2(floor(p));
+  vec2 f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(lattice(i, s), lattice(i + ivec2(1, 0), s), u.x),
+             mix(lattice(i + ivec2(0, 1), s), lattice(i + ivec2(1, 1), s), u.x), u.y);
+}
+void main() {
+  vec2 p = gl_FragCoord.xy / (min(uRes.x, uRes.y) / 3.0);
+  float t = 0.53 * vnoise(p, uSeed) + 0.30 * vnoise(p * 2.3, uSeed + 1u) + 0.17 * vnoise(p * 5.1, uSeed + 2u);
+  t = clamp((t - 0.5) * 2.2 + 0.5, 0.0, 1.0);
+  o = vec4(vec3(t * t * (3.0 - 2.0 * t)), 1.0);
+}`;
+
+// The churn: now and then a pixel takes the value of another one nearby.
+const CHURN_FRAG = `#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D uPrev;
+uniform uint uFrame;
+uniform float uRadius, uSwitch;
+out vec4 o;
+${HASH}
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), src = p;
+  vec3 r = vec3(pcg3d(uvec3(uvec2(p), uFrame))) / 4294967296.0;
+  if (r.x < uSwitch) {
+    float a = r.y * 6.2831853, d = uRadius * sqrt(r.z);
+    src = clamp(p + ivec2(round(vec2(cos(a), sin(a)) * d)), ivec2(0), textureSize(uPrev, 0) - 1);
+  }
+  o = texelFetch(uPrev, src, 0);
+}`;
+
+// What reaches the screen: the dim field, and inside a figure the same field
+// flipped end for end and held down by how little light the body returns.
+const SHOW_FRAG = `#version 300 es
+precision highp float;
+uniform sampler2D uField, uFig;
+uniform vec2 uRes;
+uniform vec3 uLow, uHigh;
+uniform float uFloor, uGain;
+out vec4 o;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  float t = texelFetch(uField, p, 0).r;
+  vec4 fig = texelFetch(uFig, p, 0);
+  vec2 q = gl_FragCoord.xy / uRes - 0.5;
+  float room = 1.0 - 1.1 * dot(q, q);                  // the light falls off toward the corners
+  vec3 field = mix(uLow, uHigh, t) * room;
+  float cov = fig.a;
+  float lum = cov > 0.001 ? (fig.r + fig.g + fig.b) / (3.0 * cov) : 0.0;
+  vec3 body = mix(uLow, uHigh, 1.0 - t) * room * min(1.0, uFloor + uGain * lum);
+  o = vec4(mix(field, body, cov), 1.0);
 }`;
 
 /* --------------------------------------------------------------------- setup */
 const canvas = document.getElementById('c');
-const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, premultipliedAlpha: false });
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false });
 if (!gl) {
   document.body.textContent = 'This animation needs WebGL2.';
   throw new Error('WebGL2 unavailable');
 }
 
-function compile(type, src) {
-  const s = gl.createShader(type);
-  gl.shaderSource(s, src); gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-  return s;
+function program(vert, frag, names) {
+  const prog = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(prog, s);
+  }
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  const u = { prog };
+  for (const n of names) u[n] = gl.getUniformLocation(prog, n);
+  return u;
 }
-const prog = gl.createProgram();
-gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT));
-gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
-gl.linkProgram(prog);
-if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-gl.useProgram(prog);
-
-const U = {};
-for (const n of ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
-                 'uGrad', 'uAlpha', 'uSpin', 'uSheen', 'uReflLen', 'uReflFade', 'uDissolve'])
-  U[n] = gl.getUniformLocation(prog, n);
+const BODY  = program(VERT, FRAG, ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
+  'uGrad', 'uSpin', 'uSheen', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve']);
+const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uRect', 'uShift', 'uAngle', 'uUnit', 'uTex', 'uOpacity']);
+const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
+const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch']);
+const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain']);
 
 let mesh;
-const vao = gl.createVertexArray();
-gl.bindVertexArray(vao);
-const attr = (loc, data) => {
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(loc);
-  gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
-};
-gl.clearColor(1, 1, 1, 1);
-gl.enable(gl.CULL_FACE);
+const latheVao = gl.createVertexArray();
+const bareVao = gl.createVertexArray();      // for passes that need no vertex data
 gl.depthFunc(gl.LEQUAL);
-gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-function resize() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
-  const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
-  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  gl.viewport(0, 0, w, h);
-  const aspect = w / h;
-  const hh = aspect >= 1 ? VIEW_HALF : VIEW_HALF / aspect;
-  gl.uniformMatrix4fv(U.uVP, false, M.ortho(hh * aspect, hh, 20));
-  return canvas.clientHeight / (2 * hh) / UNIT;     // CSS pixels per source pixel
+// the static (two copies, swapped every frame) and the layer the figures are drawn on
+const field = [0, 1].map(() => ({ tex: gl.createTexture(), fbo: gl.createFramebuffer() }));
+const layer = { tex: gl.createTexture(), fbo: gl.createFramebuffer(), msaa: gl.createFramebuffer(),
+                color: gl.createRenderbuffer(), depth: gl.createRenderbuffer() };
+let W = 0, HGT = 0, cur = 0, frame = 0, seedN = (Math.random() * 1e6) | 0, viewProj;
+
+function target(tex, fbo, w, h) {
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST],
+                        [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+    gl.texParameteri(gl.TEXTURE_2D, k, v);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
 }
 
-// ring: the eight crops, laid out exactly as drawn around the ring centre
-const ringEl = document.getElementById('ring');
-const ringImgs = FIG.ring.map(f => {
-  const im = new Image();
-  im.src = f.src; im.alt = ''; im.draggable = false;
-  im.style.left = f.x + 'px';
-  im.style.top = f.y + 'px';
-  im.style.width = f.w + 'px';
-  im.style.height = f.h + 'px';
-  ringEl.appendChild(im);
-  return im;
-});
+function reseed() {                           // a new cloud
+  if (!W) return;
+  seedN += 13;
+  gl.bindVertexArray(bareVao);
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, field[cur].fbo);
+  gl.viewport(0, 0, W, HGT);
+  gl.useProgram(SEED.prog);
+  gl.uniform1ui(SEED.uSeed, seedN);
+  gl.uniform2f(SEED.uRes, W, HGT);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
 
-function drawFigure(model, o) {
-  gl.uniformMatrix4fv(U.uModel, false, model);
-  gl.uniform1f(U.uMirror, o.mirror ? 1 : 0);
-  gl.uniform1f(U.uClip, o.clip ? 1 : 0);
-  gl.uniform1f(U.uGrad, o.grad || 0);
-  gl.uniform1f(U.uAlpha, o.alpha === undefined ? 1 : o.alpha);
-  gl.uniform1f(U.uSpin, o.spin || 0);
-  gl.uniform1f(U.uSheen, o.sheen || 0);
-  gl.uniform1f(U.uRipple, o.ripple || 0);
-  gl.uniform1f(U.uReflFade, o.reflFade || 0);
-  gl.uniform1f(U.uDissolve, o.dissolve || 0);
+function resize() {
+  const w = Math.max(1, Math.floor(canvas.clientWidth / PIXEL));
+  const h = Math.max(1, Math.floor(canvas.clientHeight / PIXEL));
+  if (w !== W || h !== HGT) {
+    W = canvas.width = w; HGT = canvas.height = h;
+    for (const f of field) target(f.tex, f.fbo, w, h);
+    target(layer.tex, layer.fbo, w, h);
+    const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.msaa);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, layer.color);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, layer.color);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, layer.depth);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT16, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, layer.depth);
+    reseed();
+  }
+  const aspect = w / h;
+  const hh = aspect >= 1 ? VIEW_HALF : VIEW_HALF / aspect;
+  viewProj = M.ortho(hh * aspect, hh, 20);
+}
+
+// ring: the eight crops as textures, placed exactly as drawn around the ring centre
+const ringImgs = FIG.ring.map(f => { const im = new Image(); im.src = f.src; return im; });
+let ringTex = [];
+function cropTexture(im) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return tex;
+}
+
+function drawBody(model, o) {
+  gl.uniformMatrix4fv(BODY.uModel, false, model);
+  gl.uniform1f(BODY.uMirror, o.mirror ? 1 : 0);
+  gl.uniform1f(BODY.uClip, o.clip ? 1 : 0);
+  gl.uniform1f(BODY.uGrad, o.grad || 0);
+  gl.uniform1f(BODY.uSpin, o.spin || 0);
+  gl.uniform1f(BODY.uSheen, 1);
+  gl.uniform1f(BODY.uRipple, o.ripple || 0);
+  gl.uniform1f(BODY.uReflFade, o.reflFade || 0);
+  gl.uniform1f(BODY.uDissolve, o.dissolve || 0);
   gl.drawElements(gl.TRIANGLES, mesh.idx.length, gl.UNSIGNED_INT, 0);
 }
 
 /* --------------------------------------------------------------------- frame */
 function render(t) {
-  const scale = resize();
-  gl.uniform1f(U.uTime, t);
-  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  resize();
+
+  // the static churns one step
+  gl.bindVertexArray(bareVao);
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, field[1 - cur].fbo);
+  gl.viewport(0, 0, W, HGT);
+  gl.useProgram(CHURN.prog);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, field[cur].tex);
+  gl.uniform1i(CHURN.uPrev, 0);
+  gl.uniform1ui(CHURN.uFrame, frame++);
+  gl.uniform1f(CHURN.uRadius, RADIUS);
+  gl.uniform1f(CHURN.uSwitch, SWITCH);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  cur = 1 - cur;
 
   // 2 — rise
   const pr = phase(t, T_RISE, DUR.rise);
@@ -362,32 +520,70 @@ function render(t) {
   const ripple = 0.05 * Math.pow(ps, 0.8);
 
   // 4 + 6 — spin, then one more turn together with the ring
-  const pt = phase(t, T_TURN, DUR.turn);
-  const turn = easeInOutCubic(pt);
+  const turn = easeInOutCubic(phase(t, T_TURN, DUR.turn));
   const spin = Math.PI * 2 * (spinCurve(phase(t, T_SPIN, DUR.spin)) + turn);
+
+  // the figures, on their own layer
+  gl.bindFramebuffer(gl.FRAMEBUFFER, layer.msaa);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.BLEND);
 
   // 5 — ring shoots out and fades in, from just clear of the central figure
   const pk = phase(t, T_SHOOT, DUR.shoot);
-  const inset = FIG.shootFrom * (1 - easeOutQuart(pk));     // source pixels short of its place
-  ringEl.style.opacity = pk > 0 ? easeOutCubic(pk) : 0;
-  ringEl.style.transform = `scale(${scale}) rotate(${360 * turn}deg)`;   // clockwise
-  for (let k = 0; k < RING_N; k++) {
-    const d = FIG.ring[k].dir;
-    ringImgs[k].style.transform = `translate(${-d[0] * inset}px, ${-d[1] * inset}px)`;
+  if (pk > 0) {
+    const inset = FIG.shootFrom * (1 - easeOutQuart(pk));     // drawing pixels short of its place
+    gl.useProgram(CROP.prog);
+    gl.uniformMatrix4fv(CROP.uVP, false, viewProj);
+    gl.uniform1f(CROP.uUnit, UNIT);
+    gl.uniform1f(CROP.uAngle, Math.PI * 2 * turn);            // clockwise
+    gl.uniform1f(CROP.uOpacity, easeOutCubic(pk));
+    gl.uniform1i(CROP.uTex, 0);
+    for (let k = 0; k < RING_N; k++) {
+      const f = FIG.ring[k];
+      gl.bindTexture(gl.TEXTURE_2D, ringTex[k]);
+      gl.uniform4f(CROP.uRect, f.x, f.y, f.w, f.h);
+      gl.uniform2f(CROP.uShift, -f.dir[0] * inset, -f.dir[1] * inset);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
   }
-  if (t < T_RISE) return;
 
-  gl.enable(gl.DEPTH_TEST);
-  const body = M.mul(M.translate(AXIS_X, GROUND + lift, 0), M.rotY(spin));
-  const rising = pr < 1;
-
-  if (reflFade > 0.001) {
-    const mirror = M.mul(M.translate(0, GROUND, 0), M.mul(M.scale(1, -1, 1), M.translate(0, -GROUND, 0)));
-    gl.frontFace(gl.CW);                              // mirroring flips the winding
-    drawFigure(M.mul(mirror, body), { mirror: true, grad, spin, sheen: 1, ripple, reflFade, dissolve: ps });
-    gl.frontFace(gl.CCW);
+  if (t >= T_RISE) {
+    gl.bindVertexArray(latheVao);
+    gl.useProgram(BODY.prog);
+    gl.uniformMatrix4fv(BODY.uVP, false, viewProj);
+    gl.uniform1f(BODY.uTime, t);
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
+    const body = M.mul(M.translate(AXIS_X, GROUND + lift, 0), M.rotY(spin));
+    if (reflFade > 0.001) {
+      const mirror = M.mul(M.translate(0, GROUND, 0), M.mul(M.scale(1, -1, 1), M.translate(0, -GROUND, 0)));
+      gl.frontFace(gl.CW);                              // mirroring flips the winding
+      drawBody(M.mul(mirror, body), { mirror: true, grad, spin, ripple, reflFade, dissolve: ps });
+      gl.frontFace(gl.CCW);
+    }
+    drawBody(body, { clip: pr < 1, grad, spin });
   }
-  drawFigure(body, { clip: rising, grad, spin, sheen: 1 });
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, layer.msaa);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, layer.fbo);
+  gl.blitFramebuffer(0, 0, W, HGT, 0, 0, W, HGT, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+
+  // to the screen: the field, with the figures surfacing through it
+  gl.bindVertexArray(bareVao);
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.useProgram(SHOW.prog);
+  gl.bindTexture(gl.TEXTURE_2D, field[cur].tex);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, layer.tex);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1i(SHOW.uField, 0);
+  gl.uniform1i(SHOW.uFig, 1);
+  gl.uniform2f(SHOW.uRes, W, HGT);
+  gl.uniform3fv(SHOW.uLow, DIM_LOW);
+  gl.uniform3fv(SHOW.uHigh, DIM_HIGH);
+  gl.uniform1f(SHOW.uFloor, FIG_FLOOR);
+  gl.uniform1f(SHOW.uGain, FIG_GAIN);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
 /* ---------------------------------------------------------------------- loop */
@@ -396,7 +592,7 @@ const LOOP = params.has('loop');
 const FREEZE = params.has('t') ? parseFloat(params.get('t')) : null;
 
 let t0 = null;
-const restart = () => { t0 = null; };
+const restart = () => { t0 = null; reseed(); };
 canvas.addEventListener('click', restart);
 addEventListener('keydown', e => { if (e.code === 'Space' || e.key === 'r') { e.preventDefault(); restart(); } });
 
@@ -406,7 +602,7 @@ function tick(now) {
   } else {
     if (t0 === null) t0 = now;
     let t = (now - t0) / 1000;
-    if (LOOP && t > T_END + DUR.hold) { t0 = now; t = 0; }
+    if (LOOP && t > T_END + DUR.hold) { t0 = now; t = 0; reseed(); }
     render(Math.min(t, T_END));
   }
   requestAnimationFrame(tick);
@@ -426,13 +622,21 @@ async function init() {
   VIEW_HALF = FIG.ringOuter * 1.32 / UNIT;
 
   mesh = buildLathe(resample(fig.pts, 1).map(([r, y]) => [r / UNIT, y / UNIT]), 128);
-  attr(0, mesh.pos);
-  attr(1, mesh.nor);
+  gl.bindVertexArray(latheVao);
+  for (const [loc, data] of [[0, mesh.pos], [1, mesh.nor]]) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+  }
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.idx, gl.STATIC_DRAW);
-  gl.uniform1f(U.uHeight, H);
-  gl.uniform1f(U.uGround, GROUND);
-  gl.uniform1f(U.uReflLen, REFL_LEN);
+  gl.useProgram(BODY.prog);
+  gl.uniform1f(BODY.uHeight, H);
+  gl.uniform1f(BODY.uGround, GROUND);
+  gl.uniform1f(BODY.uReflLen, REFL_LEN);
+  gl.uniform1f(BODY.uAbsorb, ABSORB);
+  ringTex = ringImgs.map(cropTexture);
 
   requestAnimationFrame(tick);
 }
