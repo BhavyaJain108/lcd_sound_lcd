@@ -60,13 +60,16 @@
      one is added.
   9. The gathered heads sink slowly into the central figure: the personalities
      and the self become one.
-  10. The central figure's arms drop slowly and its legs separate. The arms
-      are as thick as the legs, close in, and short: raised, they barely
-      clear the head.
+  10. The central figure's arms drop slowly and its legs separate. It stays
+      one body: a single smooth surface round a few bones, laid out at rest
+      to be the drawn figure, so the arms grow down out of the shoulders and
+      the legs part from the one block. The arms are as thick as the legs,
+      close in, and short: raised, they barely clear the head.
   11. A pole rises beside it, as thick as an arm.
-  12. It takes the pole and swings up level at its top, then ripples rapidly a
-      few times, while the view tilts up and over a little. The end result is
-      meant to read as a flag first and a person second.
+  12. It takes the pole and swings up level at its top, then waves in and out
+      of the screen a few times, rapidly, while the view tilts up and over a
+      little. The end result is meant to read as a flag first and a person
+      second.
 
   Click / tap / space: replay.   ?loop  loops.   ?t=<seconds>  freezes a frame.
   No dependencies; plain WebGL2.
@@ -262,59 +265,42 @@ function buildLathe(profile, segs) {
   return { pos: new Float32Array(pos), nor: new Float32Array(nor), idx: new Uint32Array(idx) };
 }
 
-// A ball that can be pulled apart into a rod: the top half is pushed up by
-// uStretch in the vertex shader. Limbs, torso, head and pole are all this.
-function buildCapsule(segs, rings) {
-  const rows = [];
-  for (let i = 0; i <= rings; i++) {
-    const t = -Math.PI / 2 + Math.PI / 2 * i / rings;
-    rows.push([Math.cos(t), Math.sin(t), i === rings ? -1e-4 : Math.sin(t)]);   // radius, normal y, y
-  }
-  for (let i = 0; i <= rings; i++) {
-    const t = Math.PI / 2 * i / rings;
-    rows.push([Math.cos(t), Math.sin(t), Math.sin(t)]);
-  }
-  const pos = [], nor = [], idx = [], w = segs + 1;
-  for (const [r, ny, y] of rows) for (let j = 0; j <= segs; j++) {
-    const p = j / segs * Math.PI * 2, c = Math.cos(p), sn = Math.sin(p);
-    pos.push(r * c, y, r * sn);
-    nor.push(r * c, ny, r * sn);
-  }
-  for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < segs; j++) {
-    const a = i * w + j, b = a + 1, c = a + w, d = c + 1;
-    idx.push(a, c, b, b, c, d);
-  }
-  return { pos: new Float32Array(pos), nor: new Float32Array(nor), idx: new Uint32Array(idx) };
-}
-
 /* ----------------------------------------------------------------------- rig */
-// From the moment the heads have sunk in, the central figure has limbs. Sizes
-// are drawing pixels read off the central crop (293 tall): x from its axis,
-// y up from the ground, z toward the viewer. The body frame sits at the
-// middle of the shoulders with y along the spine. Side A is the one nearer
-// the pole.
-const RIG = { head: 31, headR: 23, shoulderHalf: 30, shoulderR: 17, spine: 68, torsoR: 27,
-              hipHalf: 22, hipDrop: 70, legR: 21, thigh: 74, shin: 73,
-              armR: 21, arm: 23 };          // arms as thick as legs, close in, and short: raised, they barely clear the head
-const POLE = { x: -84, r: RIG.armR, top: 360, gripLo: 270, gripHi: 330 };   // as thick as an arm
+// From the moment the heads have sunk in, the central figure can move. It is
+// still one body: a single smooth surface wrapped round a few bones (see
+// FIGURE_FRAG), and at rest the bones are laid out so that this surface is
+// the drawn figure (head, shoulder mass, waist, the block of the legs) as
+// nearly as it can be. Sizes are drawing pixels read off the central crop
+// (293 tall): x from its axis, y up from the ground, z toward the viewer. The
+// body frame sits at the middle of the shoulders with y along the spine.
+// Side A is the one nearer the pole.
+const RIG = {
+  head: 41, headR: 22,                       // the head: how far above the shoulders, and its radius
+  shoulderHalf: 34,                          // the arms start inside the drawn shoulder mass, this far out
+  chest: -8, waist: -70, torsoR: 30,         // the trunk, from the top of the shoulders down into the hips
+  hipHalf: 20, hipDrop: 81.5, legR: 24,      // two legs that side by side are the drawn block
+  thigh: 62.5, shin: 62.5,
+  armR: 22, arm: 25.5                        // arms as thick as legs; raised, they barely clear the head
+};
+const POLE = { x: -88, r: RIG.armR, top: 366, gripLo: 268, gripHi: 336 };   // as thick as an arm
 POLE.hold = POLE.x + POLE.r + 13;            // where a hand sits when it has the pole
 const DEG = Math.PI / 180;
 
 // A pose: s = shoulder middle, a = lean of the spine (90 = lying level, head
-// to the pole), arm = arm length (short while they are still the drawn stubs),
-// hA / hB = where each hand is, either in the body frame (l) or on the pole
-// (w), lA / lB = each leg as [spread, hip bend forward, knee bend] in degrees.
+// to the pole), arm = arm length (none while they are still inside the drawn
+// shoulders), hA / hB = where each hand is, either in the body frame (l) or
+// on the pole (w), lA / lB = each leg as [spread, hip bend, knee bend], degrees.
 const inBody = (x, y) => ({ l: [x, y] }), onPole = y => ({ w: [POLE.hold, y] });
 const FLAG_S = [POLE.hold + RIG.arm * 2, (POLE.gripLo + POLE.gripHi) / 2];   // level at the top of the pole
-const DOWN = [inBody(-33, -45.5), inBody(33, -45.5)];
+const DOWN = [inBody(-37, -50.5), inBody(37, -50.5)];
 const POSES = {
-  column: { s: [0, 238], a: 0, arm: 0.17, hA: inBody(-30, -8), hB: inBody(30, -8), lA: [0, 0, 0], lB: [0, 0, 0] },
-  stand:  { s: [0, 238], a: 0, arm: 1, hA: DOWN[0], hB: DOWN[1], lA: [7, 0, 0], lB: [7, 0, 0] },
-  grab:   { s: [-6, 238], a: 3, arm: 1, hA: onPole(POLE.gripLo), hB: DOWN[1], lA: [4, 0, 0], lB: [9, 0, 0] },
-  reach:  { s: [-6, 236], a: 6, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(30, 46), lA: [3, 14, 28], lB: [10, 14, 28] },
-  kick:   { s: [-5, 275], a: 55, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(30, 46), lA: [10, 35, 60], lB: [35, 20, 30] },
-  flagV:  { s: FLAG_S, a: 90, arm: 1, hA: onPole(POLE.gripLo), hB: onPole(POLE.gripHi), lA: [24, 0, 0], lB: [24, 0, 0] },
-  flag:   { s: FLAG_S, a: 90, arm: 1, hA: onPole(POLE.gripLo), hB: onPole(POLE.gripHi), lA: [2, 0, 0], lB: [2, 0, 0] }
+  column: { s: [0, 230], a: 0, arm: 0.02, hA: inBody(-34, -1), hB: inBody(34, -1), lA: [0, 0, 0], lB: [0, 0, 0] },
+  stand:  { s: [0, 230], a: 0, arm: 1, hA: DOWN[0], hB: DOWN[1], lA: [6, 0, 0], lB: [6, 0, 0] },
+  grab:   { s: [-4, 230], a: 3, arm: 1, hA: onPole(POLE.gripLo), hB: DOWN[1], lA: [4, 0, 0], lB: [8, 0, 0] },
+  reach:  { s: [-4, 228], a: 6, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(34, 51), lA: [3, 14, 28], lB: [9, 14, 28] },
+  kick:   { s: [-3, 272], a: 55, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(34, 51), lA: [10, 35, 60], lB: [35, 20, 30] },
+  flagV:  { s: FLAG_S, a: 90, arm: 1, hA: onPole(POLE.gripLo), hB: onPole(POLE.gripHi), lA: [22, 0, 0], lB: [22, 0, 0] },
+  flag:   { s: FLAG_S, a: 90, arm: 1, hA: onPole(POLE.gripLo), hB: onPole(POLE.gripHi), lA: [3, 0, 0], lB: [3, 0, 0] }
 };
 
 const v3 = {
@@ -322,11 +308,12 @@ const v3 = {
   sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
   mul: (a, k) => [a[0] * k, a[1] * k, a[2] * k],
   dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
-  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
   len: a => Math.hypot(a[0], a[1], a[2])
 };
 
-// Where every joint is at time t.
+// Where every joint is at time t, in the order FIGURE_FRAG expects:
+// head, chest, waist, shoulder A B, elbow A, hand A, elbow B, hand B,
+// hip A B, knee A B, foot A B.
 function rigJoints(t) {
   let i = 0;
   while (i < TRACK.length - 2 && t >= TRACK[i + 1][0]) i++;
@@ -335,17 +322,20 @@ function rigJoints(t) {
   u = TRACK[i + 1][2] === 'in' ? u * u : TRACK[i + 1][2] === 'out' ? 1 - (1 - u) * (1 - u) : smooth(u);
   const mix = (a, b) => a + (b - a) * u;
 
-  let lean = mix(from.a, to.a), sx = mix(from.s[0], to.s[0]), sy = mix(from.s[1], to.s[1]);
+  const lean = mix(from.a, to.a);
+  let sx = mix(from.s[0], to.s[0]), sy = mix(from.s[1], to.s[1]), yaw = 0;
   const lA = from.lA.map((v, k) => mix(v, to.lA[k])), lB = from.lB.map((v, k) => mix(v, to.lB[k]));
   const wt = t - T_WAVE;
-  let whip = 0;
-  if (wt > 0) {                                    // cloth more than body: a ripple runs from the pole to the feet
-    const fast = wt < WAVE ? Math.sin(Math.PI * wt / WAVE) : 0, slow = 0.22 * smooth(clamp01(wt / WAVE));
+  if (wt > 0) {
+    // The flag waves in and out of the screen: the body swings round the pole
+    // and the swing runs on through the hips and knees to the feet. A faint
+    // slow flutter stays once the rapid waves are done.
+    const fast = wt < WAVE ? Math.sin(Math.PI * wt / WAVE) : 0, slow = 0.2 * smooth(clamp01(wt / WAVE));
     const wave = lag => fast * Math.sin(Math.PI * 2 * 3.1 * wt - lag) + slow * Math.sin(Math.PI * 2 * 0.8 * wt - lag);
-    lean += 4 * wave(0);
-    const swing = 11 * wave(1.0);
-    lA[0] += swing; lB[0] -= swing;
-    whip = 15 * wave(2.0);
+    yaw = 13 * wave(0) * DEG;
+    const hips = 17 * wave(1.0), knees = 20 * wave(2.0);
+    lA[1] += hips; lB[1] += hips;
+    lA[2] -= knees; lB[2] -= knees;
   }
   const ca = Math.cos(lean * DEG), sa = Math.sin(lean * DEG);
   const world = (x, y, z = 0) => [sx + x * ca - y * sa, sy + x * sa + y * ca, z];
@@ -356,7 +346,7 @@ function rigJoints(t) {
   for (let pass = 0; pass < 8; pass++) for (const [h0, h1, side] of hands) if (h0.w && h1.w) {
     const sh = world(side * RIG.shoulderHalf, 0);
     const dx = mix(h0.w[0], h1.w[0]) - sh[0], dy = mix(h0.w[1], h1.w[1]) - sh[1];
-    const d = Math.hypot(dx, dy), max = armLen * 2 * 0.9993;       // on the pole the arms are locked straight
+    const d = Math.hypot(dx, dy), max = armLen * 2 * 0.9993;
     if (d > max) { sx += dx * (1 - max / d); sy += dy * (1 - max / d); }
   }
 
@@ -370,17 +360,20 @@ function rigJoints(t) {
     let perp = v3.sub(hint, v3.mul(dir, v3.dot(hint, dir)));
     perp = v3.mul(perp, 1 / (v3.len(perp) || 1));
     const rise = Math.sqrt(Math.max(0, armLen * armLen - reach * reach / 4));
-    return { sh, elbow: v3.add(v3.add(sh, v3.mul(dir, reach / 2)), v3.mul(perp, rise)), hand: v3.add(sh, v3.mul(dir, reach)) };
+    return [sh, v3.add(v3.add(sh, v3.mul(dir, reach / 2)), v3.mul(perp, rise)), v3.add(sh, v3.mul(dir, reach))];
   };
   const leg = ([spread, hip, knee], side) => {
-    const g = side * spread * DEG, f = hip * DEG, k = (hip - knee) * DEG, g2 = g - whip * DEG;
+    const g = side * spread * DEG, f = hip * DEG, k = (hip - knee) * DEG;
     const top = [side * RIG.hipHalf, -RIG.hipDrop, 0];
     const kn = v3.add(top, v3.mul([Math.sin(g) * Math.cos(f), -Math.cos(g) * Math.cos(f), Math.sin(f)], RIG.thigh));
-    const ft = v3.add(kn, v3.mul([Math.sin(g2) * Math.cos(k), -Math.cos(g2) * Math.cos(k), Math.sin(k)], RIG.shin));
-    return { hip: world(...top), knee: world(...kn), foot: world(...ft) };
+    const ft = v3.add(kn, v3.mul([Math.sin(g) * Math.cos(k), -Math.cos(g) * Math.cos(k), Math.sin(k)], RIG.shin));
+    return [world(...top), world(...kn), world(...ft)];
   };
-  return { head: world(0, RIG.head), neck: world(0, -10), waist: world(0, 8 - RIG.spine),
-           armA: arm(hands[0]), armB: arm(hands[1]), legA: leg(lA, -1), legB: leg(lB, 1) };
+  const aA = arm(hands[0]), aB = arm(hands[1]), gA = leg(lA, -1), gB = leg(lB, 1);
+  const joints = [world(0, RIG.head), world(0, RIG.chest), world(0, RIG.waist), aA[0], aB[0], aA[1], aA[2], aB[1], aB[2],
+                  gA[0], gB[0], gA[1], gB[1], gA[2], gB[2]];
+  const cy = Math.cos(yaw), sy2 = Math.sin(yaw);                  // the swing round the pole
+  return joints.map(([x, y, z]) => [POLE.hold + (x - POLE.hold) * cy - z * sy2, y, (x - POLE.hold) * sy2 + z * cy]);
 }
 
 /* ------------------------------------------------------------------ matrices */
@@ -405,13 +398,11 @@ const VERT = `#version 300 es
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
 uniform mat4 uModel, uVP;
-uniform float uMirror, uGround, uRipple, uTime, uHeight, uStretch;
+uniform float uMirror, uGround, uRipple, uTime, uHeight;
 out vec3 vN, vW;
 out float vV;
 void main() {
-  vec3 pos = aPos;
-  pos.y += step(0.0, aPos.y) * uStretch;     // a ball pulled apart into a rod
-  vec4 w = uModel * vec4(pos, 1.0);
+  vec4 w = uModel * vec4(aPos, 1.0);
   if (uMirror > 0.5) {                       // the reflection wobbles as it dissolves
     float d = max(uGround - w.y, 0.0);
     float grip = smoothstep(0.0, 0.10, d);
@@ -590,6 +581,79 @@ void main() {
   o = texelFetch(uPrev, src, 0);
 }`;
 
+// The central figure once it can move, and the pole. Not a set of parts: one
+// surface, found by walking each pixel's line of sight until it meets the
+// smooth blend of the bones' rods. Where two rods meet they flow into each
+// other, so the body has no joints to see.
+const FIGURE_FRAG = `#version 300 es
+precision highp float;
+uniform vec3 uMap;            // pixel -> drawing pixels on the picture plane: x offset, y offset, scale
+uniform mat3 uRot;            // the tilt of the view, turned back into the figure's own space
+uniform vec3 uPivot;          // the point the view tilts about
+uniform float uEye;           // how far off the eye stands
+uniform vec3 uJ[15];          // the joints (see rigJoints)
+uniform vec4 uPole;           // x, bottom, top, radius (0 = no pole yet)
+uniform float uCut;           // 1 while the pole is still coming out of the ground
+uniform float uOpacity, uAbsorb;
+out vec4 o;
+${METAL}
+float rod(vec3 p, vec3 a, vec3 b, float r) {
+  vec3 pa = p - a, ba = b - a;
+  return length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0)) - r;
+}
+float blend(float a, float b, float k) {               // union with the crease filled in, no edge left
+  float h = max(k - abs(a - b), 0.0) / k;
+  return min(a, b) - h * h * h * k / 6.0;
+}
+float limb(vec3 p, vec3 a, vec3 b, vec3 c, float r) {  // two bones, one piece
+  return blend(rod(p, a, b, r), rod(p, b, c, r), 6.0);
+}
+float body(vec3 p) {
+  const float K = 26.0, LEG = ${RIG.legR.toFixed(1)}, ARM = ${RIG.armR.toFixed(1)};
+  float d = rod(p, uJ[1], uJ[2], ${RIG.torsoR.toFixed(1)});
+  d = blend(d, limb(p, uJ[3], uJ[5], uJ[6], ARM), K);
+  d = blend(d, limb(p, uJ[4], uJ[7], uJ[8], ARM), K);
+  d = blend(d, blend(limb(p, uJ[9], uJ[11], uJ[13], LEG), limb(p, uJ[10], uJ[12], uJ[14], LEG), K), K);
+  return blend(d, length(p - uJ[0]) - ${RIG.headR.toFixed(1)}, 8.0);
+}
+float pole(vec3 p) {
+  if (uPole.w <= 0.0) return 1e5;
+  float d = rod(p, vec3(uPole.x, uPole.y, 0.0), vec3(uPole.x, uPole.z, 0.0), uPole.w);
+  return uCut > 0.5 ? max(d, -p.y) : d;
+}
+float scene(vec3 p) { return min(body(p), pole(p)); }
+
+void main() {
+  vec2 q = uMap.xy + gl_FragCoord.xy * uMap.z;
+  vec3 eye = vec3(uPivot.xy, uEye);
+  vec3 ro = uPivot + uRot * (eye - uPivot);
+  vec3 rd = uRot * normalize(vec3(q, 0.0) - eye);
+
+  // nothing to find outside this box
+  vec3 t0 = (vec3(-170.0, -40.0, -280.0) - ro) / rd, t1 = (vec3(400.0, 430.0, 280.0) - ro) / rd;
+  vec3 tn = min(t0, t1), tf = max(t0, t1);
+  float t = max(max(max(tn.x, tn.y), tn.z), 0.0), tEnd = min(min(tf.x, tf.y), tf.z);
+  if (t > tEnd) discard;
+
+  float near = 1e5, tNear = t;
+  bool hit = false;
+  for (int i = 0; i < 64; i++) {
+    float d = scene(ro + rd * t);
+    if (d < near) { near = d; tNear = t; }
+    if (d < 0.2) { hit = true; break; }
+    t += d;
+    if (t > tEnd) break;
+  }
+  float a = hit ? 1.0 : clamp(1.0 - near / uMap.z, 0.0, 1.0);   // a soft edge one pixel wide
+  if (a <= 0.0) discard;
+  vec3 p = ro + rd * (hit ? t : tNear);
+  const vec2 e = vec2(1.2, -1.2);
+  vec3 n = normalize(e.xyy * scene(p + e.xyy) + e.yyx * scene(p + e.yyx) + e.yxy * scene(p + e.yxy) + e.xxx * scene(p + e.xxx));
+  a *= uOpacity;
+  float lum = metal(transpose(uRot) * n, 0.0, 0.5, 0.0, 0.0, uAbsorb);
+  o = vec4(lum * a, pole(p) < body(p) ? vec2(0.0, a) : vec2(a, 0.0), a);
+}`;
+
 // Spreads the two halo sources outward: one direction per pass, each source by
 // its own reach.
 const BLUR_FRAG = `#version 300 es
@@ -668,7 +732,8 @@ function program(vert, frag, names) {
   return u;
 }
 const BODY  = program(VERT, FRAG, ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
-  'uGrad', 'uSpin', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve', 'uStretch', 'uSheen', 'uHalo']);
+  'uGrad', 'uSpin', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve', 'uSheen', 'uHalo']);
+const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uCut', 'uOpacity', 'uAbsorb']);
 const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uCenter', 'uLocal', 'uUV', 'uAngle', 'uUnit', 'uScale', 'uTex',
   'uOpacity', 'uAbsorb', 'uPart', 'uGone']);
 const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR', 'uFirst']);
@@ -691,7 +756,6 @@ function makeMesh(geo) {
   return { vao, count: geo.idx.length };
 }
 let lathe;                                    // the revolved central figure, built once it is measured
-const capsule = makeMesh(buildCapsule(40, 12));
 const bareVao = gl.createVertexArray();      // for passes that need no vertex data
 gl.depthFunc(gl.LEQUAL);
 gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -875,27 +939,12 @@ function drawMesh(mesh, model, o) {
   gl.uniform1f(BODY.uClip, o.clip ? 1 : 0);
   gl.uniform1f(BODY.uGrad, o.grad || 0);
   gl.uniform1f(BODY.uSpin, o.spin || 0);
-  gl.uniform1f(BODY.uSheen, o.sheen === undefined ? 1 : o.sheen);
-  gl.uniform1f(BODY.uStretch, o.stretch || 0);
-  gl.uniform2fv(BODY.uHalo, o.halo || [1, 0]);
+  gl.uniform1f(BODY.uSheen, 1);
+  gl.uniform2f(BODY.uHalo, 1, 0);
   gl.uniform1f(BODY.uRipple, o.ripple || 0);
   gl.uniform1f(BODY.uReflFade, o.reflFade || 0);
   gl.uniform1f(BODY.uDissolve, o.dissolve || 0);
   gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0);
-}
-
-// A rod of radius r between two points given in rig coordinates (drawing
-// pixels: x from the figure's axis, y up from the ground, z toward the viewer).
-function drawRod(view, a, b, r, o) {
-  const toScene = q => [AXIS_X + q[0] / UNIT, GROUND + q[1] / UNIT, q[2] / UNIT];
-  const A = toScene(a), B = toScene(b), R = r / UNIT;
-  const d = v3.sub(B, A), len = v3.len(d);
-  const y = len > 1e-6 ? v3.mul(d, 1 / len) : [0, 1, 0];
-  let x = v3.cross(y, [0, 0, 1]);
-  x = v3.len(x) > 1e-4 ? v3.mul(x, 1 / v3.len(x)) : [1, 0, 0];
-  const z = v3.cross(x, y);
-  const model = [x[0] * R, x[1] * R, x[2] * R, 0, y[0] * R, y[1] * R, y[2] * R, 0, z[0] * R, z[1] * R, z[2] * R, 0, A[0], A[1], A[2], 1];
-  drawMesh(capsule, M.mul(view, model), Object.assign({ stretch: len / R, sheen: 0.6 }, o));
 }
 
 /* --------------------------------------------------------------------- frame */
@@ -1016,7 +1065,9 @@ function render(t) {
   gl.uniformMatrix4fv(BODY.uVP, false, viewProj);
   gl.uniform1f(BODY.uTime, t);
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
-  if (t >= T_RISE && t < T_UNIFY) {
+  // the revolved figure hands over, under the last glow, to the same body able to move
+  const moving = smooth(phase(t, T_UNIFY - 0.3, 0.6));
+  if (t >= T_RISE && moving < 1) {
     const body = M.mul(M.translate(AXIS_X, GROUND + lift, 0), M.rotY(spin));
     if (reflFade > 0.001) {
       const mirror = M.mul(M.translate(0, GROUND, 0), M.mul(M.scale(1, -1, 1), M.translate(0, -GROUND, 0)));
@@ -1026,34 +1077,29 @@ function render(t) {
     }
     drawMesh(lathe, body, { clip: pr < 1, grad, spin });
   }
-  if (t >= T_UNIFY) {
+  if (moving > 0) {
+    gl.bindVertexArray(bareVao);
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+    gl.useProgram(FIGURE.prog);
+    const scale = UNIT / pxPerUnit;                     // drawing pixels per screen pixel
+    gl.uniform3f(FIGURE.uMap, -W / 2 * scale - AXIS_X * UNIT, -HGT / 2 * scale - GROUND * UNIT, scale);
+
     // 12 — the view tilts up and over a little, about the place the flag will hang
     const tilt = smooth(phase(t, T_KICK, 2.4));
-    const pivot = [AXIS_X + 60 / UNIT, GROUND + 235 / UNIT, 0];
-    const view = M.mul(M.translate(...pivot), M.mul(M.rotX(TILT_UP * DEG * tilt),
-      M.mul(M.rotY(TILT_OVER * DEG * tilt), M.translate(-pivot[0], -pivot[1], -pivot[2]))));
+    const r = M.mul(M.rotX(TILT_UP * DEG * tilt), M.rotY(TILT_OVER * DEG * tilt));
+    gl.uniformMatrix3fv(FIGURE.uRot, false, [r[0], r[4], r[8], r[1], r[5], r[9], r[2], r[6], r[10]]);
+    gl.uniform3f(FIGURE.uPivot, 60, 235, 0);
+    gl.uniform1f(FIGURE.uEye, 2600);
 
     // 11 — the pole comes up out of the ground
-    const up = phase(t, T_POLE, POLE_RISE);
-    if (up > 0) {
-      const top = POLE.top * (0.3 * up + 0.7 * smooth(up));
-      drawRod(view, [POLE.x, top - POLE.top + POLE.r, 0], [POLE.x, top, 0], POLE.r, { clip: up < 1, halo: [0, 1], sheen: 0 });
-    }
+    const up = phase(t, T_POLE, POLE_RISE), top = POLE.top * (0.3 * up + 0.7 * smooth(up));
+    gl.uniform4f(FIGURE.uPole, POLE.x, top - POLE.top + POLE.r, top, up > 0 ? POLE.r : 0);
+    gl.uniform1f(FIGURE.uCut, up < 1 ? 1 : 0);
 
-    // 10, 12 — the figure with limbs
-    const j = rigJoints(t), part = { halo: [1, 0] };
-    drawRod(view, j.head, j.head, RIG.headR, part);
-    drawRod(view, j.armA.sh, j.armB.sh, RIG.shoulderR, part);
-    drawRod(view, j.neck, j.waist, RIG.torsoR, part);
-    drawRod(view, j.legA.hip, j.legB.hip, RIG.legR, part);
-    for (const l of [j.legA, j.legB]) {
-      drawRod(view, l.hip, l.knee, RIG.legR, part);
-      drawRod(view, l.knee, l.foot, RIG.legR - 1, part);
-    }
-    for (const a of [j.armA, j.armB]) {
-      drawRod(view, a.sh, a.elbow, RIG.armR, part);
-      drawRod(view, a.elbow, a.hand, RIG.armR - 0.5, part);
-    }
+    gl.uniform3fv(FIGURE.uJ, rigJoints(t).flat());      // 10, 12 — the body
+    gl.uniform1f(FIGURE.uOpacity, moving);
+    gl.uniform1f(FIGURE.uAbsorb, ABSORB);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, layer.msaa);
   gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, layer.fbo);
