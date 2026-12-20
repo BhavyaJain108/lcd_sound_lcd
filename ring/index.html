@@ -12,7 +12,8 @@
   #pp { position: fixed; left: 50%; bottom: max(5.5vh, 22px); transform: translateX(-50%);
         color: #fff; font: 800 clamp(11px, 1.9vmin, 17px)/1.08 'Helvetica Neue', Arial, sans-serif;
         text-align: center; white-space: nowrap; opacity: 0; pointer-events: none; user-select: none;
-        text-shadow: 0 0 8px rgba(0, 0, 0, .3); }
+        text-shadow: 0 0 8px rgba(0, 0, 0, .3); transition: color .35s, text-shadow .35s; }
+  #pp.on-white { color: #0c0c0d; text-shadow: none; }   /* once the white reaches it */
   #pp span { display: block; }
   #pp .p2 { letter-spacing: 0.2em; margin-right: -0.2em; }
 </style>
@@ -65,11 +66,14 @@
       to be the drawn figure, so the arms grow down out of the shoulders and
       the legs part from the one block. The arms are as thick as the legs,
       close in, and short: raised, they barely clear the head.
-  11. A pole rises beside it, as thick as an arm.
+  11. A thin pole rises beside it. As it comes up, the field of static draws
+      in from all sides and condenses into a globe that the figure and the
+      pole stand on. Everything else is left white, with a little of the same
+      texture.
   12. It takes the pole and swings up level at its top, then waves in and out
-      of the screen a few times, rapidly, while the view tilts up and over a
-      little. The end result is meant to read as a flag first and a person
-      second.
+      of the screen a few times, rapidly. As it waves the camera moves up a
+      little and looks down on the figure and the pole. The end result is
+      meant to read as a flag first and a person second.
 
   Click / tap / space: replay.   ?loop  loops.   ?t=<seconds>  freezes a frame.
   No dependencies; plain WebGL2.
@@ -143,7 +147,11 @@ const RELIEF_DEPTH = 10;                   // ... and how far they stand off the
 const GLOW_CENTER  = 0.20;                 // reach of the particle halo round the central figure (units)
 const GLOW_RING    = 0.085;                // ... and round each ring figure
 const GLOW_DENSITY = 0.62;                 // share of pixels lit right at a figure's edge
-const TILT_UP   = 15, TILT_OVER = -14;     // 12: how far the view tilts up and over, degrees
+const TILT_UP   = 26, TILT_OVER = -10;     // 12: how far the camera goes up (to look down) and over, degrees
+const GLOBE     = { x: -25, r: 185, rise: 6, condense: 2.0 };   // 11: the globe the static becomes: where, how big, how far its top
+                                                              // stands above the ground line (drawing px), how long it takes
+const EYE       = 2600;                    // how far off the eye stands, drawing px
+const PIVOT     = [60, 235, 0];            // the camera moves about the place the flag will hang
 
 /* ------------------------------------------------------------------ layout */
 // Everything is placed from the drawing. Lengths below are in units of
@@ -282,8 +290,8 @@ const RIG = {
   thigh: 62.5, shin: 62.5,
   armR: 22, arm: 25.5                        // arms as thick as legs; raised, they barely clear the head
 };
-const POLE = { x: -88, r: RIG.armR, top: 366, gripLo: 268, gripHi: 336 };   // as thick as an arm
-POLE.hold = POLE.x + POLE.r + 13;            // where a hand sits when it has the pole
+const POLE = { x: -104, r: 9, top: 366, gripLo: 268, gripHi: 336 };          // thin, and well clear to the left
+POLE.hold = POLE.x + POLE.r + 14;            // where a hand sits when it has the pole
 const DEG = Math.PI / 180;
 
 // A pose: s = shoulder middle, a = lean of the spine (90 = lying level, head
@@ -296,9 +304,9 @@ const DOWN = [inBody(-37, -50.5), inBody(37, -50.5)];
 const POSES = {
   column: { s: [0, 230], a: 0, arm: 0.02, hA: inBody(-34, -1), hB: inBody(34, -1), lA: [0, 0, 0], lB: [0, 0, 0] },
   stand:  { s: [0, 230], a: 0, arm: 1, hA: DOWN[0], hB: DOWN[1], lA: [6, 0, 0], lB: [6, 0, 0] },
-  grab:   { s: [-4, 230], a: 3, arm: 1, hA: onPole(POLE.gripLo), hB: DOWN[1], lA: [4, 0, 0], lB: [8, 0, 0] },
-  reach:  { s: [-4, 228], a: 6, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(34, 51), lA: [3, 14, 28], lB: [9, 14, 28] },
-  kick:   { s: [-3, 272], a: 55, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(34, 51), lA: [10, 35, 60], lB: [35, 20, 30] },
+  grab:   { s: [-22, 230], a: 3, arm: 1, hA: onPole(POLE.gripLo), hB: DOWN[1], lA: [4, 0, 0], lB: [8, 0, 0] },
+  reach:  { s: [-22, 228], a: 6, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(34, 51), lA: [3, 14, 28], lB: [9, 14, 28] },
+  kick:   { s: [-22, 272], a: 55, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(34, 51), lA: [10, 35, 60], lB: [35, 20, 30] },
   flagV:  { s: FLAG_S, a: 90, arm: 1, hA: onPole(POLE.gripLo), hB: onPole(POLE.gripHi), lA: [22, 0, 0], lB: [22, 0, 0] },
   flag:   { s: FLAG_S, a: 90, arm: 1, hA: onPole(POLE.gripLo), hB: onPole(POLE.gripHi), lA: [3, 0, 0], lB: [3, 0, 0] }
 };
@@ -593,7 +601,7 @@ uniform vec3 uPivot;          // the point the view tilts about
 uniform float uEye;           // how far off the eye stands
 uniform vec3 uJ[15];          // the joints (see rigJoints)
 uniform vec4 uPole;           // x, bottom, top, radius (0 = no pole yet)
-uniform float uCut;           // 1 while the pole is still coming out of the ground
+uniform vec4 uGlobe;          // the globe it comes up out of: middle, radius
 uniform float uOpacity, uAbsorb;
 out vec4 o;
 ${METAL}
@@ -619,7 +627,7 @@ float body(vec3 p) {
 float pole(vec3 p) {
   if (uPole.w <= 0.0) return 1e5;
   float d = rod(p, vec3(uPole.x, uPole.y, 0.0), vec3(uPole.x, uPole.z, 0.0), uPole.w);
-  return uCut > 0.5 ? max(d, -p.y) : d;
+  return max(d, uGlobe.w - length(p - uGlobe.xyz));    // only what is above the globe's surface
 }
 float scene(vec3 p) { return min(body(p), pole(p)); }
 
@@ -685,6 +693,7 @@ uniform sampler2D uField, uFig, uGlow;
 uniform vec2 uRes;
 uniform vec3 uLow, uHigh;
 uniform float uFloor, uGain, uDensity, uPulseAmt;
+uniform vec4 uGlobe;                                   // the static's edge: middle x, y, radius (pixels), how far condensed
 uniform vec3 uPulse;                                   // a burst of particles: x, y, reach in pixels
 uniform uint uFrame;
 out vec4 o;
@@ -696,6 +705,15 @@ void main() {
   vec2 q = gl_FragCoord.xy / uRes - 0.5;
   float room = 1.0 - 0.45 * dot(q, q);                 // the light falls off toward the corners
   vec3 field = mix(uLow, uHigh, t) * room;
+
+  // 11 — the static draws in to a globe; outside it, white with a little of the texture
+  vec2 g = (gl_FragCoord.xy - uGlobe.xy) / uGlobe.z;
+  float inside = 1.0 - smoothstep(-0.75, 0.75, (length(g) - 1.0) * uGlobe.z);
+  vec3 round = vec3(g, sqrt(max(0.0, 1.0 - dot(g, g))));                 // the globe's surface, lit from above
+  float lit = 0.34 + 0.82 * max(dot(round, normalize(vec3(-0.35, 0.62, 0.70))), 0.0);
+  field *= mix(1.0, lit, uGlobe.w);
+  vec3 white = vec3(0.965) - 0.085 * (1.0 - t);
+  field = mix(white, field, inside);
   float cov = fig.a;
   float lum = cov > 0.001 ? fig.r / cov : 0.0;
   vec3 body = mix(uLow, uHigh, 1.0 - t) * room * min(1.0, uFloor + uGain * lum);
@@ -705,7 +723,7 @@ void main() {
   float pd = distance(gl_FragCoord.xy, uPulse.xy) / max(uPulse.z, 1.0);
   float dens = (max(pow(halo.r, 1.5), pow(halo.g, 1.5)) * uDensity + uPulseAmt * exp(-pd * pd)) * (1.0 - cov);
   vec3 h = vec3(pcg3d(uvec3(uvec2(p), uFrame >> 1u))) / 4294967296.0;
-  if (h.x < dens) col = mix(col, vec3(1.0), 0.55 + 0.45 * h.y);
+  if (h.x < dens) col = mix(col, mix(vec3(0.07), vec3(1.0), inside), 0.55 + 0.45 * h.y);   // dark specks on white
   o = vec4(col, 1.0);
 }`;
 
@@ -733,14 +751,14 @@ function program(vert, frag, names) {
 }
 const BODY  = program(VERT, FRAG, ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
   'uGrad', 'uSpin', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve', 'uSheen', 'uHalo']);
-const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uCut', 'uOpacity', 'uAbsorb']);
+const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uGlobe', 'uOpacity', 'uAbsorb']);
 const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uCenter', 'uLocal', 'uUV', 'uAngle', 'uUnit', 'uScale', 'uTex',
   'uOpacity', 'uAbsorb', 'uPart', 'uGone']);
 const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR', 'uFirst']);
 const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain',
-  'uDensity', 'uFrame', 'uPulse', 'uPulseAmt']);
+  'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -1065,6 +1083,26 @@ function render(t) {
   gl.uniformMatrix4fv(BODY.uVP, false, viewProj);
   gl.uniform1f(BODY.uTime, t);
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
+  // 12 — as the flag waves the camera moves up a little and looks down
+  const tilt = smooth(phase(t, T_KICK + 0.6, 2.6));
+  const cam = M.mul(M.rotX(TILT_UP * DEG * tilt), M.rotY(TILT_OVER * DEG * tilt));
+  const scale = UNIT / pxPerUnit;                       // drawing pixels per screen pixel
+  const mapX = -W / 2 * scale - AXIS_X * UNIT, mapY = -HGT / 2 * scale - GROUND * UNIT;
+
+  // 11 — the globe: its top is the ground under the figure. Seen through the
+  // same camera, this is where its outline falls on the screen.
+  const condensed = phase(t, T_POLE, GLOBE.condense);
+  let globePx = [W / 2, HGT / 2, 1e6, 0];
+  if (condensed > 0) {
+    const d = [GLOBE.x - PIVOT[0], GLOBE.rise - GLOBE.r - PIVOT[1], -PIVOT[2]];
+    const v = [cam[0] * d[0] + cam[4] * d[1] + cam[8] * d[2], cam[1] * d[0] + cam[5] * d[1] + cam[9] * d[2],
+               cam[2] * d[0] + cam[6] * d[1] + cam[10] * d[2]];
+    const near = EYE / (EYE - v[2]);                    // further off, so a little smaller
+    const rEnd = GLOBE.r * near / scale, rStart = 1.6 * Math.hypot(W, HGT);
+    globePx = [(PIVOT[0] + v[0] * near - mapX) / scale, (PIVOT[1] + v[1] * near - mapY) / scale,
+               rStart * Math.pow(rEnd / rStart, smooth(condensed)), smooth(condensed)];
+  }
+
   // the revolved figure hands over, under the last glow, to the same body able to move
   const moving = smooth(phase(t, T_UNIFY - 0.3, 0.6));
   if (t >= T_RISE && moving < 1) {
@@ -1081,20 +1119,15 @@ function render(t) {
     gl.bindVertexArray(bareVao);
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
     gl.useProgram(FIGURE.prog);
-    const scale = UNIT / pxPerUnit;                     // drawing pixels per screen pixel
-    gl.uniform3f(FIGURE.uMap, -W / 2 * scale - AXIS_X * UNIT, -HGT / 2 * scale - GROUND * UNIT, scale);
-
-    // 12 — the view tilts up and over a little, about the place the flag will hang
-    const tilt = smooth(phase(t, T_KICK, 2.4));
-    const r = M.mul(M.rotX(TILT_UP * DEG * tilt), M.rotY(TILT_OVER * DEG * tilt));
-    gl.uniformMatrix3fv(FIGURE.uRot, false, [r[0], r[4], r[8], r[1], r[5], r[9], r[2], r[6], r[10]]);
-    gl.uniform3f(FIGURE.uPivot, 60, 235, 0);
-    gl.uniform1f(FIGURE.uEye, 2600);
+    gl.uniform3f(FIGURE.uMap, mapX, mapY, scale);
+    gl.uniformMatrix3fv(FIGURE.uRot, false, [cam[0], cam[4], cam[8], cam[1], cam[5], cam[9], cam[2], cam[6], cam[10]]);
+    gl.uniform3fv(FIGURE.uPivot, PIVOT);
+    gl.uniform1f(FIGURE.uEye, EYE);
 
     // 11 — the pole comes up out of the ground
     const up = phase(t, T_POLE, POLE_RISE), top = POLE.top * (0.3 * up + 0.7 * smooth(up));
-    gl.uniform4f(FIGURE.uPole, POLE.x, top - POLE.top + POLE.r, top, up > 0 ? POLE.r : 0);
-    gl.uniform1f(FIGURE.uCut, up < 1 ? 1 : 0);
+    gl.uniform4f(FIGURE.uPole, POLE.x, top - POLE.top - 60, top, up > 0 ? POLE.r : 0);
+    gl.uniform4f(FIGURE.uGlobe, GLOBE.x, GLOBE.rise - GLOBE.r, 0, GLOBE.r);
 
     gl.uniform3fv(FIGURE.uJ, rigJoints(t).flat());      // 10, 12 — the body
     gl.uniform1f(FIGURE.uOpacity, moving);
@@ -1144,6 +1177,7 @@ function render(t) {
   gl.uniform1ui(SHOW.uFrame, frame);
   gl.uniform3fv(SHOW.uPulse, pulse);
   gl.uniform1f(SHOW.uPulseAmt, pulseAmt);
+  gl.uniform4fv(SHOW.uGlobe, globePx);
   gl.uniform2f(SHOW.uRes, W, HGT);
   gl.uniform3fv(SHOW.uLow, DIM_LOW);
   gl.uniform3fv(SHOW.uHigh, DIM_HIGH);
@@ -1153,6 +1187,9 @@ function render(t) {
 
   // 7 — the lockup comes up once everything is turning steadily
   lockup.style.opacity = smooth(phase(t, T_END, DUR.text));
+  const box = lockup.getBoundingClientRect();           // white lettering turns dark where the white has reached it
+  const lx = (box.left + box.width / 2) / PIXEL, ly = HGT - (box.top + box.height / 2) / PIXEL;
+  lockup.classList.toggle('on-white', Math.hypot(lx - globePx[0], ly - globePx[1]) > globePx[2]);
 }
 
 /* ---------------------------------------------------------------------- loop */
