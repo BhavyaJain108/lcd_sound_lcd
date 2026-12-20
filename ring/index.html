@@ -6,7 +6,7 @@
 <title>Ring</title>
 <meta name="claude:search" content="Ring is a short generative animation on a dim field of moving static. A dark, light-absorbing figure rises out of the ground with a glass reflection, spins, and a circle of eight figures shoots out around it and turns clockwise. Tap to replay. Also describable as a motion logo, WebGL noise piece or pixel-field animation.">
 <style>
-  html, body { margin: 0; height: 100%; background: #6a6c72; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; image-rendering: pixelated; }
   /* Premium Propaganda lockup, as in the MEGAMAXSPEAKER guide: stacked, bold, tight, equal width */
   #pp { position: fixed; left: 50%; bottom: max(5.5vh, 22px); transform: translateX(-50%);
@@ -40,7 +40,9 @@
 
   1. The central figure is revolved around its vertical axis (a lathe), so it
      is symmetric when seen from head to feet.
-  2. It rises out of the ground with a glass reflection: a head-to-toe gradient
+  2. The screen starts black and the field of static fades in as the figure
+     rises, so it comes up out of black water.
+     It rises out of the ground with a glass reflection: a head-to-toe gradient
      from reflective metal down to the absorbing dark; the reflection is a
      third of the body long and fades into the field. As it nears the top the
      final dark metallic monochrome takes the head first and runs down the
@@ -88,7 +90,7 @@
 
 /* ------------------------------------------------------------------ timing */
 const DUR = {
-  lead:   0.4,   // static alone before anything happens
+  lead:   0.4,   // black before anything happens
   rise:   2.8,   // 2: rise out of the ground
   settle: 1.3,   // 3: reflection ripples away
   spin:   2.4,   // 4: one slow-to-fast spin
@@ -711,6 +713,7 @@ uniform sampler2D uField, uFig, uGlow;
 uniform vec2 uRes;
 uniform vec3 uLow, uHigh;
 uniform float uFloor, uGain, uDensity, uPulseAmt;
+uniform float uFade;                                   // the field coming up out of black (0 black .. 1 there)
 uniform vec4 uGlobe;                                   // the static's edge: middle x, y, radius (pixels), how far condensed
 uniform vec3 uSun, uSunSeen;                           // the light on the globe: as it lies, and as the camera sees it
 uniform float uShadow;                                 // how dark the figure's shadow on it is (0 = none yet)
@@ -741,7 +744,7 @@ void main() {
   vec4 fig = texelFetch(uFig, p, 0);
   vec2 q = gl_FragCoord.xy / uRes - 0.5;
   float room = 1.0 - 0.45 * dot(q, q);                 // the light falls off toward the corners
-  vec3 field = mix(uLow, uHigh, t) * room;
+  vec3 field = mix(uLow, uHigh, t) * room * uFade;
 
   // 11 — the static draws in to a globe; outside it, white with a little of the texture
   vec2 g = (gl_FragCoord.xy - uGlobe.xy) / uGlobe.z;
@@ -805,7 +808,7 @@ const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR',
 const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain',
-  'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow',
+  'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
   'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall']);
 
 function makeMesh(geo) {
@@ -1230,6 +1233,7 @@ function render(t) {
   gl.uniform1ui(SHOW.uFrame, frame);
   gl.uniform3fv(SHOW.uPulse, pulse);
   gl.uniform1f(SHOW.uPulseAmt, pulseAmt);
+  gl.uniform1f(SHOW.uFade, Math.pow(smooth(clamp01((pr - 0.05) / 0.9)), 1.4));   // 2 — out of black as it rises
   gl.uniform4fv(SHOW.uGlobe, globePx);
   const sunAt = SUN.map((v, k) => v + (SUN_END[k] - v) * tilt), sun = v3.mul(sunAt, 1 / v3.len(sunAt));
   gl.uniform3fv(SHOW.uSun, sun);
