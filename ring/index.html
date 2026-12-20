@@ -40,8 +40,10 @@
 
   1. The central figure is revolved around its vertical axis (a lathe), so it
      is symmetric when seen from head to feet.
-  2. The screen starts black and the field of static fades in as the figure
-     rises, so it comes up out of black water.
+  2. The screen starts black and the field of static fades in slowly, well
+     after the figure is up, so it comes up out of black water. The figure
+     itself is dark liquid: near black, smooth and glossy, with only a trace
+     of the static's grain.
      It rises out of the ground with a glass reflection: a head-to-toe gradient
      from reflective metal down to the absorbing dark; the reflection is a
      third of the body long and fades into the field. As it nears the top the
@@ -145,8 +147,10 @@ const RADIUS    = 60;                      // how far a pixel reaches to steal a
 const SWITCH    = Math.pow(10, -0.5);      // chance per frame that it does (~32%)
 const DIM_LOW   = [0.190, 0.196, 0.210];   // the two ends of the field
 const DIM_HIGH  = [0.660, 0.675, 0.710];
-const FIG_FLOOR = 0.13;                    // share of the field an absorbing body lets through
-const FIG_GAIN  = 2.6;                     // how strongly its faint reflections lift the static
+const FIG_FLOOR = 0.03;                    // how dark a body is where it reflects nothing (0 = black)
+const FIG_GAIN  = 3.4;                     // how bright its reflections come up
+const LIQUID    = 0.88;                    // how smooth a body's surface is: 0 = made of the static, 1 = pure liquid
+const FADE_IN   = 9.0;                     // 2: seconds for the field to come up out of black
 const ABSORB    = 0.26;                    // share of light the settled material gives back
 const RELIEF_EDGE  = 7;                    // ring figures: how far in their edges round over, drawing px
 const RELIEF_DEPTH = 10;                   // ... and how far they stand off the screen, drawing px
@@ -477,9 +481,9 @@ float metal(vec3 N, float spin, float sheenAmt, float grad, float v, float absor
   // head-to-toe gradient while rising: reflective at the head, absorbing at
   // the feet. Once settled the whole body swallows nearly all light.
   float g = smoothstep(0.0, 1.0, v);
-  float tone = mix(0.004, mix(0.004, 0.40, g * g * 0.35 + g * 0.65), grad);
+  float tone = mix(0.004, mix(0.004, 0.10, g * g * 0.35 + g * 0.65), grad);
   float body = tone * (0.50 + 0.50 * max(N.z, 0.0));
-  float gloss = mix(absorb, 1.0, grad * g);
+  float gloss = mix(absorb, 0.55, grad * g);
   return min(body + env * gloss, 1.0);
 }`;
 
@@ -712,7 +716,7 @@ precision highp float; precision highp int;
 uniform sampler2D uField, uFig, uGlow;
 uniform vec2 uRes;
 uniform vec3 uLow, uHigh;
-uniform float uFloor, uGain, uDensity, uPulseAmt;
+uniform float uFloor, uGain, uLiquid, uDensity, uPulseAmt;
 uniform float uFade;                                   // the field coming up out of black (0 black .. 1 there)
 uniform vec4 uGlobe;                                   // the static's edge: middle x, y, radius (pixels), how far condensed
 uniform vec3 uSun, uSunSeen;                           // the light on the globe: as it lies, and as the camera sees it
@@ -766,7 +770,9 @@ void main() {
   field = mix(white, field, inside);
   float cov = fig.a;
   float lum = cov > 0.001 ? fig.r / cov : 0.0;
-  vec3 body = mix(uLow, uHigh, 1.0 - t) * room * min(1.0, uFloor + uGain * lum);
+  // a body is dark liquid: smooth, with only a trace of the static's grain left in it
+  vec3 wet = mix(mix(uLow, uHigh, 1.0 - t), (uLow + uHigh) * 0.75, uLiquid);
+  vec3 body = wet * room * min(1.0, uFloor + uGain * lum);
   vec3 col = mix(field, body, cov);
 
   vec2 halo = clamp(texture(uGlow, gl_FragCoord.xy / uRes).rg * 2.0, 0.0, 1.0);   // 1 at an edge, 0 away
@@ -807,7 +813,7 @@ const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uCenter', 'uLocal', 'uUV', 
 const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR', 'uFirst']);
 const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch']);
-const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain',
+const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
   'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall']);
 
@@ -1233,7 +1239,7 @@ function render(t) {
   gl.uniform1ui(SHOW.uFrame, frame);
   gl.uniform3fv(SHOW.uPulse, pulse);
   gl.uniform1f(SHOW.uPulseAmt, pulseAmt);
-  gl.uniform1f(SHOW.uFade, Math.pow(smooth(clamp01((pr - 0.05) / 0.9)), 1.4));   // 2 — out of black as it rises
+  gl.uniform1f(SHOW.uFade, Math.pow(smooth(phase(t, T_RISE + 0.3, FADE_IN)), 1.3));   // 2 — slowly out of black
   gl.uniform4fv(SHOW.uGlobe, globePx);
   const sunAt = SUN.map((v, k) => v + (SUN_END[k] - v) * tilt), sun = v3.mul(sunAt, 1 / v3.len(sunAt));
   gl.uniform3fv(SHOW.uSun, sun);
@@ -1247,6 +1253,7 @@ function render(t) {
   gl.uniform3fv(SHOW.uHigh, DIM_HIGH);
   gl.uniform1f(SHOW.uFloor, FIG_FLOOR);
   gl.uniform1f(SHOW.uGain, FIG_GAIN);
+  gl.uniform1f(SHOW.uLiquid, LIQUID);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   // 7 — the lockup comes up once everything is turning steadily
