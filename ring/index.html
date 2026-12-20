@@ -71,6 +71,8 @@
       pole stand on. It is far bigger than the screen, so only its top curve
       shows. Everything above is left white, with a little of the same texture.
       As the globe arrives the figure and the pole begin to cast shadows on it.
+      The light crosses over as the camera rises, so the shadows swing from
+      the right to the left.
   12. It takes the pole and swings up level at its top, then waves in and out
       of the screen a few times, rapidly. As it waves the camera moves up a
       little and looks down on the figure and the pole. The end result is
@@ -153,6 +155,7 @@ const GLOBE     = { x: -25, r: 900, rise: 2, condense: 2.0 };   // 11: the globe
                                                               // stands above the ground line (drawing px), how long it takes
 const SUN       = [-0.50, 0.80, -0.45];    // 11: where the light on the globe comes from: up, left and behind,
                                            //     so shadows fall forward onto the part of the globe we see
+const SUN_END   = [0.50, 0.80, -0.45];     // 12: it crosses to the right as the camera rises, so they end up falling to the left
 const SHADOW    = 0.62;                    // how much of the globe's light a shadow takes away
 const EYE       = 2600;                    // how far off the eye stands, drawing px
 const PIVOT     = [60, 235, 0];            // the camera moves about the place the flag will hang
@@ -1223,7 +1226,7 @@ function render(t) {
   gl.uniform3fv(SHOW.uPulse, pulse);
   gl.uniform1f(SHOW.uPulseAmt, pulseAmt);
   gl.uniform4fv(SHOW.uGlobe, globePx);
-  const sun = v3.mul(SUN, 1 / v3.len(SUN));
+  const sunAt = SUN.map((v, k) => v + (SUN_END[k] - v) * tilt), sun = v3.mul(sunAt, 1 / v3.len(sunAt));
   gl.uniform3fv(SHOW.uSun, sun);
   gl.uniform3f(SHOW.uSunSeen, cam[0] * sun[0] + cam[4] * sun[1] + cam[8] * sun[2],
     cam[1] * sun[0] + cam[5] * sun[1] + cam[9] * sun[2], cam[2] * sun[0] + cam[6] * sun[1] + cam[10] * sun[2]);
