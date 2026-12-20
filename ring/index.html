@@ -83,12 +83,10 @@
       little and looks down on the figure and the pole. The end result is
       meant to read as a flag first and a person second.
 
-  13. The shadow of the pole and flag is a P: the flag's shadow is its bowl,
-      and the pole carries on unseen a little above the flag so that its
-      shadow gives the P a stem.
-  14. The P glows to white while everything else goes to black; then it bursts
-      toward the viewer in a streaked zoom until it fills the screen, and
-      everything fades to white.
+  13. The shadow of the pole and flag, exactly as it falls, glows to white
+      while everything else goes to black; then it bursts toward the viewer
+      in a streaked zoom until it fills the screen, and everything fades to
+      white.
 
   Click / tap / space: replay.   ?loop  loops.   ?t=<seconds>  freezes a frame.
   No dependencies; plain WebGL2.
@@ -130,10 +128,9 @@ const ARMS      = 2.4;                       // 10: arms drop, slowly; legs sepa
 const POLE_RISE = 1.4;                       // 11: pole rises
 const WAVE      = 1.3;                       // 12: the rapid ripple
 // the rest follows from when the last head is caught, which the drawing decides (see schedule)
-const STEM_IN   = 1.0;                       // 13: the P gets its stem
-const GLOW      = 1.6;                       // 14: the P to white, everything else to black
+const GLOW      = 1.6;                       // 13: the shadow to white, everything else to black
 const BURST     = 1.1;                       //     the burst zoom into it
-let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_STEM, T_GLOW, T_BURST, T_DONE, TRACK;
+let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_GLOW, T_BURST, T_DONE, TRACK;
 function schedule(lastHead) {
   T_DESC  = lastHead + 0.3;
   T_UNIFY = T_DESC + DESCEND;                // one figure again; from here it has limbs
@@ -142,8 +139,7 @@ function schedule(lastHead) {
   T_GRAB  = T_POLE + POLE_RISE + 0.15;
   T_KICK  = T_GRAB + 1.05;
   T_WAVE  = T_KICK + 1.7;
-  T_STEM  = T_WAVE + WAVE + 0.3;
-  T_GLOW  = T_STEM + STEM_IN + 0.8;
+  T_GLOW  = T_WAVE + WAVE + 1.4;
   T_BURST = T_GLOW + GLOW + 0.6;
   T_DONE  = T_BURST + BURST + 0.5;
   // when each pose is reached, and how the move into it is eased
@@ -175,8 +171,7 @@ const GLOBE     = { x: -25, r: 900, rise: 2, condense: 2.0 };   // 11: the globe
                                                               // stands above the ground line (drawing px), how long it takes
 const SUN       = [-0.50, 0.80, -0.45];    // 11: where the light on the globe comes from: up, left and behind,
                                            //     so shadows fall forward onto the part of the globe we see
-const SUN_END   = [0.45, 0.80, -0.50];     // 12: it crosses to the right as the camera rises, so they end up falling
-                                           //     forward and to the left
+const SUN_END   = [0.50, 0.80, -0.45];     // 12: it crosses to the right as the camera rises, so they end up falling to the left
 const SHADOW    = 0.62;                    // how much of the globe's light a shadow takes away
 const EYE       = 2600;                    // how far off the eye stands, drawing px
 const PIVOT     = [60, 235, 0];            // the camera moves about the place the flag will hang
@@ -339,9 +334,6 @@ const POSES = {
   flag:   { s: FLAG_S, a: 90, arm: 1, hA: onPole(POLE.gripLo), hB: onPole(POLE.gripHi), lA: [3, 0, 0], lB: [3, 0, 0] }
 };
 
-// 13 — the P. The flag's shadow is its bowl; above the flag the pole carries on
-// unseen for this much, and its shadow is the stem.
-const P_STEM = 30;
 let rigYaw = 0;                              // how far the flag has swung round the pole, for them to swing with it
 
 const v3 = {
@@ -745,42 +737,25 @@ uniform vec3 uSun, uSunSeen;                           // the light on the globe
 uniform float uShadow;                                 // how dark the figure's shadow on it is (0 = none yet)
 uniform vec3 uPulse;                                   // a burst of particles: x, y, reach in pixels
 uniform uint uFrame;
-uniform vec2 uStem;                                    // the P's stem: swing with the flag, length
-uniform vec2 uEnd;                                     // the ending: the P to white and the rest to black; then all to white
+uniform vec2 uEnd;                                     // the ending: the shadow to white and the rest to black; then all to white
 uniform vec3 uBurst;                                   // the burst zoom: its middle (pixels) and how far in
 out vec4 o;
 ${HASH}
 ${RIG_SDF}
 // How much light reaches a point on the globe past the figure and the pole:
 // 1 in the open, 0 in full shadow, soft toward the edge and softer further off.
-float sunlight(vec3 from, bool bodyOnly) {
+float sunlight(vec3 from) {
   vec3 oc = from - vec3(70.0, 200.0, 0.0);                                // nowhere near them: in the open
   float b = dot(oc, uSun), c = dot(oc, oc) - 360.0 * 360.0;
   if (c > 0.0 && (b > 0.0 || b * b < c)) return 1.0;
   float open = 1.0, t = 5.0;
   for (int i = 0; i < 44; i++) {
-    float d = bodyOnly ? body(from + uSun * t) : scene(from + uSun * t);
-    open = min(open, max(14.0 * d / t, d / 20.0));            // soft, but never a smear wider than this
+    float d = scene(from + uSun * t);
+    open = min(open, 14.0 * d / t);
     if (open < 0.02 || t > 1100.0) break;
     t += clamp(d, 3.0, 70.0);
   }
   return clamp(open, 0.0, 1.0);
-}
-
-// 13 — the stem of the P, at a point on the globe: the shadow of the pole
-// carrying on, unseen, above the flag. Follow the light back to the plane the
-// flag hangs in and see whether that is where it would be.
-float stemShadow(vec3 from) {
-  const float HOLD = ${POLE.hold.toFixed(1)};
-  if (uStem.y < 1.0) return 0.0;
-  float cy = cos(uStem.x), sy = sin(uStem.x);
-  float toward = dot(uSun, vec3(-sy, 0.0, cy));
-  float far = dot(vec3(HOLD, 0.0, 0.0) - from, vec3(-sy, 0.0, cy)) / toward;
-  if (abs(toward) < 1e-4 || far < 0.0) return 0.0;
-  vec3 at = from + uSun * far;
-  vec2 w = vec2(HOLD + dot(at - vec3(HOLD, 0.0, 0.0), vec3(cy, 0.0, sy)), at.y);
-  vec2 sd = abs(w - vec2(uPole.x, uPole.z + uStem.y * 0.5)) - vec2(uPole.w - 4.0, uStem.y * 0.5);
-  return 1.0 - smoothstep(2.0, 6.0, length(max(sd, 0.0)) + min(max(sd.x, sd.y), 0.0));
 }
 
 // Where the camera's line through a pixel meets the globe (false if it misses).
@@ -795,11 +770,10 @@ bool onGlobe(vec2 pixel, out vec3 on) {
   return true;
 }
 
-// 14 — the P as seen through a pixel: the flag's own shadow (its bowl) and the stem.
-float letterP(vec2 pixel) {
+// 13 — the shadow of the pole and flag as seen through a pixel, just as it falls.
+float shadowAt(vec2 pixel) {
   vec3 on;
-  if (!onGlobe(pixel, on)) return 0.0;
-  return max(stemShadow(on), 1.0 - sunlight(on, true));
+  return onGlobe(pixel, on) ? 1.0 - sunlight(on) : 0.0;
 }
 
 void main() {
@@ -817,7 +791,7 @@ void main() {
   float lit = 0.60 + 0.62 * max(dot(round, uSunSeen), 0.0);
   vec3 on;
   if (uShadow > 0.0 && inside > 0.0 && onGlobe(gl_FragCoord.xy, on))      // where the figure and the pole stand in its light
-    lit *= 1.0 - uShadow * max(1.0 - sunlight(on, false), stemShadow(on));
+    lit *= 1.0 - uShadow * (1.0 - sunlight(on));
   field *= mix(1.0, lit, uGlobe.w);
   vec3 white = vec3(0.965) - 0.085 * (1.0 - t);
   field = mix(white, field, inside);
@@ -834,15 +808,15 @@ void main() {
   vec3 h = vec3(pcg3d(uvec3(uvec2(p), uFrame >> 1u))) / 4294967296.0;
   if (h.x < dens) col = mix(col, mix(vec3(0.07), vec3(1.0), inside), 0.55 + 0.45 * h.y);   // dark specks on white
 
-  // 14 — the P glows to white as everything else goes to black. Then the burst:
+  // 13 — the shadow glows to white as everything else goes to black. Then the burst:
   // it rushes at the viewer, smeared outward along the way, until it is all there is.
   if (uEnd.x > 0.0) {
     float mark = 0.0;
     if (uBurst.z > 1.001) {
       for (int k = 0; k < 6; k++)
-        mark += letterP(uBurst.xy + (gl_FragCoord.xy - uBurst.xy) / (uBurst.z * (1.0 + 0.045 * float(k) * min(uBurst.z - 1.0, 1.0)))) / 6.0;
+        mark += shadowAt(uBurst.xy + (gl_FragCoord.xy - uBurst.xy) / (uBurst.z * (1.0 + 0.045 * float(k) * min(uBurst.z - 1.0, 1.0)))) / 6.0;
       cov = 0.0;                                         // by now nothing else is left to see
-    } else if (inside > 0.0) mark = letterP(gl_FragCoord.xy);
+    } else if (inside > 0.0) mark = shadowAt(gl_FragCoord.xy);
     col = mix(col * (1.0 - uEnd.x), vec3(1.0), mark * (1.0 - cov) * uEnd.x);
   }
   o = vec4(mix(col, vec3(1.0), uEnd.y), 1.0);
@@ -880,7 +854,7 @@ const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uStem', 'uEnd', 'uBurst']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uEnd', 'uBurst']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -1314,11 +1288,10 @@ function render(t) {
   gl.uniform1f(SHOW.uShadow, shadow);
   if (shadow > 0) rigUniforms(SHOW);
 
-  // 13 — the P gets its stem; 14 — the ending
-  gl.uniform2f(SHOW.uStem, rigYaw, P_STEM * smooth(phase(t, T_STEM, STEM_IN)));
+  // 13 — the ending
   const toWhite = smooth(phase(t, T_GLOW, GLOW)), burst = phase(t, T_BURST, BURST);
   const whiteOut = smooth(phase(t, T_BURST + BURST * 0.5, BURST * 0.6));
-  // the burst closes in on the middle of the P's bowl: where the shadow of the middle of the flag falls
+  // the burst closes in on where the shadow of the middle of the flag falls
   const ball = [GLOBE.x, GLOBE.rise - GLOBE.r, 0];
   const mid = [POLE.hold + (FLAG_S[0] + 40 - POLE.hold) * Math.cos(rigYaw), FLAG_S[1], (FLAG_S[0] + 40 - POLE.hold) * Math.sin(rigYaw)];
   const oc = v3.sub(mid, ball), bb = -v3.dot(oc, sun), hh = bb * bb - v3.dot(oc, oc) + GLOBE.r * GLOBE.r;
