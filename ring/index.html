@@ -83,15 +83,12 @@
       little and looks down on the figure and the pole. The end result is
       meant to read as a flag first and a person second.
 
-  13. The shadow of the pole and flag is a P. The rest of both words comes in
-      beside it as shadow too, with nothing there to cast it: REMIUM and
-      ROPAGANDA, each half the height of the P's bowl so the two rows share
-      the one P. They carry straight on from the end of the flag's shadow and
-      run right across the screen, laid on the globe's own surface, so they
-      bend away with its curve. The letters are drawn wide and heavy and are
-      as soft-edged as the shadow itself; they move with the flag.
-  14. The shadow lettering glows to white while everything else goes to
-      black, and then everything goes to white.
+  13. The shadow of the pole and flag is a P: the flag's shadow is its bowl,
+      and the pole carries on unseen a little above the flag so that its
+      shadow gives the P a stem.
+  14. The P glows to white while everything else goes to black; then it bursts
+      toward the viewer in a streaked zoom until it fills the screen, and
+      everything fades to white.
 
   Click / tap / space: replay.   ?loop  loops.   ?t=<seconds>  freezes a frame.
   No dependencies; plain WebGL2.
@@ -133,10 +130,10 @@ const ARMS      = 2.4;                       // 10: arms drop, slowly; legs sepa
 const POLE_RISE = 1.4;                       // 11: pole rises
 const WAVE      = 1.3;                       // 12: the rapid ripple
 // the rest follows from when the last head is caught, which the drawing decides (see schedule)
-const WORDS_IN  = 2.4;                       // 13: the rest of the words comes in as shadow
-const GLOW      = 2.0;                       // 14: the lettering to white, everything else to black
-const WHITE_OUT = 2.0;                       //     then everything to white
-let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_WORDS, T_GLOW, T_WHITE, T_DONE, TRACK;
+const STEM_IN   = 1.0;                       // 13: the P gets its stem
+const GLOW      = 1.6;                       // 14: the P to white, everything else to black
+const BURST     = 1.1;                       //     the burst zoom into it
+let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_STEM, T_GLOW, T_BURST, T_DONE, TRACK;
 function schedule(lastHead) {
   T_DESC  = lastHead + 0.3;
   T_UNIFY = T_DESC + DESCEND;                // one figure again; from here it has limbs
@@ -145,10 +142,10 @@ function schedule(lastHead) {
   T_GRAB  = T_POLE + POLE_RISE + 0.15;
   T_KICK  = T_GRAB + 1.05;
   T_WAVE  = T_KICK + 1.7;
-  T_WORDS = T_WAVE + WAVE + 0.3;
-  T_GLOW  = T_WORDS + WORDS_IN + 1.6;
-  T_WHITE = T_GLOW + GLOW + 1.6;
-  T_DONE  = T_WHITE + WHITE_OUT + 0.4;
+  T_STEM  = T_WAVE + WAVE + 0.3;
+  T_GLOW  = T_STEM + STEM_IN + 0.8;
+  T_BURST = T_GLOW + GLOW + 0.6;
+  T_DONE  = T_BURST + BURST + 0.5;
   // when each pose is reached, and how the move into it is eased
   TRACK = [
     [T_UNIFY, 'column'], [T_ARMS, 'column'], [T_ARMS + ARMS, 'stand'], [T_GRAB, 'stand'],
@@ -342,15 +339,9 @@ const POSES = {
   flag:   { s: FLAG_S, a: 90, arm: 1, hA: onPole(POLE.gripLo), hB: onPole(POLE.gripHi), lA: [3, 0, 0], lB: [3, 0, 0] }
 };
 
-// 13 — the rest of the words. Nothing is there to cast them: they are shadow
-// laid straight onto the globe, carrying on from where the shadow of the
-// flag's free end falls, along the line that shadow already takes, and bending
-// with the globe. Above the flag the pole carries on unseen, and its shadow is
-// the stem of the P.
-const WORDS = { rows: ['REMIUM', 'ROPAGANDA'], x: FLAG_S[0] + RIG.hipDrop + RIG.thigh + RIG.shin + RIG.legR + 22,
-                y: FLAG_S[1], height: 112, stem: 30,
-                reach: 0.955,      // how far across the screen they run (1 = to the right-hand edge)
-                facing: 0.22 };    // ... but no further round the globe than where it still faces us this much
+// 13 — the P. The flag's shadow is its bowl; above the flag the pole carries on
+// unseen for this much, and its shadow is the stem.
+const P_STEM = 30;
 let rigYaw = 0;                              // how far the flag has swung round the pole, for them to swing with it
 
 const v3 = {
@@ -646,8 +637,8 @@ uniform float uEye;           // how far off the eye stands
 uniform vec3 uJ[15];          // the joints (see rigJoints)
 uniform vec4 uPole;           // x, bottom, top, radius (0 = no pole yet)
 uniform vec4 uBall;           // the globe: middle, radius
-void sight(out vec3 ro, out vec3 rd) {
-  vec2 q = uMap.xy + gl_FragCoord.xy * uMap.z;
+void sight(vec2 pixel, out vec3 ro, out vec3 rd) {
+  vec2 q = uMap.xy + pixel * uMap.z;
   vec3 eye = vec3(uPivot.xy, uEye);
   ro = uPivot + uRot * (eye - uPivot);
   rd = uRot * normalize(vec3(q, 0.0) - eye);
@@ -690,7 +681,7 @@ ${METAL}
 ${RIG_SDF}
 void main() {
   vec3 ro, rd;
-  sight(ro, rd);
+  sight(gl_FragCoord.xy, ro, rd);
 
   // nothing to find outside this box
   vec3 t0 = (vec3(-170.0, -40.0, -280.0) - ro) / rd, t1 = (vec3(400.0, 430.0, 280.0) - ro) / rd;
@@ -754,11 +745,9 @@ uniform vec3 uSun, uSunSeen;                           // the light on the globe
 uniform float uShadow;                                 // how dark the figure's shadow on it is (0 = none yet)
 uniform vec3 uPulse;                                   // a burst of particles: x, y, reach in pixels
 uniform uint uFrame;
-uniform sampler2D uWords;                              // the unseen letters, as a picture
-uniform vec3 uWordA, uWordT, uWordM;                    // where on the globe they start, which way they run, which way is up
-uniform vec2 uWordSpan;                                // how far round the globe they run, and how tall the two rows are (angles)
-uniform vec4 uWordAnim;                                // swing with the flag, how far they have come in, stem length, time
-uniform vec2 uEnd;                                     // the ending: lettering to white and the rest to black; then all to white
+uniform vec2 uStem;                                    // the P's stem: swing with the flag, length
+uniform vec2 uEnd;                                     // the ending: the P to white and the rest to black; then all to white
+uniform vec3 uBurst;                                   // the burst zoom: its middle (pixels) and how far in
 out vec4 o;
 ${HASH}
 ${RIG_SDF}
@@ -778,33 +767,39 @@ float sunlight(vec3 from, bool bodyOnly) {
   return clamp(open, 0.0, 1.0);
 }
 
-// 13 — the shadow lettering at a point on the globe. x = the shadow, y = the
-// same with a soft glow round it, for the ending.
-vec2 wordShadow(vec3 from) {
-  // the stem of the P is a real shadow: the pole carrying on, unseen, above
-  // the flag. Follow the light back to the plane the flag hangs in.
+// 13 — the stem of the P, at a point on the globe: the shadow of the pole
+// carrying on, unseen, above the flag. Follow the light back to the plane the
+// flag hangs in and see whether that is where it would be.
+float stemShadow(vec3 from) {
   const float HOLD = ${POLE.hold.toFixed(1)};
-  float cy = cos(uWordAnim.x), sy = sin(uWordAnim.x), stem = 0.0;
+  if (uStem.y < 1.0) return 0.0;
+  float cy = cos(uStem.x), sy = sin(uStem.x);
   float toward = dot(uSun, vec3(-sy, 0.0, cy));
   float far = dot(vec3(HOLD, 0.0, 0.0) - from, vec3(-sy, 0.0, cy)) / toward;
-  if (abs(toward) > 1e-4 && far > 0.0 && uWordAnim.z > 1.0) {
-    vec3 at = from + uSun * far;
-    vec2 w = vec2(HOLD + dot(at - vec3(HOLD, 0.0, 0.0), vec3(cy, 0.0, sy)), at.y);
-    vec2 sd = abs(w - vec2(uPole.x, uPole.z + uWordAnim.z * 0.5)) - vec2(uPole.w - 4.0, uWordAnim.z * 0.5);
-    stem = 1.0 - smoothstep(2.0, 6.0, length(max(sd, 0.0)) + min(max(sd.x, sd.y), 0.0));
-  }
+  if (abs(toward) < 1e-4 || far < 0.0) return 0.0;
+  vec3 at = from + uSun * far;
+  vec2 w = vec2(HOLD + dot(at - vec3(HOLD, 0.0, 0.0), vec3(cy, 0.0, sy)), at.y);
+  vec2 sd = abs(w - vec2(uPole.x, uPole.z + uStem.y * 0.5)) - vec2(uPole.w - 4.0, uStem.y * 0.5);
+  return 1.0 - smoothstep(2.0, 6.0, length(max(sd, 0.0)) + min(max(sd.x, sd.y), 0.0));
+}
 
-  // the letters lie on the globe itself: along it from their start, and up across it
-  vec3 n = normalize(from - uBall.xyz);
-  float along = atan(dot(n, uWordT), dot(n, uWordA)) / uWordSpan.x;
-  float up = asin(clamp(dot(n, uWordM), -1.0, 1.0)) / uWordSpan.y;
-  up += 0.03 * sin(along * 8.0 - uWordAnim.w * 2.2) * along;             // a little of the flag's flutter, more toward the end
-  vec2 uv = vec2(along, 0.5 - up);
-  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec2(stem);
-  float come = smoothstep(0.0, 0.07, uWordAnim.y - step(0.5, uv.y) * 0.16 - uv.x);   // letter by letter, top row first
-  float soft = textureLod(uWords, uv, 2.8).r, mist = textureLod(uWords, uv, 4.8).r;   // as soft as the flag's own shadow
-  float mark = smoothstep(0.16, 0.70, soft);
-  return max(vec2(stem), come * vec2(mark, clamp(mark + 0.7 * mist, 0.0, 1.0)));
+// Where the camera's line through a pixel meets the globe (false if it misses).
+bool onGlobe(vec2 pixel, out vec3 on) {
+  vec3 ro, rd;
+  sight(pixel, ro, rd);
+  vec3 oc = ro - uBall.xyz;
+  float b = dot(oc, rd), h = b * b - dot(oc, oc) + uBall.w * uBall.w;
+  if (h <= 0.0) return false;
+  on = ro + rd * (-b - sqrt(h));
+  on += normalize(on - uBall.xyz) * 1.5;
+  return true;
+}
+
+// 14 — the P as seen through a pixel: the flag's own shadow (its bowl) and the stem.
+float letterP(vec2 pixel) {
+  vec3 on;
+  if (!onGlobe(pixel, on)) return 0.0;
+  return max(stemShadow(on), 1.0 - sunlight(on, true));
 }
 
 void main() {
@@ -820,20 +815,9 @@ void main() {
   float inside = 1.0 - smoothstep(-0.75, 0.75, (length(g) - 1.0) * uGlobe.z);
   vec3 round = vec3(g, sqrt(max(0.0, 1.0 - dot(g, g))));                 // the globe's surface, lit from above
   float lit = 0.60 + 0.62 * max(dot(round, uSunSeen), 0.0);
-  float lettering = 0.0;                                                 // the P and the rest of the words, for the ending
-  if (uShadow > 0.0 && inside > 0.0) {                                   // where the figure and the pole stand in its light
-    vec3 ro, rd;
-    sight(ro, rd);
-    vec3 oc = ro - uBall.xyz;
-    float b = dot(oc, rd), h = b * b - dot(oc, oc) + uBall.w * uBall.w;
-    if (h > 0.0) {
-      vec3 on = ro + rd * (-b - sqrt(h));
-      on += normalize(on - uBall.xyz) * 1.5;
-      vec2 words = uWordAnim.y > 0.0 ? wordShadow(on) : vec2(0.0);
-      lit *= 1.0 - uShadow * max(1.0 - sunlight(on, false), words.x);
-      if (uEnd.x > 0.0) lettering = max(words.y, 1.0 - sunlight(on, true));       // the flag's own shadow is the P's bowl
-    }
-  }
+  vec3 on;
+  if (uShadow > 0.0 && inside > 0.0 && onGlobe(gl_FragCoord.xy, on))      // where the figure and the pole stand in its light
+    lit *= 1.0 - uShadow * max(1.0 - sunlight(on, false), stemShadow(on));
   field *= mix(1.0, lit, uGlobe.w);
   vec3 white = vec3(0.965) - 0.085 * (1.0 - t);
   field = mix(white, field, inside);
@@ -850,8 +834,17 @@ void main() {
   vec3 h = vec3(pcg3d(uvec3(uvec2(p), uFrame >> 1u))) / 4294967296.0;
   if (h.x < dens) col = mix(col, mix(vec3(0.07), vec3(1.0), inside), 0.55 + 0.45 * h.y);   // dark specks on white
 
-  // 14 — the lettering glows to white as everything else goes to black; then everything goes to white
-  col = mix(col * (1.0 - uEnd.x), vec3(1.0), lettering * (1.0 - cov) * uEnd.x);
+  // 14 — the P glows to white as everything else goes to black. Then the burst:
+  // it rushes at the viewer, smeared outward along the way, until it is all there is.
+  if (uEnd.x > 0.0) {
+    float mark = 0.0;
+    if (uBurst.z > 1.001) {
+      for (int k = 0; k < 6; k++)
+        mark += letterP(uBurst.xy + (gl_FragCoord.xy - uBurst.xy) / (uBurst.z * (1.0 + 0.045 * float(k) * min(uBurst.z - 1.0, 1.0)))) / 6.0;
+      cov = 0.0;                                         // by now nothing else is left to see
+    } else if (inside > 0.0) mark = letterP(gl_FragCoord.xy);
+    col = mix(col * (1.0 - uEnd.x), vec3(1.0), mark * (1.0 - cov) * uEnd.x);
+  }
   o = vec4(mix(col, vec3(1.0), uEnd.y), 1.0);
 }`;
 
@@ -887,7 +880,7 @@ const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uWords', 'uWordA', 'uWordT', 'uWordM', 'uWordSpan', 'uWordAnim', 'uEnd']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uStem', 'uEnd', 'uBurst']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -1064,42 +1057,6 @@ function reliefTexture(im) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   return { tex, head: { x: head.x, y: head.y, w: head.w, h: head.h }, w, h };
 }
-
-// 13 — the unseen letters as a picture: two rows, one letter to a cell, in the
-// heaviest face the device has and then thickened further, as far as the
-// letters stay tellable apart.
-function wordsTexture() {
-  const cells = Math.max(...WORDS.rows.map(r => r.length)), cw = 128, rh = 128;
-  const cv = document.createElement('canvas');
-  cv.width = cells * cw; cv.height = WORDS.rows.length * rh;
-  const cx = cv.getContext('2d');
-  const face = size => `900 ${size}px "Arial Black", "Helvetica Neue", Helvetica, Arial, sans-serif`;
-  cx.font = face(100);
-  const size = 100 * 0.70 * rh / (cx.measureText('H').actualBoundingBoxAscent || 72), fat = size * 0.085;
-  cx.font = face(size);
-  cx.fillStyle = cx.strokeStyle = '#fff';
-  cx.lineWidth = fat; cx.lineJoin = 'round';
-  cx.textAlign = 'center'; cx.textBaseline = 'alphabetic';
-  WORDS.rows.forEach((row, r) => [...row].forEach((ch, i) => {
-    const wide = cx.measureText(ch).width + fat;
-    cx.save();
-    cx.translate((i + 0.5) * cw, r * rh + rh * 0.87);
-    cx.scale(Math.min(1.45, cw * 0.90 / wide), 1);    // drawn out wide, though an I stays an I
-    cx.strokeText(ch, 0, 0); cx.fillText(ch, 0, 0);
-    cx.restore();
-  }));
-  const tex = gl.createTexture();
-  gl.activeTexture(gl.TEXTURE3);
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
-  gl.generateMipmap(gl.TEXTURE_2D);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.activeTexture(gl.TEXTURE0);                    // it stays on unit 3 for good
-  return cells;
-}
-let wordCells = 9;
 
 // 7 — the lockup: PREMIUM is letter-spaced out until it is exactly as wide as PROPAGANDA
 const lockup = document.getElementById('pp');
@@ -1357,38 +1314,19 @@ function render(t) {
   gl.uniform1f(SHOW.uShadow, shadow);
   if (shadow > 0) rigUniforms(SHOW);
 
-  // 13 — the rest of the words comes in as shadow; 14 — the ending
-  const wordsIn = phase(t, T_WORDS, WORDS_IN);
-  gl.uniform1i(SHOW.uWords, 3);
-  // where the lettering lies: it starts where the shadow of the flag's free end
-  // falls and carries on along the line of that shadow, the straightest way
-  // over the globe, until it reaches the edge of the screen
+  // 13 — the P gets its stem; 14 — the ending
+  gl.uniform2f(SHOW.uStem, rigYaw, P_STEM * smooth(phase(t, T_STEM, STEM_IN)));
+  const toWhite = smooth(phase(t, T_GLOW, GLOW)), burst = phase(t, T_BURST, BURST);
+  const whiteOut = smooth(phase(t, T_BURST + BURST * 0.5, BURST * 0.6));
+  // the burst closes in on the middle of the P's bowl: where the shadow of the middle of the flag falls
   const ball = [GLOBE.x, GLOBE.rise - GLOBE.r, 0];
-  const swung = (x, y) => [POLE.hold + (x - POLE.hold) * Math.cos(rigYaw), y, (x - POLE.hold) * Math.sin(rigYaw)];
-  const cast = pt => {                                  // where the shadow of a point in the air falls on the globe
-    const o = v3.sub(pt, ball), b = -v3.dot(o, sun), h = b * b - v3.dot(o, o) + GLOBE.r * GLOBE.r;
-    return v3.add(o, v3.mul(sun, b + Math.sqrt(Math.max(h, 0))));     // from the globe's middle
-  };
-  const start = cast(swung(WORDS.x, WORDS.y)), before = cast(swung(WORDS.x - 90, WORDS.y));
-  const high = cast(swung(WORDS.x, WORDS.y - WORDS.height / 2)), low = cast(swung(WORDS.x, WORDS.y + WORDS.height / 2));
-  const wa = v3.unit(start), run = v3.sub(start, before);
-  const wt = v3.unit(v3.sub(run, v3.mul(wa, v3.dot(run, wa))));
-  let wm = v3.cross(wa, wt);
-  if (v3.dot(wm, v3.sub(high, low)) < 0) wm = v3.mul(wm, -1);         // up is the side the bottom of the flag shades
-  const seen = angle => {                               // where a point that far along shows on screen, and how squarely
-    const n = v3.add(v3.mul(wa, Math.cos(angle)), v3.mul(wt, Math.sin(angle)));
-    const d = v3.sub(v3.add(v3.mul(n, GLOBE.r), ball), PIVOT);
-    const vx = cam[0] * d[0] + cam[4] * d[1] + cam[8] * d[2], vz = cam[2] * d[0] + cam[6] * d[1] + cam[10] * d[2];
-    return [(PIVOT[0] + vx * EYE / (EYE - vz) - mapX) / scale, cam[2] * n[0] + cam[6] * n[1] + cam[10] * n[2]];
-  };
-  let span = 0.25;
-  for (let a = 0.25; a < 1.4; a += 0.01) { const [x, facing] = seen(a); if (x > W * WORDS.reach || facing < WORDS.facing) break; span = a; }
-  gl.uniform3fv(SHOW.uWordA, wa);
-  gl.uniform3fv(SHOW.uWordT, wt);
-  gl.uniform3fv(SHOW.uWordM, wm);
-  gl.uniform2f(SHOW.uWordSpan, span, v3.len(v3.sub(high, low)) / GLOBE.r);
-  gl.uniform4f(SHOW.uWordAnim, rigYaw, wordsIn * 1.3, WORDS.stem * smooth(clamp01(wordsIn * 2.5)), t);
-  const toWhite = smooth(phase(t, T_GLOW, GLOW)), whiteOut = smooth(phase(t, T_WHITE, WHITE_OUT));
+  const mid = [POLE.hold + (FLAG_S[0] + 40 - POLE.hold) * Math.cos(rigYaw), FLAG_S[1], (FLAG_S[0] + 40 - POLE.hold) * Math.sin(rigYaw)];
+  const oc = v3.sub(mid, ball), bb = -v3.dot(oc, sun), hh = bb * bb - v3.dot(oc, oc) + GLOBE.r * GLOBE.r;
+  const falls = v3.sub(v3.add(v3.add(oc, v3.mul(sun, bb + Math.sqrt(Math.max(hh, 0)))), ball), PIVOT);
+  const fx = cam[0] * falls[0] + cam[4] * falls[1] + cam[8] * falls[2], fy = cam[1] * falls[0] + cam[5] * falls[1] + cam[9] * falls[2];
+  const fz = cam[2] * falls[0] + cam[6] * falls[1] + cam[10] * falls[2], near = EYE / (EYE - fz);
+  gl.uniform3f(SHOW.uBurst, (PIVOT[0] + fx * near - mapX) / scale, (PIVOT[1] + fy * near - mapY) / scale,
+    1 + 26 * Math.pow(burst, 3.2));
   gl.uniform2f(SHOW.uEnd, toWhite, whiteOut);
   gl.uniform2f(SHOW.uRes, W, HGT);
   gl.uniform3fv(SHOW.uLow, DIM_LOW);
@@ -1465,7 +1403,6 @@ async function init() {
   });
   schedule(Math.max(...ARRIVE));
   fitLockup();
-  wordCells = wordsTexture();
 
   requestAnimationFrame(tick);
 }
