@@ -6,26 +6,36 @@
 <title>Ring</title>
 <meta name="claude:search" content="Ring is a short generative animation on a dim field of moving static. A dark, light-absorbing figure rises out of the ground with a glass reflection, spins, and a circle of eight figures shoots out around it and turns clockwise. Tap to replay. Also describable as a motion logo, WebGL noise piece or pixel-field animation.">
 <style>
-  html, body { margin: 0; height: 100%; background: #070708; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #6a6c72; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; image-rendering: pixelated; }
+  /* Premium Propaganda lockup, as in the MEGAMAXSPEAKER guide: stacked, bold, tight, equal width */
+  #pp { position: fixed; left: 50%; bottom: max(5.5vh, 22px); transform: translateX(-50%);
+        color: #fff; font: 800 clamp(11px, 1.9vmin, 17px)/1.08 'Helvetica Neue', Arial, sans-serif;
+        text-align: center; white-space: nowrap; opacity: 0; pointer-events: none; user-select: none;
+        text-shadow: 0 0 8px rgba(0, 0, 0, .3); }
+  #pp span { display: block; }
+  #pp .p2 { letter-spacing: 0.2em; margin-right: -0.2em; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="pp"><span class="p1">PREMIUM</span><span class="p2">PROPAGANDA</span></div>
 <!--
   Ring — animation built from ring.png (sketch + instructions).
 
   Every figure is a crop of the drawing (see crop_figures.py, figures/ and
-  figures.js). The eight ring figures are those crops. The central figure is
-  the central crop's own outline, measured row by row here and revolved;
-  nothing is redrawn by hand.
+  figures.js). The central figure is the central crop's own outline, measured
+  row by row here and revolved. The eight ring figures are those crops, raised
+  a little off the screen: their edges are rounded over into a shallow relief
+  and lit as the same material. Nothing is redrawn by hand.
 
-  The screen is a dim field of static, after the Interplanetary piece: a cloud
-  of pixels that keep stealing each other's value. Nothing is painted on it.
-  A figure is only a place where the same static is flipped and held down
-  almost to black, so it surfaces through the noise instead of sitting on it.
-  The material takes in nearly all light; what little it gives back shows as
-  slightly brighter static.
+  The screen is a field of static, after the Interplanetary piece: a cloud of
+  pixels that keep stealing each other's value. Nothing is painted on it. A
+  figure is only a place where the same static is flipped and held down almost
+  to black, so it surfaces through the noise instead of sitting on it. The
+  material takes in nearly all light; what little it gives back shows as
+  slightly brighter static. Every figure carries a tight halo of bright
+  particles, the central one the widest.
 
   1. The central figure is revolved around its vertical axis (a lathe), so it
      is symmetric when seen from head to feet.
@@ -37,7 +47,9 @@
   4. It spins once on its vertical axis, slow to fast (visible through the sheen).
   5. As the spin completes, the circle of eight figures shoots out, fading in.
      It starts just clear of the central figure and never overlaps it.
-  6. Ring (clockwise) and central figure turn once more together, slow-fast-slow.
+  6. Ring (clockwise) and central figure turn once more together, slow to fast,
+     then ease down into a steady rotation that keeps going.
+  7. PREMIUM PROPAGANDA appears in white at the bottom centre.
 
   Click / tap / space: replay.   ?loop  loops.   ?t=<seconds>  freezes a frame.
   No dependencies; plain WebGL2.
@@ -48,15 +60,17 @@
 
 /* ------------------------------------------------------------------ timing */
 const DUR = {
-  lead:   0.8,   // static alone before anything happens
-  rise:   4.2,   // 2: rise out of the ground
-  settle: 2.2,   // 3: gradient -> monochrome, reflection ripples away
-  spin:   3.4,   // 4: one slow-to-fast spin
-  shoot:  0.8,   // 5: ring shoots out
-  turn:   4.6,   // 6: ring + centre, one more turn
-  hold:   3.0    // rest on the final mark (only matters with ?loop)
+  lead:   0.4,   // static alone before anything happens
+  rise:   2.8,   // 2: rise out of the ground
+  settle: 1.3,   // 3: gradient -> monochrome, reflection ripples away
+  spin:   2.4,   // 4: one slow-to-fast spin
+  shoot:  0.6,   // 5: ring shoots out
+  turn:   3.2,   // 6: ring + centre, one more turn
+  text:   1.2,   // 7: lockup fades in
+  hold:  14.0    // steady rotation before starting over (only matters with ?loop)
 };
-const SHOOT_LEAD = 0.22;  // ring starts leaving this long before the spin lands
+const SHOOT_LEAD = 0.18;                 // ring starts leaving this long before the spin lands
+const STEADY = Math.PI * 2 / 16;         // after the turn: one revolution every 16 s, for good
 
 const T_RISE   = DUR.lead;
 const T_SETTLE = T_RISE + DUR.rise;
@@ -69,11 +83,16 @@ const T_END    = T_TURN + DUR.turn;
 const PIXEL     = 1;                       // CSS pixels per pixel of static
 const RADIUS    = 60;                      // how far a pixel reaches to steal a value
 const SWITCH    = Math.pow(10, -0.5);      // chance per frame that it does (~32%)
-const DIM_LOW   = [0.016, 0.017, 0.020];   // the two ends of the dim field
-const DIM_HIGH  = [0.290, 0.300, 0.325];
+const DIM_LOW   = [0.190, 0.196, 0.210];   // the two ends of the field
+const DIM_HIGH  = [0.660, 0.675, 0.710];
 const FIG_FLOOR = 0.13;                    // share of the field an absorbing body lets through
 const FIG_GAIN  = 2.6;                     // how strongly its faint reflections lift the static
 const ABSORB    = 0.26;                    // share of light the settled material gives back
+const RELIEF_EDGE  = 7;                    // ring figures: how far in their edges round over, drawing px
+const RELIEF_DEPTH = 10;                   // ... and how far they stand off the screen, drawing px
+const GLOW_CENTER  = 0.20;                 // reach of the particle halo round the central figure (units)
+const GLOW_RING    = 0.085;                // ... and round each ring figure
+const GLOW_DENSITY = 0.62;                 // share of pixels lit right at a figure's edge
 
 /* ------------------------------------------------------------------ layout */
 // Everything is placed from the drawing. Lengths below are in units of
@@ -86,7 +105,6 @@ let UNIT, H, GROUND, AXIS_X, REFL_LEN, VIEW_HALF;   // set once the central crop
 const clamp01 = x => Math.min(1, Math.max(0, x));
 const phase = (t, start, dur) => clamp01((t - start) / dur);
 const smooth = x => x * x * (3 - 2 * x);
-const easeInOutCubic = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 const easeOutCubic = x => 1 - Math.pow(1 - x, 3);
 const easeOutQuart = x => 1 - Math.pow(1 - x, 4);
 
@@ -103,6 +121,15 @@ const spinCurve = (() => {
     return (tab[i] + (tab[i + 1] - tab[i]) * f) / acc;
   };
 })();
+
+// 6 — one full turn that starts from rest, peaks, and eases down into the
+// steady rate instead of stopping; after that it just keeps turning.
+function turnAngle(t) {
+  if (t <= T_TURN) return 0;
+  if (t >= T_END) return Math.PI * 2 + STEADY * (t - T_END);
+  const D = DUR.turn, u = (t - T_TURN) / D, A = 4 * Math.PI / D - STEADY;
+  return D * (STEADY * (u * u * u - u * u * u * u / 2) + A * (u / 2 - Math.sin(2 * Math.PI * u) / (4 * Math.PI)));
+}
 
 /* ---------------------------------------------------------------- geometry */
 // Outline of the central crop as (radius, height) in drawing pixels, feet to
@@ -215,15 +242,8 @@ void main() {
   gl_Position = uVP * w;
 }`;
 
-const FRAG = `#version 300 es
-precision highp float;
-in vec3 vN, vW;
-in float vV;
-uniform float uMirror, uGround, uClip, uTime;
-uniform float uGrad, uSpin, uSheen, uAbsorb;
-uniform float uReflLen, uReflFade, uDissolve;
-out vec4 outColor;
-
+// Light the material gives back, shared by every figure.
+const METAL = `
 const float PI = 3.14159265, TAU = 6.2831853;
 
 // soft light strip centred on angle c, half-width w
@@ -233,11 +253,9 @@ float band(float a, float c, float w) {
   return k * k;
 }
 
-void main() {
-  if (uMirror > 0.5) { if (vW.y > uGround) discard; }
-  else if (uClip > 0.5 && vW.y < uGround) discard;
-
-  vec3 N = normalize(vN);
+// N: surface normal. spin: turn of the body about its own axis. grad: 1 while
+// the head-to-toe gradient shows. v: 0 at the feet, 1 at the head.
+float metal(vec3 N, float spin, float sheenAmt, float grad, float v, float absorb) {
   vec3 R = reflect(vec3(0.0, 0.0, -1.0), N);     // camera looks straight down -z
   float az = atan(R.x, R.z);
   float front = smoothstep(-0.10, 0.50, R.z);    // nothing bright behind: edges stay dark
@@ -252,33 +270,50 @@ void main() {
   float env = key + fill + 0.55 * top + 0.16 * floorGlow;
 
   // faint streaks that belong to the body, so its spin can be read
-  float a2 = az - uSpin;
+  float a2 = az - spin;
   float sheen = 0.50 * band(a2, 2.25, 0.36) + 0.30 * band(a2, 0.55, 0.60)
               + 0.24 * band(a2, -1.45, 0.85) + 0.42 * band(a2, -2.80, 0.24);
-  env += uSheen * sheen * front * side;
+  env += sheenAmt * sheen * front * side;
 
   // head-to-toe gradient while rising: reflective at the head, absorbing at
   // the feet. Once settled the whole body swallows nearly all light.
-  float g = smoothstep(0.0, 1.0, vV);
-  float tone = mix(0.004, mix(0.004, 0.40, g * g * 0.35 + g * 0.65), uGrad);
-  float facing = max(N.z, 0.0);
-  float body = tone * (0.50 + 0.50 * facing);
-  float gloss = mix(uAbsorb, 1.0, uGrad * g);
+  float g = smoothstep(0.0, 1.0, v);
+  float tone = mix(0.004, mix(0.004, 0.40, g * g * 0.35 + g * 0.65), grad);
+  float body = tone * (0.50 + 0.50 * max(N.z, 0.0));
+  float gloss = mix(absorb, 1.0, grad * g);
+  return min(body + env * gloss, 1.0);
+}`;
 
-  vec3 col = min(vec3(body) + env * gloss, vec3(1.0));
+// Figures are drawn on a layer of their own: r = light given back, a = how
+// much of the pixel is figure, g / b = where the central / ring halos start.
+const FRAG = `#version 300 es
+precision highp float;
+in vec3 vN, vW;
+in float vV;
+uniform float uMirror, uGround, uClip, uTime;
+uniform float uGrad, uSpin, uAbsorb;
+uniform float uReflLen, uReflFade, uDissolve;
+out vec4 outColor;
+${METAL}
+void main() {
+  if (uMirror > 0.5) { if (vW.y > uGround) discard; }
+  else if (uClip > 0.5 && vW.y < uGround) discard;
 
-  float a = 1.0;
+  float lum = metal(normalize(vN), uSpin, 1.0, uGrad, vV, uAbsorb);
+  float a = 1.0, own = 1.0;
   if (uMirror > 0.5) {
     // same colour where body and reflection meet, gone a third of a body below
     float d = uGround - vW.y;
     float k = pow(1.0 - clamp(d / uReflLen, 0.0, 1.0), 1.6);
     float rings = 0.5 + 0.5 * sin(d * 46.0 - uTime * 8.0);
     a = clamp(k * uReflFade * (1.0 - uDissolve * 0.75 * rings), 0.0, 1.0);
+    own = 0.0;                                   // a reflection carries no halo
   }
-  outColor = vec4(col * a, a);
+  outColor = vec4(lum * a, own, 0.0, a);
 }`;
 
-// A ring figure: the crop itself, as pure coverage (it gives back no light).
+// A ring figure: the crop itself, raised into a shallow relief (see
+// reliefTexture) and lit as the same material.
 const CROP_VERT = `#version 300 es
 uniform mat4 uVP;
 uniform vec4 uRect;        // crop corner and size in the drawing, relative to the ring centre
@@ -296,10 +331,20 @@ void main() {
 const CROP_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
-uniform float uOpacity;
+uniform float uOpacity, uAngle, uAbsorb;
 in vec2 vUV;
 out vec4 o;
-void main() { o = vec4(0.0, 0.0, 0.0, texture(uTex, vUV).a * uOpacity); }`;
+${METAL}
+void main() {
+  vec4 tx = texture(uTex, vUV);
+  vec2 n = tx.rg * 2.0 - 1.0;                          // relief normal as drawn (y down)
+  n.y = -n.y;
+  float c = cos(uAngle), s = sin(uAngle);
+  n = vec2(n.x * c + n.y * s, -n.x * s + n.y * c);     // turned with the ring
+  vec3 N = vec3(n, sqrt(max(0.0, 1.0 - dot(n, n))));
+  float a = tx.a * uOpacity;
+  o = vec4(metal(N, 0.0, 0.0, 0.0, 0.0, uAbsorb) * a, 0.0, a, a);
+}`;
 
 // One triangle over the whole screen, for the passes below.
 const FULL_VERT = `#version 300 es
@@ -355,26 +400,57 @@ void main() {
   o = texelFetch(uPrev, src, 0);
 }`;
 
-// What reaches the screen: the dim field, and inside a figure the same field
-// flipped end for end and held down by how little light the body returns.
-const SHOW_FRAG = `#version 300 es
+// Spreads the two halo sources outward: one direction per pass, each source by
+// its own reach.
+const BLUR_FRAG = `#version 300 es
 precision highp float;
-uniform sampler2D uField, uFig;
+uniform sampler2D uSrc;
+uniform vec2 uRes, uStepC, uStepR;
+uniform float uFirst;
+out vec4 o;
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  float c = 0.0, r = 0.0, sum = 0.0;
+  for (int i = -8; i <= 8; i++) {
+    float x = float(i) * 0.375, w = exp(-0.5 * x * x);
+    vec4 a = texture(uSrc, uv + uStepC * float(i));
+    vec4 b = texture(uSrc, uv + uStepR * float(i));
+    c += w * (uFirst > 0.5 ? a.g : a.r);
+    r += w * (uFirst > 0.5 ? b.b : b.g);
+    sum += w;
+  }
+  o = vec4(c / sum, r / sum, 0.0, 1.0);
+}`;
+
+// What reaches the screen: the field, and inside a figure the same field
+// flipped end for end and held down by how little light the body returns.
+// Round each figure, a halo of single bright pixels that thins out fast.
+const SHOW_FRAG = `#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D uField, uFig, uGlow;
 uniform vec2 uRes;
 uniform vec3 uLow, uHigh;
-uniform float uFloor, uGain;
+uniform float uFloor, uGain, uDensity;
+uniform uint uFrame;
 out vec4 o;
+${HASH}
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   float t = texelFetch(uField, p, 0).r;
   vec4 fig = texelFetch(uFig, p, 0);
   vec2 q = gl_FragCoord.xy / uRes - 0.5;
-  float room = 1.0 - 1.1 * dot(q, q);                  // the light falls off toward the corners
+  float room = 1.0 - 0.45 * dot(q, q);                 // the light falls off toward the corners
   vec3 field = mix(uLow, uHigh, t) * room;
   float cov = fig.a;
-  float lum = cov > 0.001 ? (fig.r + fig.g + fig.b) / (3.0 * cov) : 0.0;
+  float lum = cov > 0.001 ? fig.r / cov : 0.0;
   vec3 body = mix(uLow, uHigh, 1.0 - t) * room * min(1.0, uFloor + uGain * lum);
-  o = vec4(mix(field, body, cov), 1.0);
+  vec3 col = mix(field, body, cov);
+
+  vec2 halo = clamp(texture(uGlow, gl_FragCoord.xy / uRes).rg * 2.0, 0.0, 1.0);   // 1 at an edge, 0 away
+  float dens = max(pow(halo.r, 1.5), pow(halo.g, 1.5)) * (1.0 - cov) * uDensity;
+  vec3 h = vec3(pcg3d(uvec3(uvec2(p), uFrame >> 1u))) / 4294967296.0;
+  if (h.x < dens) col = mix(col, vec3(1.0), 0.55 + 0.45 * h.y);
+  o = vec4(col, 1.0);
 }`;
 
 /* --------------------------------------------------------------------- setup */
@@ -400,11 +476,13 @@ function program(vert, frag, names) {
   return u;
 }
 const BODY  = program(VERT, FRAG, ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
-  'uGrad', 'uSpin', 'uSheen', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve']);
-const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uRect', 'uShift', 'uAngle', 'uUnit', 'uTex', 'uOpacity']);
+  'uGrad', 'uSpin', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve']);
+const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uRect', 'uShift', 'uAngle', 'uUnit', 'uTex', 'uOpacity', 'uAbsorb']);
+const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR', 'uFirst']);
 const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch']);
-const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain']);
+const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain',
+  'uDensity', 'uFrame']);
 
 let mesh;
 const latheVao = gl.createVertexArray();
@@ -416,12 +494,13 @@ gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 const field = [0, 1].map(() => ({ tex: gl.createTexture(), fbo: gl.createFramebuffer() }));
 const layer = { tex: gl.createTexture(), fbo: gl.createFramebuffer(), msaa: gl.createFramebuffer(),
                 color: gl.createRenderbuffer(), depth: gl.createRenderbuffer() };
-let W = 0, HGT = 0, cur = 0, frame = 0, seedN = (Math.random() * 1e6) | 0, viewProj;
+const glow = [0, 1].map(() => ({ tex: gl.createTexture(), fbo: gl.createFramebuffer() }));   // halos, half size
+let W = 0, HGT = 0, cur = 0, frame = 0, seedN = (Math.random() * 1e6) | 0, viewProj, pxPerUnit;
 
 function target(tex, fbo, w, h) {
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST],
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
                         [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
     gl.texParameteri(gl.TEXTURE_2D, k, v);
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
@@ -448,6 +527,7 @@ function resize() {
     W = canvas.width = w; HGT = canvas.height = h;
     for (const f of field) target(f.tex, f.fbo, w, h);
     target(layer.tex, layer.fbo, w, h);
+    for (const g of glow) target(g.tex, g.fbo, Math.ceil(w / 2), Math.ceil(h / 2));
     const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
     gl.bindFramebuffer(gl.FRAMEBUFFER, layer.msaa);
     gl.bindRenderbuffer(gl.RENDERBUFFER, layer.color);
@@ -461,15 +541,65 @@ function resize() {
   const aspect = w / h;
   const hh = aspect >= 1 ? VIEW_HALF : VIEW_HALF * 0.86 / aspect;   // upright screens: fill more of the width
   viewProj = M.ortho(hh * aspect, hh, 20);
+  pxPerUnit = h / (2 * hh);
 }
 
-// ring: the eight crops as textures, placed exactly as drawn around the ring centre
+// ring: the eight crops, placed exactly as drawn around the ring centre. Each
+// is raised a little off the screen: its ink is blurred, so the surface climbs
+// from the outline to a flat top, and the slope of that surface is what the
+// material is lit by. Texture: rg = surface normal, a = the crop's own ink.
 const ringImgs = FIG.ring.map(f => { const im = new Image(); im.src = f.src; return im; });
 let ringTex = [];
-function cropTexture(im) {
+
+function boxBlur(src, w, h, r) {
+  const tmp = new Float32Array(w * h), out = new Float32Array(w * h), n = 2 * r + 1;
+  for (let y = 0; y < h; y++) {
+    let acc = 0;
+    for (let x = -r; x <= r; x++) acc += x >= 0 && x < w ? src[y * w + x] : 0;
+    for (let x = 0; x < w; x++) {
+      tmp[y * w + x] = acc / n;
+      acc += (x + r + 1 < w ? src[y * w + x + r + 1] : 0) - (x - r >= 0 ? src[y * w + x - r] : 0);
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let acc = 0;
+    for (let y = -r; y <= r; y++) acc += y >= 0 && y < h ? tmp[y * w + x] : 0;
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = acc / n;
+      acc += (y + r + 1 < h ? tmp[(y + r + 1) * w + x] : 0) - (y - r >= 0 ? tmp[(y - r) * w + x] : 0);
+    }
+  }
+  return out;
+}
+
+function reliefTexture(im) {
+  const w = im.naturalWidth, h = im.naturalHeight;
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.drawImage(im, 0, 0);
+  const px = cx.getImageData(0, 0, w, h).data;
+
+  let soft = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) soft[i] = px[i * 4 + 3] / 255;
+  for (let pass = 0; pass < 3; pass++) soft = boxBlur(soft, w, h, RELIEF_EDGE);
+  const height = new Float32Array(w * h);            // 0 at the outline, rounding over to the top
+  for (let i = 0; i < w * h; i++) {
+    const s = Math.min(1, Math.max(0, (soft[i] - 0.5) * 2));
+    height[i] = RELIEF_DEPTH * (1 - (1 - s) * (1 - s));
+  }
+  const at = (x, y) => height[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+  const data = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const gx = (at(x + 1, y) - at(x - 1, y)) / 2, gy = (at(x, y + 1) - at(x, y - 1)) / 2;
+    const l = Math.hypot(gx, gy, 1), i = (y * w + x) * 4;
+    data[i]     = Math.round((-gx / l * 0.5 + 0.5) * 255);
+    data[i + 1] = Math.round((-gy / l * 0.5 + 0.5) * 255);
+    data[i + 3] = px[i + 3];
+  }
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -477,13 +607,26 @@ function cropTexture(im) {
   return tex;
 }
 
+// 7 — the lockup: PREMIUM is letter-spaced out until it is exactly as wide as PROPAGANDA
+const lockup = document.getElementById('pp');
+function fitLockup() {
+  const [p1, p2] = lockup.children, cs = getComputedStyle(lockup);
+  const m = document.createElement('canvas').getContext('2d');
+  m.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const ls2 = 0.2 * parseFloat(cs.fontSize);
+  const ls1 = (m.measureText(p2.textContent).width + (p2.textContent.length - 1) * ls2
+             - m.measureText(p1.textContent).width) / (p1.textContent.length - 1);
+  p1.style.letterSpacing = ls1 + 'px';
+  p1.style.marginRight = -ls1 + 'px';
+}
+addEventListener('resize', fitLockup);
+
 function drawBody(model, o) {
   gl.uniformMatrix4fv(BODY.uModel, false, model);
   gl.uniform1f(BODY.uMirror, o.mirror ? 1 : 0);
   gl.uniform1f(BODY.uClip, o.clip ? 1 : 0);
   gl.uniform1f(BODY.uGrad, o.grad || 0);
   gl.uniform1f(BODY.uSpin, o.spin || 0);
-  gl.uniform1f(BODY.uSheen, 1);
   gl.uniform1f(BODY.uRipple, o.ripple || 0);
   gl.uniform1f(BODY.uReflFade, o.reflFade || 0);
   gl.uniform1f(BODY.uDissolve, o.dissolve || 0);
@@ -521,8 +664,8 @@ function render(t) {
   const ripple = 0.05 * Math.pow(ps, 0.8);
 
   // 4 + 6 — spin, then one more turn together with the ring
-  const turn = easeInOutCubic(phase(t, T_TURN, DUR.turn));
-  const spin = Math.PI * 2 * (spinCurve(phase(t, T_SPIN, DUR.spin)) + turn);
+  const turn = turnAngle(t);
+  const spin = (Math.PI * 2 * spinCurve(phase(t, T_SPIN, DUR.spin)) + turn) % (Math.PI * 2);
 
   // the figures, on their own layer
   gl.bindFramebuffer(gl.FRAMEBUFFER, layer.msaa);
@@ -537,7 +680,8 @@ function render(t) {
     gl.useProgram(CROP.prog);
     gl.uniformMatrix4fv(CROP.uVP, false, viewProj);
     gl.uniform1f(CROP.uUnit, UNIT);
-    gl.uniform1f(CROP.uAngle, Math.PI * 2 * turn);            // clockwise
+    gl.uniform1f(CROP.uAngle, turn % (Math.PI * 2));          // clockwise
+    gl.uniform1f(CROP.uAbsorb, ABSORB);
     gl.uniform1f(CROP.uOpacity, easeOutCubic(pk));
     gl.uniform1i(CROP.uTex, 0);
     for (let k = 0; k < RING_N; k++) {
@@ -568,23 +712,52 @@ function render(t) {
   gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, layer.fbo);
   gl.blitFramebuffer(0, 0, W, HGT, 0, 0, W, HGT, gl.COLOR_BUFFER_BIT, gl.NEAREST);
 
-  // to the screen: the field, with the figures surfacing through it
+  // halos: spread each figure's outline outward, the central one furthest
   gl.bindVertexArray(bareVao);
   gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+  const gw = Math.ceil(W / 2), gh = Math.ceil(HGT / 2);
+  const reachC = GLOW_CENTER * pxPerUnit * 0.375, reachR = GLOW_RING * pxPerUnit * 0.375;
+  gl.viewport(0, 0, gw, gh);
+  gl.useProgram(BLUR.prog);
+  gl.uniform1i(BLUR.uSrc, 0);
+  gl.uniform2f(BLUR.uRes, gw, gh);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, glow[0].fbo);          // across
+  gl.bindTexture(gl.TEXTURE_2D, layer.tex);
+  gl.uniform1f(BLUR.uFirst, 1);
+  gl.uniform2f(BLUR.uStepC, reachC / W, 0);
+  gl.uniform2f(BLUR.uStepR, reachR / W, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, glow[1].fbo);          // then down
+  gl.bindTexture(gl.TEXTURE_2D, glow[0].tex);
+  gl.uniform1f(BLUR.uFirst, 0);
+  gl.uniform2f(BLUR.uStepC, 0, reachC / HGT);
+  gl.uniform2f(BLUR.uStepR, 0, reachR / HGT);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // to the screen: the field, with the figures surfacing through it
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, HGT);
   gl.useProgram(SHOW.prog);
   gl.bindTexture(gl.TEXTURE_2D, field[cur].tex);
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D, layer.tex);
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, glow[1].tex);
   gl.activeTexture(gl.TEXTURE0);
   gl.uniform1i(SHOW.uField, 0);
   gl.uniform1i(SHOW.uFig, 1);
+  gl.uniform1i(SHOW.uGlow, 2);
+  gl.uniform1f(SHOW.uDensity, GLOW_DENSITY);
+  gl.uniform1ui(SHOW.uFrame, frame);
   gl.uniform2f(SHOW.uRes, W, HGT);
   gl.uniform3fv(SHOW.uLow, DIM_LOW);
   gl.uniform3fv(SHOW.uHigh, DIM_HIGH);
   gl.uniform1f(SHOW.uFloor, FIG_FLOOR);
   gl.uniform1f(SHOW.uGain, FIG_GAIN);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // 7 — the lockup comes up once everything is turning steadily
+  lockup.style.opacity = smooth(phase(t, T_END, DUR.text));
 }
 
 /* ---------------------------------------------------------------------- loop */
@@ -604,7 +777,7 @@ function tick(now) {
     if (t0 === null) t0 = now;
     let t = (now - t0) / 1000;
     if (LOOP && t > T_END + DUR.hold) { t0 = now; t = 0; reseed(); }
-    render(Math.min(t, T_END));
+    render(t);
   }
   requestAnimationFrame(tick);
 }
@@ -637,7 +810,8 @@ async function init() {
   gl.uniform1f(BODY.uGround, GROUND);
   gl.uniform1f(BODY.uReflLen, REFL_LEN);
   gl.uniform1f(BODY.uAbsorb, ABSORB);
-  ringTex = ringImgs.map(cropTexture);
+  ringTex = ringImgs.map(reliefTexture);
+  fitLockup();
 
   requestAnimationFrame(tick);
 }
