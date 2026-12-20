@@ -54,14 +54,19 @@
   Second page of instructions:
 
   8. The bodies of the ring figures dissolve back into the field. Their heads
-     stay and spin faster, and one after another leave the ring to gather over
-     the middle figure's head, which glows each time one arrives.
+     stay, spin faster and first draw their circle in tight, until it passes
+     just over the middle figure's head. Without leaving that circle, each
+     head is caught as it comes over the top, and the spot glows every time
+     one is added.
   9. The gathered heads sink slowly into the central figure: the personalities
      and the self become one.
-  10. The central figure's arms slide down and its legs separate.
-  11. A pole rises beside it.
-  12. It takes the pole and becomes a human flag, then waves rapidly a few
-      times, while the view tilts up and over a little.
+  10. The central figure's arms drop slowly and its legs separate. The arms
+      are as thick as the legs, close in, and short: raised, they barely
+      clear the head.
+  11. A pole rises beside it, as thick as an arm.
+  12. It takes the pole and swings up level at its top, then ripples rapidly a
+      few times, while the view tilts up and over a little. The end result is
+      meant to read as a flag first and a person second.
 
   Click / tap / space: replay.   ?loop  loops.   ?t=<seconds>  freezes a frame.
   No dependencies; plain WebGL2.
@@ -95,20 +100,31 @@ const T_END    = T_TURN + DUR.turn;
 const STEADY_FOR = 2.4;                      // steady rotation before the ring comes apart
 const T_DISS    = T_END + STEADY_FOR;        // 8: ring bodies dissolve, heads stay
 const DISSOLVE  = 1.1;
-const SPIN_UP   = 2.2;                       // rad/s the heads gain every second from then on
-const T_COLL    = T_DISS + 1.3;              // first head leaves the ring for the middle
-const COLL_GAP  = 0.32, COLL_FLY = 0.5;      // one every GAP seconds, FLY seconds on the way
-const T_DESC    = T_COLL + 7 * COLL_GAP + COLL_FLY + 0.3;   // 9: the gathered heads sink in
-const DESCEND   = 1.5;
-const T_UNIFY   = T_DESC + DESCEND;          // one figure again; from here it has limbs
-const T_ARMS    = T_UNIFY + 0.25;            // 10: arms slide down, legs separate
-const ARMS      = 1.1;
-const T_POLE    = T_ARMS + ARMS + 0.15;      // 11: pole rises
-const POLE_RISE = 1.4;
-const T_GRAB    = T_POLE + POLE_RISE + 0.15; // 12: human flag
-const T_KICK    = T_GRAB + 1.05;
-const T_WAVE    = T_GRAB + 2.75, WAVE = 1.3;
-const T_DONE    = T_GRAB + 4.3;
+const SPIN_UP   = 0.75;                      // rad/s the heads gain every second from then on
+const T_TIGHT   = T_DISS + 0.5, TIGHTEN = 1.9;   // first the circle of heads draws in
+const T_COLL    = T_TIGHT + TIGHTEN;         // then each head is caught as it comes over the top
+const DESCEND   = 1.5;                       // 9: the gathered heads sink in
+const ARMS      = 2.4;                       // 10: arms drop, slowly; legs separate
+const POLE_RISE = 1.4;                       // 11: pole rises
+const WAVE      = 1.3;                       // 12: the rapid ripple
+// the rest follows from when the last head is caught, which the drawing decides (see schedule)
+let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_DONE, TRACK;
+function schedule(lastHead) {
+  T_DESC  = lastHead + 0.3;
+  T_UNIFY = T_DESC + DESCEND;                // one figure again; from here it has limbs
+  T_ARMS  = T_UNIFY + 0.25;
+  T_POLE  = T_ARMS + ARMS + 0.15;
+  T_GRAB  = T_POLE + POLE_RISE + 0.15;
+  T_KICK  = T_GRAB + 1.05;
+  T_WAVE  = T_KICK + 1.7;
+  T_DONE  = T_WAVE + WAVE + 0.3;
+  // when each pose is reached, and how the move into it is eased
+  TRACK = [
+    [T_UNIFY, 'column'], [T_ARMS, 'column'], [T_ARMS + ARMS, 'stand'], [T_GRAB, 'stand'],
+    [T_GRAB + 0.55, 'grab'], [T_KICK, 'reach'], [T_KICK + 0.42, 'kick', 'in'], [T_KICK + 0.87, 'flagV', 'out'],
+    [T_KICK + 1.12, 'flagV'], [T_KICK + 1.62, 'flag']
+  ];
+}
 
 /* -------------------------------------------------------------------- look */
 const PIXEL     = 1;                       // CSS pixels per pixel of static
@@ -133,6 +149,7 @@ const FIG    = window.RING_FIGURES;
 const RING_N = FIG.ring.length;
 let UNIT, H, GROUND, AXIS_X, REFL_LEN, VIEW_HALF;   // set once the central crop is measured
 let HEAD_C;                                         // middle of the central head, drawing px from the ring centre
+let GATHER_R;                                       // radius of the tightened circle: it passes just over that head
 
 /* ------------------------------------------------------------------ easing */
 const clamp01 = x => Math.min(1, Math.max(0, x));
@@ -276,32 +293,29 @@ function buildCapsule(segs, rings) {
 // y up from the ground, z toward the viewer. The body frame sits at the
 // middle of the shoulders with y along the spine. Side A is the one nearer
 // the pole.
-const RIG = { head: 31, headR: 23, shoulderHalf: 41, shoulderR: 17, spine: 68, torsoR: 27,
-              hipHalf: 22, hipDrop: 70, legR: 21, thigh: 74, shin: 73, armR: 12.5, arm: 52 };
-const POLE = { x: -84, r: 8, top: 384, gripLo: 140, gripHi: 341 };
+const RIG = { head: 31, headR: 23, shoulderHalf: 30, shoulderR: 17, spine: 68, torsoR: 27,
+              hipHalf: 22, hipDrop: 70, legR: 21, thigh: 74, shin: 73,
+              armR: 21, arm: 23 };          // arms as thick as legs, close in, and short: raised, they barely clear the head
+const POLE = { x: -84, r: RIG.armR, top: 360, gripLo: 270, gripHi: 330 };   // as thick as an arm
+POLE.hold = POLE.x + POLE.r + 13;            // where a hand sits when it has the pole
 const DEG = Math.PI / 180;
 
 // A pose: s = shoulder middle, a = lean of the spine (90 = lying level, head
 // to the pole), arm = arm length (short while they are still the drawn stubs),
 // hA / hB = where each hand is, either in the body frame (l) or on the pole
 // (w), lA / lB = each leg as [spread, hip bend forward, knee bend] in degrees.
-const inBody = (x, y) => ({ l: [x, y] }), onPole = y => ({ w: [POLE.x, y] });
-const FLAG_S = [POLE.x + 85, (POLE.gripLo + POLE.gripHi) / 2];
+const inBody = (x, y) => ({ l: [x, y] }), onPole = y => ({ w: [POLE.hold, y] });
+const FLAG_S = [POLE.hold + RIG.arm * 2, (POLE.gripLo + POLE.gripHi) / 2];   // level at the top of the pole
+const DOWN = [inBody(-33, -45.5), inBody(33, -45.5)];
 const POSES = {
-  column: { s: [0, 238], a: 0, arm: 0.36, hA: inBody(-42, -38), hB: inBody(42, -38), lA: [0, 0, 0], lB: [0, 0, 0] },
-  stand:  { s: [0, 238], a: 0, arm: 1, hA: inBody(-50, -102), hB: inBody(50, -102), lA: [7, 0, 0], lB: [7, 0, 0] },
-  grab:   { s: [-17, 238], a: 5, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(50, -102), lA: [3, 0, 0], lB: [10, 0, 0] },
-  reach:  { s: [-14, 232], a: 11, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(30, 100), lA: [2, 16, 32], lB: [12, 16, 32] },
-  kick:   { s: [-24, 240.5], a: 60, arm: 1, hA: onPole(POLE.gripLo), hB: onPole(POLE.gripHi), lA: [10, 35, 60], lB: [35, 20, 30] },
+  column: { s: [0, 238], a: 0, arm: 0.17, hA: inBody(-30, -8), hB: inBody(30, -8), lA: [0, 0, 0], lB: [0, 0, 0] },
+  stand:  { s: [0, 238], a: 0, arm: 1, hA: DOWN[0], hB: DOWN[1], lA: [7, 0, 0], lB: [7, 0, 0] },
+  grab:   { s: [-6, 238], a: 3, arm: 1, hA: onPole(POLE.gripLo), hB: DOWN[1], lA: [4, 0, 0], lB: [9, 0, 0] },
+  reach:  { s: [-6, 236], a: 6, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(30, 46), lA: [3, 14, 28], lB: [10, 14, 28] },
+  kick:   { s: [-5, 275], a: 55, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(30, 46), lA: [10, 35, 60], lB: [35, 20, 30] },
   flagV:  { s: FLAG_S, a: 90, arm: 1, hA: onPole(POLE.gripLo), hB: onPole(POLE.gripHi), lA: [24, 0, 0], lB: [24, 0, 0] },
   flag:   { s: FLAG_S, a: 90, arm: 1, hA: onPole(POLE.gripLo), hB: onPole(POLE.gripHi), lA: [2, 0, 0], lB: [2, 0, 0] }
 };
-// when each pose is reached, and how the move into it is eased
-const TRACK = [
-  [T_UNIFY, 'column'], [T_ARMS, 'column'], [T_ARMS + ARMS, 'stand'], [T_GRAB, 'stand'],
-  [T_GRAB + 0.55, 'grab'], [T_KICK, 'reach'], [T_KICK + 0.42, 'kick', 'in'], [T_KICK + 0.87, 'flagV', 'out'],
-  [T_KICK + 1.12, 'flagV'], [T_KICK + 1.62, 'flag']
-];
 
 const v3 = {
   add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
@@ -324,11 +338,14 @@ function rigJoints(t) {
   let lean = mix(from.a, to.a), sx = mix(from.s[0], to.s[0]), sy = mix(from.s[1], to.s[1]);
   const lA = from.lA.map((v, k) => mix(v, to.lA[k])), lB = from.lB.map((v, k) => mix(v, to.lB[k]));
   const wt = t - T_WAVE;
-  if (wt > 0 && wt < WAVE) {                       // the flag flutters: a quick ripple down the body
-    const env = Math.sin(Math.PI * wt / WAVE);
-    lean += 4.5 * env * Math.sin(Math.PI * 2 * 3.1 * wt);
-    const swing = 13 * env * Math.sin(Math.PI * 2 * 3.1 * wt - 1.1);
+  let whip = 0;
+  if (wt > 0) {                                    // cloth more than body: a ripple runs from the pole to the feet
+    const fast = wt < WAVE ? Math.sin(Math.PI * wt / WAVE) : 0, slow = 0.22 * smooth(clamp01(wt / WAVE));
+    const wave = lag => fast * Math.sin(Math.PI * 2 * 3.1 * wt - lag) + slow * Math.sin(Math.PI * 2 * 0.8 * wt - lag);
+    lean += 4 * wave(0);
+    const swing = 11 * wave(1.0);
     lA[0] += swing; lB[0] -= swing;
+    whip = 15 * wave(2.0);
   }
   const ca = Math.cos(lean * DEG), sa = Math.sin(lean * DEG);
   const world = (x, y, z = 0) => [sx + x * ca - y * sa, sy + x * sa + y * ca, z];
@@ -356,10 +373,10 @@ function rigJoints(t) {
     return { sh, elbow: v3.add(v3.add(sh, v3.mul(dir, reach / 2)), v3.mul(perp, rise)), hand: v3.add(sh, v3.mul(dir, reach)) };
   };
   const leg = ([spread, hip, knee], side) => {
-    const g = side * spread * DEG, f = hip * DEG, k = (hip - knee) * DEG;
+    const g = side * spread * DEG, f = hip * DEG, k = (hip - knee) * DEG, g2 = g - whip * DEG;
     const top = [side * RIG.hipHalf, -RIG.hipDrop, 0];
     const kn = v3.add(top, v3.mul([Math.sin(g) * Math.cos(f), -Math.cos(g) * Math.cos(f), Math.sin(f)], RIG.thigh));
-    const ft = v3.add(kn, v3.mul([Math.sin(g) * Math.cos(k), -Math.cos(g) * Math.cos(k), Math.sin(k)], RIG.shin));
+    const ft = v3.add(kn, v3.mul([Math.sin(g2) * Math.cos(k), -Math.cos(g2) * Math.cos(k), Math.sin(k)], RIG.shin));
     return { hip: world(...top), knee: world(...kn), foot: world(...ft) };
   };
   return { head: world(0, RIG.head), neck: world(0, -10), waist: world(0, 8 - RIG.spine),
@@ -952,11 +969,13 @@ function render(t) {
       }
     }
 
-    // 8, 9 — the heads keep turning, faster, and one by one go to the middle
+    // 8 — the heads keep turning, faster. First they draw the circle in until
+    // it passes just over the middle head; then, never leaving that circle,
+    // each is caught as it comes over the top.
     if (t >= T_DISS) {
-      const pull = 1 - 0.38 * smooth(phase(t, T_DISS + 0.8, T_COLL + 2.2 - T_DISS - 0.8));   // the ring draws in
-      const sink = smooth(phase(t, T_DESC, DESCEND));
-      const orb = [HEAD_C[0], HEAD_C[1] - 64 * (1 - sink)];           // gathering point, then down into the head
+      const tight = smooth(phase(t, T_TIGHT, TIGHTEN));
+      const sink = smooth(phase(t, T_DESC, DESCEND));                 // 9 — then down into the head
+      const orb = [HEAD_C[0] * sink, -GATHER_R + (HEAD_C[1] + GATHER_R) * sink];
       const head = (k, at, scale, opacity) => {
         const b = ringHead[k];
         gl.bindTexture(gl.TEXTURE_2D, ringTex[k]);
@@ -971,15 +990,14 @@ function render(t) {
       gl.uniform1f(CROP.uGone, 0);
       let gathered = 0;
       for (let k = 0; k < RING_N; k++) {
-        const b = ringHead[k], leave = T_COLL + k * COLL_GAP, fly = smooth(phase(t, leave, COLL_FLY));
-        if (t >= leave + COLL_FLY) {                                  // arrived: the middle glows
+        const b = ringHead[k];
+        if (t >= ARRIVE[k]) {                                         // caught: the spot glows
           gathered++;
-          pulseAmt += 0.9 * Math.exp(-(t - leave - COLL_FLY) / 0.22);
+          pulseAmt += 0.9 * Math.exp(-(t - ARRIVE[k]) / 0.22);
           continue;
         }
-        const ang = b.phi + theta, rad = b.rho * pull;
-        const on = [Math.cos(ang) * rad, Math.sin(ang) * rad];
-        head(k, [on[0] + (orb[0] - on[0]) * fly, on[1] + (orb[1] - on[1]) * fly], 1, 1);
+        const ang = b.phi + theta, rad = b.rho + (GATHER_R - b.rho) * tight;
+        head(k, [Math.cos(ang) * rad, Math.sin(ang) * rad], 1, 1);
       }
       if (gathered) {
         const size = (1 + 0.05 * gathered) * (1 - 0.29 * sink);
@@ -1142,6 +1160,14 @@ async function init() {
     return { w: b.w, h: b.h, u: b.x / r.w, v: b.y / r.h, du: b.w / r.w, dv: b.h / r.h,
              rho: Math.hypot(x, y), phi: Math.atan2(y, x) };
   });
+  // each head is caught when the turning brings it to the top of the tightened circle
+  GATHER_R = 64 - HEAD_C[1];
+  const w0 = STEADY + SPIN_UP * (T_COLL - T_DISS), at0 = ringAngle(T_COLL), TAU = Math.PI * 2;
+  ARRIVE = ringHead.map(b => {
+    const need = (((-Math.PI / 2 - b.phi - at0) % TAU) + TAU) % TAU;
+    return T_COLL + (-w0 + Math.sqrt(w0 * w0 + 2 * SPIN_UP * need)) / SPIN_UP;
+  });
+  schedule(Math.max(...ARRIVE));
   fitLockup();
 
   requestAnimationFrame(tick);
