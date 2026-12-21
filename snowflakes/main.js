@@ -1,11 +1,11 @@
 'use strict';
-// Runs the show: the vessel starts full of low states, a spark goes into the
-// centre, the chain reaction runs its course, and once everything has come to
-// rest the pump resets the vessel for the next spark.
+// Runs the show: the screen starts as one colour of static, low states appear
+// in it, a spark goes into the centre, the chain reaction runs its course, and
+// once everything has come to rest the pump empties the vessel to start again.
 
 (() => {
-  const SPARK_AFTER = 1.8;   // seconds of stillness before the first spark
-  const REST_BEFORE_PUMP = 7; // seconds of stillness before the vessel resets
+  const SPARK_AFTER = 1.8;   // seconds of stillness, once every low state is in, before the spark
+  const REST_BEFORE_PUMP = 7; // seconds of stillness before the vessel empties
   const TICK = 1 / 60;
 
   const field = document.getElementById('field');
@@ -26,13 +26,12 @@
   }
 
   function restart() {
-    Sim.fillLow(sim);
-    sim.time = 0; sparked = false; seconds = 0; owed = 0;
+    Sim.sow(sim);
+    sparked = false; owed = 0;
   }
 
   function sparkCentre() {
     Sim.inject(sim, (sim.cols - 1) / 2, (sim.rows - 1) / 2);
-    Render.flash(innerWidth / 2, innerHeight / 2, seconds);
     sparked = true;
   }
 
@@ -40,8 +39,7 @@
     if (sim.pumping) return;
     const [sx, sy] = Render.toSquare(x, y);
     Sim.inject(sim, sx, sy, Sim.SPARK * 0.6);
-    Render.flash(x, y, seconds);
-    sparked = true;
+    if (!sim.emerging) sparked = true;
   }
 
   function advance(dt) {
@@ -49,7 +47,7 @@
     while (owed >= TICK) {
       owed -= TICK;
       Sim.step(sim, TICK);
-      if (!sparked && !sim.pumping && sim.time - sim.lastChange > SPARK_AFTER) sparkCentre();
+      if (!sparked && !sim.pumping && !sim.emerging && sim.time - sim.lastChange > SPARK_AFTER) sparkCentre();
       else if (sparked && loop && !sim.pumping && sim.time - sim.lastChange > REST_BEFORE_PUMP &&
                !sim.trans.some(Boolean)) { Sim.pump(sim); sparked = false; }
     }
@@ -73,7 +71,8 @@
     let heat = 0, busy = 0;
     for (let i = 0; i < sim.n; i++) { heat += sim.heat[i]; if (sim.trans[i]) busy++; }
     const c = Sim.census(sim);
-    const phase = paused ? 'paused' : sim.pumping ? 'pumping back to low states'
+    const phase = paused ? 'paused' : sim.pumping ? 'emptying the vessel'
+      : sim.emerging ? 'low states appearing'
       : !sparked ? 'low states, waiting for the spark' : busy ? 'reacting' : 'at rest';
     status.textContent = `${phase}  ·  ${c.full}/${sim.n} full  ·  ${busy} in transition  ·  ` +
       `heat ${heat.toFixed(0)} q  ·  ${Math.round(fps)} fps`;

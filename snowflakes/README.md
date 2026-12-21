@@ -11,9 +11,9 @@ Open `index.html` in a browser. Nothing to install or build.
 |---|---|
 | Click / tap | Send energy in at that point |
 | `M` or **State map** | Show every state, its rest energy, and every transition |
-| `R` or **Restart** | Refill with low states and wait for the spark |
+| `R` or **Restart** | Empty the vessel and let new low states appear |
 | `Space` | Pause |
-| `L` | Toggle the automatic reset between reactions |
+| `L` | Toggle the automatic emptying between reactions |
 | `+` / `-` | More, smaller squares / fewer, larger squares |
 | `H` | Hide the text |
 
@@ -128,19 +128,25 @@ and hotter squares take the high roads too.
 
 ## What you see
 
-1. The vessel fills with random low states, cold.
-2. A spark of 40 q lands in the centre.
-3. The front spreads outwards. Behind it the vessel is hot, so particles flicker
+1. The whole screen is one colour of static: an empty vessel.
+2. Over about five seconds a random low state appears in every square, growing from
+   its centre, and its colour spreads into the static around it.
+3. A spark of 40 q lands in the centre.
+4. The front spreads outwards. Behind it the vessel is hot, so particles flicker
    between neighbouring states for a while before settling as it cools.
-4. Everything ends as the full snowflake. After seven still seconds an outside pump
-   strips every particle back to one layer, edge of the screen first, and the cycle
-   repeats. The pump is the one step that does not conserve energy.
+5. Everything ends as the full snowflake. After seven still seconds an outside pump
+   strips every particle away, edge of the screen first, the static returns to one
+   colour, and the cycle repeats. Appearing and pumping are the two steps outside
+   the chemistry: they move no heat and are not on the state map.
 
-The halo around each particle is the voter-model churn from the `interplanetary`
-repo: each frame a pixel may copy a random pixel nearby. Each square also re-seeds a
-few of its pixels in the colours of its current layers, brighter and wider the hotter
-it is. The metal is baked from the drawings when the page loads: opacity becomes a
-height map for bevelled edges, plus the turning highlight of circular-brushed metal.
+The static is the voter-model churn from the `interplanetary` repo, covering the
+whole screen: each frame a pixel may copy a random pixel nearby. Each square also
+re-seeds a few pixels in the colours of its current layers, brighter the hotter it
+is. Which square a pixel listens to is smeared, so the squares have no visible
+edges. Layers come and go through a soft edge that travels outwards or inwards; no
+outline is drawn. The metal is baked from the drawings when the page loads: opacity
+becomes a height map for bevelled edges, plus the turning highlight of
+circular-brushed metal.
 
 ## Files
 
@@ -148,8 +154,8 @@ height map for bevelled edges, plus the turning highlight of circular-brushed me
 |---|---|
 | `index.html` | The page |
 | `chemistry.js` | States, energies, transitions, rates |
-| `sim.js` | The grid: heat flow, kinetics, spark, pump |
-| `render.js` | Buzz field, metal, state map |
+| `sim.js` | The grid: appearing, heat flow, kinetics, spark, pump |
+| `render.js` | Static field, metal, state map |
 | `main.js` | Timeline and input |
 | `layers.js`, `layers/` | The five cut-out layers (generated) |
 | `tools/extract_layers.py` | Regenerates the layers from the sheet |

@@ -3,9 +3,9 @@
 //
 //   1. the BUZZ FIELD — the voter-model churn from the interplanetary repo:
 //      every frame each pixel may steal the colour of a random pixel nearby.
-//      Here each square also re-seeds a few of its pixels in the colours of its
-//      current state, brighter and wider the hotter the square is, so every
-//      particle sits in a buzzing halo of its own colour.
+//      It covers the whole screen. An empty vessel is one colour of static;
+//      each particle re-seeds the pixels around it in the colours of its
+//      current state, brighter the hotter its square is.
 //   2. the METAL — each drawn layer is relit as brushed metal: its opacity
 //      becomes a height map for bevelled edges, plus the turning highlight of
 //      circular-brushed metal. Baked once into a ring of light angles.
@@ -19,6 +19,8 @@ const Render = (() => {
   const LIGHT_SECONDS = 14;   // one turn of the light
   const FLAKE_FILL = 0.96;    // sprite size as a fraction of the square
   const HOT_T = 2.4;          // temperature that reads as white-hot
+  const SOFT = 0.16;          // softness of a layer's growing edge, in sprite half-sizes
+  const VOID_RGB = [84, 146, 240];   // the static of an empty vessel
 
   // Colour each layer lends to the buzz (roughly its ink, lifted a little).
   const LAYER_RGB = {
@@ -32,10 +34,10 @@ const Render = (() => {
   const R = {
     W: 0, H: 0, dpr: 1, cols: 0, rows: 0, cell: 0, ox: 0, oy: 0,
     field: null, fctx: null, fw: 0, fh: 0, img: null, bufA: null, bufB: null,
-    cellOf: null, dist: null, OFF: null, frame: 0,
-    palette: null, reachInv: null, gain: null, ring: null,
+    cellOf: null, OFF: null, JIT: null, frame: 0,
+    palette: null, mask: null, maskCtx: null,
     flakes: null, ctx: null, sprites: null, radii: null, spritePx: 0, stacks: new Map(),
-    images: null, flashes: [],
+    images: null,
   };
 
   function loadImages() {
@@ -73,43 +75,52 @@ const Render = (() => {
     R.fw = Math.ceil(R.W / FIELD_SCALE); R.fh = Math.ceil(R.H / FIELD_SCALE);
     fieldCanvas.width = R.fw; fieldCanvas.height = R.fh;
     R.img = R.fctx.createImageData(R.fw, R.fh);
-    R.bufA = new Uint32Array(R.fw * R.fh).fill(0xFF000000);
-    R.bufB = new Uint32Array(R.fw * R.fh).fill(0xFF000000);
+    R.bufA = new Uint32Array(R.fw * R.fh);
+    R.bufB = new Uint32Array(R.fw * R.fh);
+    for (let j = 0; j < R.bufA.length; j++) {   // start as one colour of static
+      const b = 0.46 * VOID_SHADES[(hash(j, 3, 5) * 4) | 0];
+      R.bufA[j] = pack((VOID_RGB[0] * b) | 0, (VOID_RGB[1] * b) | 0, (VOID_RGB[2] * b) | 0);
+    }
 
-    // which square each field pixel belongs to, and how far it is from that
-    // square's centre (255 = 0.85 of a square away)
+    // which square each field pixel belongs to
     R.cellOf = new Uint16Array(R.fw * R.fh);
-    R.dist = new Uint8Array(R.fw * R.fh);
     for (let y = 0, i = 0; y < R.fh; y++) {
       for (let x = 0; x < R.fw; x++, i++) {
         const sx = (x + 0.5) * FIELD_SCALE - R.ox, sy = (y + 0.5) * FIELD_SCALE - R.oy;
         const cx = Math.min(R.cols - 1, Math.max(0, Math.floor(sx / R.cell)));
         const cy = Math.min(R.rows - 1, Math.max(0, Math.floor(sy / R.cell)));
         R.cellOf[i] = cy * R.cols + cx;
-        const d = Math.hypot(sx - (cx + 0.5) * R.cell, sy - (cy + 0.5) * R.cell) / R.cell;
-        R.dist[i] = Math.min(255, d * 300);
       }
     }
     const n = R.cols * R.rows;
     R.palette = new Float32Array(n * 12);   // 4 colours per square
-    R.reachInv = new Float32Array(n);
-    R.gain = new Float32Array(n);
-    R.ring = new Float32Array(n).fill(-1);  // radius of a transition's wavefront, or -1
 
-    // random steal offsets inside a disc, as in the original
-    const radius = Math.max(4, Math.round(R.cell / FIELD_SCALE * 0.16));
-    R.OFF = new Int32Array(4096 * 2);
-    for (let k = 0, tries = 0; k < 4096; tries++) {
-      const dx = Math.round((hash(k, tries, 11) * 2 - 1) * radius);
-      const dy = Math.round((hash(tries, k, 22) * 2 - 1) * radius);
-      if ((dx || dy) && dx * dx + dy * dy <= radius * radius) { R.OFF[k * 2] = dx; R.OFF[k * 2 + 1] = dy; k++; }
-    }
+    // random offsets inside a disc: OFF for stealing, as in the original, and a
+    // wider JIT that smears which square a pixel listens to, so the squares
+    // have no edges
+    R.OFF = discOffsets(Math.max(4, Math.round(R.cell / FIELD_SCALE * 0.16)), 11);
+    R.JIT = discOffsets(Math.max(4, Math.round(R.cell / FIELD_SCALE * 0.3)), 33);
 
     R.flakes = flakeCanvas; R.ctx = flakeCanvas.getContext('2d');
     flakeCanvas.width = Math.round(R.W * R.dpr); flakeCanvas.height = Math.round(R.H * R.dpr);
     bakeSprites(Math.min(400, Math.round(R.cell * FLAKE_FILL * R.dpr)));
-    R.flashes.length = 0;
+    R.mask = document.createElement('canvas');
+    R.mask.width = R.mask.height = R.spritePx;
+    R.maskCtx = R.mask.getContext('2d');
     return { cols: R.cols, rows: R.rows };
+  }
+
+  const VOID_SHADES = [1, 0.8, 0.62, 0.9];
+  const pack = (r, g, b) => 0xFF000000 | ((b > 255 ? 255 : b) << 16) | ((g > 255 ? 255 : g) << 8) | (r > 255 ? 255 : r);
+
+  function discOffsets(radius, salt) {
+    const off = new Int32Array(4096 * 2);
+    for (let k = 0, tries = 0; k < 4096; tries++) {
+      const dx = Math.round((hash(k, tries, salt) * 2 - 1) * radius);
+      const dy = Math.round((hash(tries, k, salt * 2) * 2 - 1) * radius);
+      if ((dx || dy) && dx * dx + dy * dy <= radius * radius) { off[k * 2] = dx; off[k * 2 + 1] = dy; k++; }
+    }
+    return off;
   }
 
   function hash(x, y, s) {
@@ -218,35 +229,29 @@ const Render = (() => {
 
   // ---------------------------------------------------------------- the buzz
 
-  const pack = (r, g, b) => 0xFF000000 | ((b > 255 ? 255 : b) << 16) | ((g > 255 ? 255 : g) << 8) | (r > 255 ? 255 : r);
-
-  // What each square is seeding this frame.
+  // What each square is seeding this frame: four colours drawn from its layers
+  // (or the one colour of an empty square), lifted towards white by heat.
   function tuneSquares(sim) {
     for (let i = 0; i < sim.n; i++) {
       const t = sim.trans[i];
-      const layers = (t ? t.to : Chem.STATES[sim.state[i]]).layers;
+      const layers = t ? t.to.layers : sim.absent[i] ? [] : Chem.STATES[sim.state[i]].layers;
       const T = sim.heat[i] / Chem.HEAT_CAPACITY;
       const hot = Math.min(1, T / HOT_T);
       for (let k = 0; k < 4; k++) {
-        const rgb = LAYER_RGB[layers[k % layers.length]];
-        const shade = k < layers.length ? 1 : 0.62;          // repeats come back darker
+        const rgb = layers.length ? LAYER_RGB[layers[k % layers.length]] : VOID_RGB;
+        const shade = !layers.length ? VOID_SHADES[k] : k < layers.length ? 1 : 0.62;  // repeats come back darker
         for (let c = 0; c < 3; c++) {
-          const cold = rgb[c] * shade * 0.78;
-          R.palette[i * 12 + k * 3 + c] = cold + (rgb[c] + (255 - rgb[c]) * 0.3 - cold) * hot;
+          const cold = rgb[c] * shade * 0.46;
+          const glow = (rgb[c] * 0.74 + (255 - rgb[c]) * 0.1) * (0.55 + 0.45 * shade);
+          R.palette[i * 12 + k * 3 + c] = cold + (glow - cold) * hot;
         }
       }
-      R.reachInv[i] = 1 / (300 * (0.6 + 0.36 * hot));
-      R.gain[i] = 1 + 0.2 * hot;
-      if (t) {
-        const edge = waveRadius(t, sim.progress[i]);
-        R.ring[i] = edge * FLAKE_FILL * 0.5 * 300;
-      } else R.ring[i] = -1;
     }
   }
 
   function stepField(sim) {
     tuneSquares(sim);
-    const { fw, fh, bufA, bufB, cellOf, dist, OFF, palette, reachInv, gain, ring } = R;
+    const { fw, fh, bufA, bufB, cellOf, OFF, JIT, palette } = R;
     const frame = R.frame++;
     const steal = RESEED + STEAL;
     for (let y = 0, i = 0; y < fh; y++) {
@@ -256,18 +261,12 @@ const Render = (() => {
         h = (h ^ (h >>> 16)) >>> 0;
         const u = h / 4294967296;
         if (u < RESEED) {
-          const c = cellOf[i], d = dist[i];
-          let b = 1 - d * reachInv[c];
-          if (ring[c] >= 0 && Math.abs(d - ring[c]) < 6) {       // the wavefront of a transition
-            const p = c * 12 + (h & 3) * 3;
-            bufB[i] = pack((palette[p] * 1.5 + 60) | 0, (palette[p + 1] * 1.5 + 60) | 0, (palette[p + 2] * 1.5 + 60) | 0);
-          } else if (b <= 0) {
-            bufB[i] = 0xFF000000;
-          } else {
-            b = b * b * gain[c];
-            const p = c * 12 + (h & 3) * 3;
-            bufB[i] = pack((palette[p] * b) | 0, (palette[p + 1] * b) | 0, (palette[p + 2] * b) | 0);
-          }
+          const j = (h >>> 2) & 4095;
+          let sx = x + JIT[j * 2], sy = y + JIT[j * 2 + 1];
+          if (sx < 0) sx = 0; else if (sx >= fw) sx = fw - 1;
+          if (sy < 0) sy = 0; else if (sy >= fh) sy = fh - 1;
+          const p = cellOf[sy * fw + sx] * 12 + (h & 3) * 3;
+          bufB[i] = pack(palette[p] | 0, palette[p + 1] | 0, palette[p + 2] | 0);
         } else if (u < steal) {
           const j = (((u - RESEED) / STEAL * 4096) | 0) & 4095;
           let sx = x + OFF[j * 2], sy = y + OFF[j * 2 + 1];
@@ -291,8 +290,8 @@ const Render = (() => {
 
   const ease = p => p * p * (3 - 2 * p);
 
-  // Where the edge of a transition is, as a fraction of the sprite's half-size.
-  // Positive: centre -> out. Negative: out -> in.
+  // Where the soft edge of a transition is, as a fraction of the sprite's
+  // half-size. Positive: centre -> out. Negative: out -> in.
   function waveRadius(t, progress) {
     let rIn = 1, rOut = 0;
     const changing = t.from.mask ^ t.to.mask;
@@ -301,6 +300,7 @@ const Render = (() => {
       rIn = Math.min(rIn, R.radii[name].rIn);
       rOut = Math.max(rOut, R.radii[name].rOut);
     });
+    rIn -= SOFT; rOut += SOFT;   // start fully hidden, end fully shown
     const p = ease(progress);
     return t.sign > 0 ? rIn + (rOut - rIn) * p : rOut + (rIn - rOut) * p;
   }
@@ -347,43 +347,40 @@ const Render = (() => {
         // the light sweeps across the vessel, so neighbours glint in turn
         const light = (seconds / LIGHT_SECONDS + cx * 0.045 + cy * 0.03) % 1;
         const t = sim.trans[i];
-        const state = Chem.STATES[sim.state[i]];
         if (!t) {
+          if (sim.absent[i]) continue;
+          const state = Chem.STATES[sim.state[i]];
           drawFrames(ctx, f => stackSprite(state, f), light, mx - half, my - half, size);
           continue;
         }
+        // Layers on the move fade through a soft edge that travels outwards or
+        // inwards. They are gathered on a scratch canvas, masked, then laid
+        // down, so they keep their place in the stack.
         const both = t.from.mask & t.to.mask, any = t.from.mask | t.to.mask;
-        const edge = waveRadius(t, sim.progress[i]) * half;
+        const edge = waveRadius(t, sim.progress[i]);
+        const mg = R.maskCtx, px = R.spritePx;
+        let gathering = false;
+        const lay = () => {
+          if (!gathering) return;
+          const c = px / 2;
+          const fade = mg.createRadialGradient(c, c, Math.max(0, edge - SOFT) * c, c, c, Math.max(0.001, edge + SOFT) * c);
+          fade.addColorStop(0, 'rgba(0,0,0,1)'); fade.addColorStop(1, 'rgba(0,0,0,0)');
+          mg.globalCompositeOperation = 'destination-in';
+          mg.fillStyle = fade; mg.fillRect(0, 0, px, px);
+          mg.globalCompositeOperation = 'source-over';
+          ctx.drawImage(R.mask, mx - half, my - half, size, size);
+          gathering = false;
+        };
         Chem.LAYERS.forEach((name, bit) => {
           if (!(any >> bit & 1)) return;
-          if (both >> bit & 1) { drawLayer(ctx, name, light, mx - half, my - half, size); return; }
-          ctx.save();
-          ctx.beginPath(); ctx.arc(mx, my, Math.max(0.01, edge), 0, 2 * Math.PI); ctx.clip();
-          drawLayer(ctx, name, light, mx - half, my - half, size);
-          ctx.restore();
+          if (both >> bit & 1) { lay(); drawLayer(ctx, name, light, mx - half, my - half, size); return; }
+          if (!gathering) { mg.clearRect(0, 0, px, px); gathering = true; }
+          drawLayer(mg, name, light, 0, 0, px);
         });
-        // the wavefront itself
-        const glow = Math.sin(Math.PI * sim.progress[i]);
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.strokeStyle = `rgba(255,255,255,${0.55 * glow})`;
-        ctx.lineWidth = Math.max(1, cell * 0.012);
-        ctx.beginPath(); ctx.arc(mx, my, Math.max(0.01, edge), 0, 2 * Math.PI); ctx.stroke();
-        ctx.globalCompositeOperation = 'source-over';
+        lay();
       }
     }
-    // sparks: a ring racing out from where energy was sent in
-    ctx.globalCompositeOperation = 'lighter';
-    R.flashes = R.flashes.filter(fl => seconds - fl.at < 0.9);
-    for (const fl of R.flashes) {
-      const p = (seconds - fl.at) / 0.9;
-      ctx.strokeStyle = `rgba(255,255,255,${0.9 * (1 - p) * (1 - p)})`;
-      ctx.lineWidth = cell * 0.05 * (1 - p) + 1;
-      ctx.beginPath(); ctx.arc(fl.x, fl.y, cell * (0.15 + 1.9 * ease(p)), 0, 2 * Math.PI); ctx.stroke();
-    }
-    ctx.globalCompositeOperation = 'source-over';
   }
-
-  function flash(x, y, seconds) { R.flashes.push({ x, y, at: seconds }); }
 
   // screen px -> square coordinates (fractional, square centres at integers)
   function toSquare(x, y) {
@@ -495,5 +492,5 @@ const Render = (() => {
     return y;
   }
 
-  return { loadImages, layout, stepField, drawField, drawFlakes, drawMap, flash, toSquare, R };
+  return { loadImages, layout, stepField, drawField, drawFlakes, drawMap, toSquare, R };
 })();

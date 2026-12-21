@@ -1,6 +1,9 @@
 'use strict';
 // The reaction vessel: a grid of squares, one particle per square.
 //
+// The vessel starts EMPTY. Low states appear one by one, each growing from the
+// centre of its square. Only once they are all there does the chemistry begin.
+//
 // Each square holds a state and some HEAT (free energy, in q). Heat spreads to
 // neighbouring squares and slowly leaks away. A resting particle tries each of
 // its transitions at the Arrhenius rate for its square's temperature. A
@@ -16,6 +19,11 @@ const Sim = (() => {
   const LEAK = 0.10;        // fraction of heat lost per second
   const SPARK = 40;         // q poured in by one spark
   const SPARK_RADIUS = 1.3; // squares
+  const EMERGE_SECONDS = 5; // the low states appear over about this long
+
+  // An empty square: no layers. Not a state on the map — nothing reacts to or
+  // from it. Particles only arrive from it and are pumped back to it.
+  const VOID = { id: 'void', index: -1, name: 'Empty', layers: [], mask: 0, E: 0, out: [] };
 
   function mulberry32(seed) {
     let a = seed >>> 0;
@@ -38,22 +46,26 @@ const Sim = (() => {
       scratch: new Float32Array(n),
       trans: new Array(n).fill(null),  // transition under way, or null
       progress: new Float32Array(n),   // 0..1 through that transition
-      wait: new Float32Array(n),       // seconds until a pumped square starts
-      pumping: false,                  // true while pump() is resetting the vessel
+      absent: new Uint8Array(n),       // 1 while the square has no particle yet
+      wait: new Float32Array(n),       // seconds until a square appears or is pumped
+      emerging: false,                 // true while low states are still appearing
+      pumping: false,                  // true while pump() is emptying the vessel
       lastChange: 0,                   // sim time of the last transition start
       given: 0, taken: 0, leaked: 0, injected: 0,
     };
-    fillLow(sim);
+    sow(sim);
     return sim;
   }
 
-  // Fill the vessel with low states, cold.
-  function fillLow(sim) {
+  // Empty the vessel and schedule a low state to appear in every square.
+  function sow(sim) {
     for (let i = 0; i < sim.n; i++) {
       sim.state[i] = C.LOW_STATES[(sim.rand() * C.LOW_STATES.length) | 0].index;
-      sim.heat[i] = 0; sim.trans[i] = null; sim.progress[i] = 0; sim.wait[i] = 0;
+      sim.absent[i] = 1;
+      sim.wait[i] = 0.8 + sim.rand() * EMERGE_SECONDS;
+      sim.heat[i] = 0; sim.trans[i] = null; sim.progress[i] = 0;
     }
-    sim.pumping = false;
+    sim.emerging = true; sim.pumping = false;
     sim.lastChange = sim.time;
   }
 
@@ -72,8 +84,8 @@ const Sim = (() => {
     sim.lastChange = sim.time;
   }
 
-  // Outside energy drags every particle back down to a single layer, sweeping
-  // from the edge of the vessel inwards. Ends cold, ready for another spark.
+  // Outside energy strips every particle away, sweeping from the edge of the
+  // vessel inwards. Ends empty and cold, and a fresh set of low states follows.
   function pump(sim) {
     const cx = (sim.cols - 1) / 2, cy = (sim.rows - 1) / 2;
     const far = Math.hypot(cx, cy) || 1;
@@ -87,17 +99,22 @@ const Sim = (() => {
   }
 
   function startPumpedDrop(sim, i) {
+    if (sim.absent[i]) return;
     const from = C.STATES[sim.state[i]];
-    if (from.layers.length === 1) return;
-    const keep = from.layers[(sim.rand() * from.layers.length) | 0];
-    const to = C.byId[keep];
-    const removed = from.layers.length - 1;
-    sim.trans[i] = { from, to, sign: -1, barrier: 0, dE: 0, seconds: removed * C.LAYER_SECONDS * 0.6, pumped: true };
+    const seconds = Math.max(1, from.layers.length * C.LAYER_SECONDS * 0.5);
+    sim.trans[i] = { from, to: VOID, sign: -1, barrier: 0, dE: 0, seconds, pumped: true };
     sim.progress[i] = 0;
   }
 
+  function startAppearing(sim, i) {
+    const to = C.STATES[sim.state[i]];
+    sim.trans[i] = { from: VOID, to, sign: +1, barrier: 0, dE: 0, seconds: C.LAYER_SECONDS * 1.6, pumped: true };
+    sim.progress[i] = 0;
+    sim.lastChange = sim.time;
+  }
+
   function step(sim, dt) {
-    const { n, cols, rows, heat, scratch, state, trans, progress, rand } = sim;
+    const { n, cols, rows, heat, scratch, state, trans, progress, absent, rand } = sim;
     sim.time += dt;
 
     // 1. Transitions under way.
@@ -107,7 +124,11 @@ const Sim = (() => {
       const dp = Math.min(dt / t.seconds, 1 - progress[i]);
       progress[i] += dp;
       if (t.dE < 0) { heat[i] -= t.dE * dp; sim.given -= t.dE * dp; }  // gives off as it grows
-      if (progress[i] >= 1 - 1e-6) { state[i] = t.to.index; trans[i] = null; progress[i] = 0; }
+      if (progress[i] >= 1 - 1e-6) {
+        if (t.to === VOID) absent[i] = 1; else { state[i] = t.to.index; absent[i] = 0; }
+        trans[i] = null; progress[i] = 0;
+        if (t.pumped) sim.lastChange = sim.time;
+      }
     }
 
     if (sim.pumping) {
@@ -121,13 +142,24 @@ const Sim = (() => {
           busy = true;
         } else if (trans[i]) busy = true;
       }
-      if (!busy) { sim.pumping = false; heat.fill(0); sim.lastChange = sim.time; }
+      if (!busy) sow(sim);
       return;
     }
 
-    // 2b. Resting particles try their transitions.
+    // 2b. Low states still arriving in an empty vessel.
+    if (sim.emerging) {
+      let waiting = false;
+      for (let i = 0; i < n; i++) {
+        if (!absent[i]) continue;
+        waiting = true;
+        if (!trans[i] && (sim.wait[i] -= dt) <= 0) startAppearing(sim, i);
+      }
+      if (!waiting) sim.emerging = false;
+    }
+
+    // 2c. Resting particles try their transitions.
     for (let i = 0; i < n; i++) {
-      if (trans[i]) continue;
+      if (trans[i] || absent[i]) continue;
       const T = heat[i] / C.HEAT_CAPACITY;
       if (T <= 1e-6) continue;
       const out = C.STATES[state[i]].out;
@@ -170,7 +202,7 @@ const Sim = (() => {
   function totalEnergy(sim) {
     let e = 0;
     for (let i = 0; i < sim.n; i++) {
-      e += sim.heat[i] + C.STATES[sim.state[i]].E;
+      e += sim.heat[i] + C.STATES[sim.state[i]].E;   // a square still to appear already owns its E
       const t = sim.trans[i];
       if (t && !t.pumped) e += t.dE < 0 ? t.dE * sim.progress[i] : t.dE;
     }
@@ -179,11 +211,11 @@ const Sim = (() => {
 
   function census(sim) {
     const counts = Object.fromEntries(C.STATES.map(s => [s.id, 0]));
-    for (let i = 0; i < sim.n; i++) counts[C.STATES[sim.state[i]].id]++;
+    for (let i = 0; i < sim.n; i++) if (!sim.absent[i]) counts[C.STATES[sim.state[i]].id]++;
     return counts;
   }
 
-  return { create, fillLow, inject, pump, step, totalEnergy, census, DIFFUSION, LEAK, SPARK, SPARK_RADIUS };
+  return { create, sow, inject, pump, step, totalEnergy, census, VOID, DIFFUSION, LEAK, SPARK, SPARK_RADIUS, EMERGE_SECONDS };
 })();
 
 if (typeof module !== 'undefined') module.exports = Sim;
