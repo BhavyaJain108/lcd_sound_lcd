@@ -88,6 +88,12 @@
       in a streaked zoom until it fills the screen, and everything fades to
       white.
 
+  14. Out of the white the planet, pole and flag slowly come back, set a little
+      lower so there is more sky. The flag moves in a gentle, constant breeze.
+      The sky is no longer plain: darker blobs of cloud grow in it, made by
+      the same static (pixels taking each other's values, steered toward a
+      slowly drifting pattern), so they keep forming, drifting and changing.
+
   Click / tap / space: replay.   ?loop  loops.   ?t=<seconds>  freezes a frame.
   No dependencies; plain WebGL2.
 -->
@@ -104,7 +110,7 @@ const DUR = {
   shoot:  0.6,   // 5: ring shoots out
   turn:   3.2,   // 6: ring + centre, one more turn
   text:   1.2,   // 7: lockup fades in
-  hold:   6.0    // rest on the flag before starting over (only matters with ?loop)
+  hold:  12.0    // rest on the last scene before starting over (only matters with ?loop)
 };
 const SHOOT_LEAD = 0.18;                 // ring starts leaving this long before the spin lands
 const STEADY = Math.PI * 2 / 16;         // after the turn: one revolution every 16 s, for good
@@ -130,7 +136,8 @@ const WAVE      = 1.3;                       // 12: the rapid ripple
 // the rest follows from when the last head is caught, which the drawing decides (see schedule)
 const GLOW      = 1.6;                       // 13: the shadow to white, everything else to black
 const BURST     = 1.1;                       //     the burst zoom into it
-let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_GLOW, T_BURST, T_DONE, TRACK;
+const RETURN    = 5.0;                       // 14: the scene coming slowly back out of the white
+let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_GLOW, T_BURST, T_BACK, T_DONE, TRACK;
 function schedule(lastHead) {
   T_DESC  = lastHead + 0.3;
   T_UNIFY = T_DESC + DESCEND;                // one figure again; from here it has limbs
@@ -141,7 +148,8 @@ function schedule(lastHead) {
   T_WAVE  = T_KICK + 1.7;
   T_GLOW  = T_WAVE + WAVE + 1.4;
   T_BURST = T_GLOW + GLOW + 0.6;
-  T_DONE  = T_BURST + BURST + 0.5;
+  T_BACK  = T_BURST + BURST + 0.9;
+  T_DONE  = T_BACK + RETURN + 4.0;
   // when each pose is reached, and how the move into it is eased
   TRACK = [
     [T_UNIFY, 'column'], [T_ARMS, 'column'], [T_ARMS + ARMS, 'stand'], [T_GRAB, 'stand'],
@@ -174,6 +182,11 @@ const SUN       = [-0.50, 0.80, -0.45];    // 11: where the light on the globe c
 const SUN_END   = [0.50, 0.80, -0.45];     // 12: it crosses to the right as the camera rises, so they end up falling to the left
 const SHADOW    = 0.62;                    // how much of the globe's light a shadow takes away
 const EYE       = 2600;                    // how far off the eye stands, drawing px
+const LAST = { lower: 135,                 // 14: how much lower the planet sits when it comes back, drawing px
+               clouds: 0.36,               //     how dark the clouds are against the sky
+               grow: 0.035,                //     share of sky pixels steered toward the cloud pattern each frame
+               reach: 20,                  //     how far a sky pixel reaches for a value then: shorter, so clouds keep an edge
+               drift: 0.05 };              //     how fast the clouds drift with the breeze
 const PIVOT     = [60, 235, 0];            // the camera moves about the place the flag will hang
 
 /* ------------------------------------------------------------------ layout */
@@ -183,6 +196,7 @@ const FIG    = window.RING_FIGURES;
 const RING_N = FIG.ring.length;
 let UNIT, H, GROUND, AXIS_X, REFL_LEN, VIEW_HALF;   // set once the central crop is measured
 let HEAD_C;                                         // middle of the central head, drawing px from the ring centre
+let lastGlobe = [0, 0, 1e6, 0];                     // the globe's outline on screen, as last drawn
 let GATHER_R;                                       // radius of the tightened circle: it passes just over that head
 
 /* ------------------------------------------------------------------ easing */
@@ -365,8 +379,10 @@ function rigJoints(t) {
     // The flag waves in and out of the screen: the body swings round the pole
     // and the swing runs on through the hips and knees to the feet. A faint
     // slow flutter stays once the rapid waves are done.
-    const fast = wt < WAVE ? Math.sin(Math.PI * wt / WAVE) : 0, slow = 0.2 * smooth(clamp01(wt / WAVE));
-    const wave = lag => fast * Math.sin(Math.PI * 2 * 3.1 * wt - lag) + slow * Math.sin(Math.PI * 2 * 0.8 * wt - lag);
+    // A breeze stays once the rapid waves are done: gentle, constant, never quite repeating.
+    const fast = wt < WAVE ? Math.sin(Math.PI * wt / WAVE) : 0, slow = 0.24 * smooth(clamp01(wt / WAVE));
+    const wave = lag => fast * Math.sin(Math.PI * 2 * 3.1 * wt - lag)
+      + slow * (Math.sin(Math.PI * 2 * 0.62 * wt - lag) + 0.45 * Math.sin(Math.PI * 2 * 1.07 * wt - 1.6 * lag + 0.8));
     yaw = 13 * wave(0) * DEG;
     const hips = 17 * wave(1.0), knees = 20 * wave(2.0);
     lA[1] += hips; lB[1] += hips;
@@ -579,6 +595,16 @@ void main() {
   gl_Position = vec4(float((gl_VertexID << 1) & 2) * 2.0 - 1.0, float(gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
+// Smooth billows: the shape of the starting cloud, and later of the clouds in the sky.
+const NOISE = `
+float lattice(ivec2 q, uint s) { return float(pcg3d(uvec3(uvec2(q + 4096), s)).x) / 4294967296.0; }
+float vnoise(vec2 p, uint s) {
+  ivec2 i = ivec2(floor(p));
+  vec2 f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(lattice(i, s), lattice(i + ivec2(1, 0), s), u.x),
+             mix(lattice(i + ivec2(0, 1), s), lattice(i + ivec2(1, 1), s), u.x), u.y);
+}`;
+
 // The starting cloud: smooth billows, stretched until they reach both ends.
 const SEED_FRAG = `#version 300 es
 precision highp float; precision highp int;
@@ -586,13 +612,7 @@ uniform uint uSeed;
 uniform vec2 uRes;
 out vec4 o;
 ${HASH}
-float lattice(ivec2 q, uint s) { return float(pcg3d(uvec3(uvec2(q + 4096), s)).x) / 4294967296.0; }
-float vnoise(vec2 p, uint s) {
-  ivec2 i = ivec2(floor(p));
-  vec2 f = fract(p), u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(lattice(i, s), lattice(i + ivec2(1, 0), s), u.x),
-             mix(lattice(i + ivec2(0, 1), s), lattice(i + ivec2(1, 1), s), u.x), u.y);
-}
+${NOISE}
 void main() {
   vec2 p = gl_FragCoord.xy / (min(uRes.x, uRes.y) / 3.0);
   float t = 0.53 * vnoise(p, uSeed) + 0.30 * vnoise(p * 2.3, uSeed + 1u) + 0.17 * vnoise(p * 5.1, uSeed + 2u);
@@ -606,14 +626,30 @@ precision highp float; precision highp int;
 uniform sampler2D uPrev;
 uniform uint uFrame;
 uniform float uRadius, uSwitch;
+uniform vec4 uGlobe;          // the globe's outline on screen: middle, radius; and how much of the sky to steer (0 = none)
+uniform vec3 uSky;            // screen size, and how far the clouds have drifted
 out vec4 o;
 ${HASH}
+${NOISE}
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy), src = p;
   vec3 r = vec3(pcg3d(uvec3(uvec2(p), uFrame))) / 4294967296.0;
+
+  // 14 — clouds. Now and then a pixel of sky takes, not a neighbour's value,
+  // but the value of a slow drifting pattern of billows; the churn does the
+  // rest, so the clouds are grown by the static and stay as soft as it is.
+  if (uGlobe.w > 0.0 && distance(gl_FragCoord.xy, uGlobe.xy) > uGlobe.z
+      && float(pcg3d(uvec3(uvec2(p), uFrame + 7919u)).x) / 4294967296.0 < uGlobe.w) {
+    vec2 q = gl_FragCoord.xy / (min(uSky.x, uSky.y) / 2.6) - vec2(uSky.z, 0.0);
+    float billow = 0.62 * vnoise(q + vec2(0.0, uSky.z * 0.21), 11u) + 0.38 * vnoise(q * 2.2 - vec2(uSky.z * 0.55, 3.0), 12u);
+    o = vec4(vec3(1.0 - 0.86 * smoothstep(0.50, 0.66, billow)), 1.0);     // clear sky, or the dark of a cloud
+    return;
+  }
   if (r.x < uSwitch) {
     float a = r.y * 6.2831853, d = uRadius * sqrt(r.z);
     src = clamp(p + ivec2(round(vec2(cos(a), sin(a)) * d)), ivec2(0), textureSize(uPrev, 0) - 1);
+    // once there are clouds, sky and globe keep to themselves, so the horizon stays an edge
+    if (uGlobe.w > 0.0 && (distance(gl_FragCoord.xy, uGlobe.xy) > uGlobe.z) != (distance(vec2(src) + 0.5, uGlobe.xy) > uGlobe.z)) src = p;
   }
   o = texelFetch(uPrev, src, 0);
 }`;
@@ -738,6 +774,7 @@ uniform float uShadow;                                 // how dark the figure's 
 uniform vec3 uPulse;                                   // a burst of particles: x, y, reach in pixels
 uniform uint uFrame;
 uniform vec2 uEnd;                                     // the ending: the shadow to white and the rest to black; then all to white
+uniform float uClouds;                                 // how dark the sky's darker pixels are: a trace of texture, later clouds
 uniform vec3 uBurst;                                   // the burst zoom: its middle (pixels) and how far in
 out vec4 o;
 ${HASH}
@@ -793,7 +830,7 @@ void main() {
   if (uShadow > 0.0 && inside > 0.0 && onGlobe(gl_FragCoord.xy, on))      // where the figure and the pole stand in its light
     lit *= 1.0 - uShadow * (1.0 - sunlight(on));
   field *= mix(1.0, lit, uGlobe.w);
-  vec3 white = vec3(0.965) - 0.085 * (1.0 - t);
+  vec3 white = vec3(0.965) - uClouds * (1.0 - t);
   field = mix(white, field, inside);
   float cov = fig.a;
   float lum = cov > 0.001 ? fig.r / cov : 0.0;
@@ -851,10 +888,10 @@ const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uCenter', 'uLocal', 'uUV', 
   'uOpacity', 'uAbsorb', 'uPart', 'uGone']);
 const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR', 'uFirst']);
 const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
-const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch']);
+const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch', 'uGlobe', 'uSky']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uEnd', 'uBurst']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uEnd', 'uBurst', 'uClouds']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -1075,8 +1112,11 @@ function render(t) {
   gl.bindTexture(gl.TEXTURE_2D, field[cur].tex);
   gl.uniform1i(CHURN.uPrev, 0);
   gl.uniform1ui(CHURN.uFrame, frame++);
-  gl.uniform1f(CHURN.uRadius, RADIUS);
+  const last = t >= T_BURST + BURST * 0.85;               // 14 — from the white on: the last scene, with clouds
+  gl.uniform1f(CHURN.uRadius, last ? LAST.reach : RADIUS);
   gl.uniform1f(CHURN.uSwitch, SWITCH);
+  gl.uniform4f(CHURN.uGlobe, lastGlobe[0], lastGlobe[1], lastGlobe[2], last ? LAST.grow : 0);
+  gl.uniform3f(CHURN.uSky, W, HGT, t * LAST.drift);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   cur = 1 - cur;
 
@@ -1186,7 +1226,8 @@ function render(t) {
   const tilt = smooth(phase(t, T_KICK + 0.6, 2.6));
   const cam = M.mul(M.rotX(TILT_UP * DEG * tilt), M.rotY(TILT_OVER * DEG * tilt));
   const scale = UNIT / pxPerUnit;                       // drawing pixels per screen pixel
-  const mapX = -W / 2 * scale - AXIS_X * UNIT, mapY = -HGT / 2 * scale - GROUND * UNIT;
+  const mapX = -W / 2 * scale - AXIS_X * UNIT;
+  const mapY = -HGT / 2 * scale - GROUND * UNIT + (last ? LAST.lower : 0);   // 14 — the planet comes back a little lower
 
   // 11 — the globe: its top is the ground under the figure. Seen through the
   // same camera, this is where its outline falls on the screen.
@@ -1280,6 +1321,8 @@ function render(t) {
   gl.uniform1f(SHOW.uPulseAmt, pulseAmt);
   gl.uniform1f(SHOW.uFade, Math.pow(smooth(phase(t, T_RISE + 0.3, FADE_IN)), 1.3));   // 2 — slowly out of black
   gl.uniform4fv(SHOW.uGlobe, globePx);
+  lastGlobe = globePx;
+  gl.uniform1f(SHOW.uClouds, last ? LAST.clouds : 0.085);
   const sunAt = SUN.map((v, k) => v + (SUN_END[k] - v) * tilt), sun = v3.mul(sunAt, 1 / v3.len(sunAt));
   gl.uniform3fv(SHOW.uSun, sun);
   gl.uniform3f(SHOW.uSunSeen, cam[0] * sun[0] + cam[4] * sun[1] + cam[8] * sun[2],
@@ -1289,8 +1332,9 @@ function render(t) {
   if (shadow > 0) rigUniforms(SHOW);
 
   // 13 — the ending
-  const toWhite = smooth(phase(t, T_GLOW, GLOW)), burst = phase(t, T_BURST, BURST);
-  const whiteOut = smooth(phase(t, T_BURST + BURST * 0.5, BURST * 0.6));
+  const back = t >= T_BACK;                              // 14 — then slowly back out of the white
+  const toWhite = back ? 0 : smooth(phase(t, T_GLOW, GLOW)), burst = back ? 0 : phase(t, T_BURST, BURST);
+  const whiteOut = back ? 1 - smooth(phase(t, T_BACK, RETURN)) : smooth(phase(t, T_BURST + BURST * 0.5, BURST * 0.6));
   // the burst closes in on where the shadow of the middle of the flag falls
   const ball = [GLOBE.x, GLOBE.rise - GLOBE.r, 0];
   const mid = [POLE.hold + (FLAG_S[0] + 40 - POLE.hold) * Math.cos(rigYaw), FLAG_S[1], (FLAG_S[0] + 40 - POLE.hold) * Math.sin(rigYaw)];
