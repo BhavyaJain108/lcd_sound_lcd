@@ -14,6 +14,17 @@
         text-align: center; white-space: nowrap; opacity: 0; pointer-events: none; user-select: none;
         text-shadow: 0 0 8px rgba(0, 0, 0, .3); transition: color .35s, text-shadow .35s; }
   #pp.on-white { color: #0c0c0d; text-shadow: none; }   /* once the white reaches it */
+  /* 15: what the spot on top of the world is, and the nudge to turn it */
+  #spot, #hint { position: fixed; left: 50%; top: max(8vh, 34px); transform: translateX(-50%); text-align: center;
+                 color: #0c0c0d; font-family: 'Helvetica Neue', Arial, sans-serif; white-space: nowrap;
+                 opacity: 0; transition: opacity .6s; pointer-events: none; user-select: none; }
+  #spot .name { display: block; font-weight: 800; font-size: clamp(40px, 11vmin, 96px); line-height: 1; letter-spacing: -0.03em; }
+  #spot .note, #hint { font-weight: 700; font-size: clamp(10px, 1.7vmin, 14px); letter-spacing: 0.32em; margin-right: -0.32em; }
+  #spot .note { display: block; margin-top: 1.1em; }
+  #spot .go { display: none; margin-top: 1.6em; padding: 0.9em 1.5em 0.9em 1.82em; border: 1.5px solid currentColor;
+              color: inherit; text-decoration: none; font-weight: 800; font-size: clamp(10px, 1.7vmin, 14px);
+              letter-spacing: 0.32em; }
+  #spot.on .go[href] { display: inline-block; pointer-events: auto; }
   #pp span { display: block; }
   #pp .p2 { letter-spacing: 0.2em; margin-right: -0.2em; }
 </style>
@@ -21,6 +32,8 @@
 <body>
 <canvas id="c"></canvas>
 <div id="pp"><span class="p1">PREMIUM</span><span class="p2">PROPAGANDA</span></div>
+<div id="spot"><span class="name"></span><span class="note"></span><a class="go">ENTER</a></div>
+<div id="hint">TAP TO TURN THE WORLD</div>
 <!--
   Ring — animation built from ring.png (sketch + instructions).
 
@@ -94,7 +107,14 @@
       the same static (pixels taking each other's values, steered toward a
       slowly drifting pattern), so they keep forming, drifting and changing.
 
-  Click / tap / space: replay.   ?loop  loops.   ?t=<seconds>  freezes a frame.
+  15. From then on the world can be turned. Each tap rolls the globe round to
+      the next spot (see SPOTS): the flag slides away down one side and
+      another thing comes up over the other. Every spot is somewhere for the
+      visitor to go, with a name, a line of text and a link.
+
+  Tap / click / space / right arrow: skip the opening; after it, turn the
+  world to the next spot.   R: replay.   ?loop  loops.   ?t=<seconds>  freezes
+  a frame (add &spot=<n> to see that spot).   See README.md for how it is built.
   No dependencies; plain WebGL2.
 -->
 <script src="figures.js"></script>
@@ -188,6 +208,22 @@ const LAST = { lower: 135,                 // 14: how much lower the planet sits
                reach: 20,                  //     how far a sky pixel reaches for a value then: shorter, so clouds keep an edge
                drift: 0.05 };              //     how fast the clouds drift with the breeze
 const PIVOT     = [60, 235, 0];            // the camera moves about the place the flag will hang
+
+/* ------------------------------------------------------------------- spots */
+// 15 — once the planet is back, each tap turns the world to the next spot.
+// Every spot is a place on the globe with one thing standing on it, evenly
+// spaced round the way the world rolls. Spot 0 is the flag. `thing` picks what
+// stands there (the shapes are in thing() in RIG_SDF); `name` and `note` are
+// what the visitor reads, and `href`, if given, is where ENTER leads.
+const SPOTS = [
+  { thing: 'flag' },
+  { thing: 'ring',     name: '02', note: 'SOMETHING TO EXPLORE', href: '' },
+  { thing: 'cairn',    name: '03', note: 'SOMETHING TO EXPLORE', href: '' },
+  { thing: 'gate',     name: '04', note: 'SOMETHING TO EXPLORE', href: '' },
+  { thing: 'monolith', name: '05', note: 'SOMETHING TO EXPLORE', href: '' }
+];
+const THINGS = { flag: 0, ring: 1, cairn: 2, gate: 3, monolith: 4 };
+const TURN = 1.9;                            // seconds one turn of the world takes
 
 /* ------------------------------------------------------------------ layout */
 // Everything is placed from the drawing. Lengths below are in units of
@@ -665,11 +701,16 @@ uniform float uEye;           // how far off the eye stands
 uniform vec3 uJ[15];          // the joints (see rigJoints)
 uniform vec4 uPole;           // x, bottom, top, radius (0 = no pole yet)
 uniform vec4 uBall;           // the globe: middle, radius
+uniform mat3 uRoll;           // 15: how far the world has been turned (about its middle)
+uniform vec2 uSpots;          // how many spots there are on it (0 = only the flag yet), and the angle between them
+uniform float uThing[8];      // what stands on each
 void sight(vec2 pixel, out vec3 ro, out vec3 rd) {
   vec2 q = uMap.xy + pixel * uMap.z;
   vec3 eye = vec3(uPivot.xy, uEye);
   ro = uPivot + uRot * (eye - uPivot);
   rd = uRot * normalize(vec3(q, 0.0) - eye);
+  ro = uBall.xyz + uRoll * (ro - uBall.xyz);           // turning the world is the same as walking the eye round it
+  rd = uRoll * rd;
 }
 float rod(vec3 p, vec3 a, vec3 b, float r) {
   vec3 pa = p - a, ba = b - a;
@@ -695,7 +736,57 @@ float pole(vec3 p) {
   float d = rod(p, vec3(uPole.x, uPole.y, 0.0), vec3(uPole.x, uPole.z, 0.0), uPole.w);
   return max(d, uBall.w - length(p - uBall.xyz));      // only what is above the globe's surface
 }
-float scene(vec3 p) { return min(body(p), pole(p)); }`;
+// 15 — what stands on a spot, in that spot's own space: the ground is y = 0,
+// straight up is y. All of them are the same dark liquid as the figure.
+float thing(vec3 q, float kind) {
+  if (kind < 1.5) {                                    // a ring on a stem
+    float hoop = length(vec2(length(q.xy - vec2(0.0, 178.0)) - 100.0, q.z)) - 23.0;
+    return blend(hoop, rod(q, vec3(0.0, -40.0, 0.0), vec3(0.0, 62.0, 0.0), 17.0), 18.0);
+  }
+  if (kind < 2.5) {                                    // a cairn: three stones, like heads gathered
+    float d = length(q - vec3(0.0, 50.0, 0.0)) - 58.0;
+    d = blend(d, length(q - vec3(9.0, 142.0, 0.0)) - 42.0, 14.0);
+    return blend(d, length(q - vec3(-5.0, 208.0, 0.0)) - 29.0, 12.0);
+  }
+  if (kind < 3.5) {                                    // a gate
+    float d = rod(q, vec3(-78.0, -40.0, 0.0), vec3(-78.0, 236.0, 0.0), 21.0);
+    d = blend(d, rod(q, vec3(78.0, -40.0, 0.0), vec3(78.0, 236.0, 0.0), 21.0), 20.0);
+    return blend(d, rod(q, vec3(-104.0, 242.0, 0.0), vec3(104.0, 242.0, 0.0), 24.0), 20.0);
+  }
+  vec3 b = abs(q - vec3(0.0, 140.0, 0.0)) - vec3(38.0, 170.0, 15.0);      // a monolith
+  return length(max(b, 0.0)) + min(max(b.x, max(b.y, b.z)), 0.0) - 12.0;
+}
+// Everything standing on the other spots. Spot k sits k steps round from the top.
+float things(vec3 p) {
+  float d = 1e5;
+  vec3 v = p - uBall.xyz;
+  for (int k = 1; k < 8; k++) {
+    if (float(k) >= uSpots.x) break;
+    float a = -float(k) * uSpots.y, c = cos(a), s = sin(a);
+    vec3 q = vec3(v.x * c - v.y * s, v.x * s + v.y * c - uBall.w, v.z);   // that spot, turned up to the top
+    d = min(d, thing(q, uThing[k]));
+  }
+  return max(d, uBall.w - length(v));                  // only what is above the globe's surface
+}
+float scene(vec3 p) { return min(min(body(p), pole(p)), things(p)); }
+
+// The stretch of a line that could meet anything at all: the flag's corner of
+// the world, or one of the other spots. False if it passes them all by.
+bool reach(vec3 ro, vec3 rd, out float from, out float to) {
+  from = 1e9; to = -1.0;
+  for (int k = 0; k < 8; k++) {
+    if (k > 0 && float(k) >= uSpots.x) break;
+    float a = float(k) * uSpots.y;
+    vec3 c = k == 0 ? vec3(70.0, 200.0, 0.0) : uBall.xyz + (uBall.w + 150.0) * vec3(-sin(a), cos(a), 0.0);
+    float r = k == 0 ? 400.0 : 300.0;
+    vec3 oc = ro - c;
+    float b = dot(oc, rd), h = b * b - dot(oc, oc) + r * r;
+    if (h < 0.0 || sqrt(h) - b < 0.0) continue;
+    from = min(from, max(-b - sqrt(h), 0.0));
+    to = max(to, sqrt(h) - b);
+  }
+  return to > 0.0;
+}`;
 
 // The central figure once it can move, and the pole. Not a set of parts: one
 // surface, found by walking each pixel's line of sight until it meets the
@@ -711,11 +802,8 @@ void main() {
   vec3 ro, rd;
   sight(gl_FragCoord.xy, ro, rd);
 
-  // nothing to find outside this box
-  vec3 t0 = (vec3(-170.0, -40.0, -280.0) - ro) / rd, t1 = (vec3(400.0, 430.0, 280.0) - ro) / rd;
-  vec3 tn = min(t0, t1), tf = max(t0, t1);
-  float t = max(max(max(tn.x, tn.y), tn.z), 0.0), tEnd = min(min(tf.x, tf.y), tf.z);
-  if (t > tEnd) discard;
+  float t, tEnd;                                         // nothing to find anywhere else
+  if (!reach(ro, rd, t, tEnd)) discard;
 
   float near = 1e5, tNear = t;
   bool hit = false;
@@ -732,8 +820,8 @@ void main() {
   const vec2 e = vec2(1.2, -1.2);
   vec3 n = normalize(e.xyy * scene(p + e.xyy) + e.yyx * scene(p + e.yyx) + e.yxy * scene(p + e.yxy) + e.xxx * scene(p + e.xxx));
   a *= uOpacity;
-  float lum = metal(transpose(uRot) * n, 0.0, 0.5, 0.0, 0.0, uAbsorb);
-  o = vec4(lum * a, pole(p) < body(p) ? vec2(0.0, a) : vec2(a, 0.0), a);
+  float lum = metal(transpose(uRot) * (transpose(uRoll) * n), 0.0, 0.5, 0.0, 0.0, uAbsorb);
+  o = vec4(lum * a, pole(p) < min(body(p), things(p)) ? vec2(0.0, a) : vec2(a, 0.0), a);
 }`;
 
 // Spreads the two halo sources outward: one direction per pass, each source by
@@ -782,14 +870,13 @@ ${RIG_SDF}
 // How much light reaches a point on the globe past the figure and the pole:
 // 1 in the open, 0 in full shadow, soft toward the edge and softer further off.
 float sunlight(vec3 from) {
-  vec3 oc = from - vec3(70.0, 200.0, 0.0);                                // nowhere near them: in the open
-  float b = dot(oc, uSun), c = dot(oc, oc) - 360.0 * 360.0;
-  if (c > 0.0 && (b > 0.0 || b * b < c)) return 1.0;
-  float open = 1.0, t = 5.0;
+  float first, end;
+  if (!reach(from, uSun, first, end)) return 1.0;                         // nothing between here and the light
+  float open = 1.0, t = max(first, 5.0);
   for (int i = 0; i < 44; i++) {
     float d = scene(from + uSun * t);
     open = min(open, 14.0 * d / t);
-    if (open < 0.02 || t > 1100.0) break;
+    if (open < 0.02 || t > end) break;
     t += clamp(d, 3.0, 70.0);
   }
   return clamp(open, 0.0, 1.0);
@@ -883,7 +970,7 @@ function program(vert, frag, names) {
 }
 const BODY  = program(VERT, FRAG, ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
   'uGrad', 'uSpin', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve', 'uSheen', 'uHalo']);
-const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uOpacity', 'uAbsorb']);
+const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uRoll', 'uSpots', 'uThing', 'uOpacity', 'uAbsorb']);
 const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uCenter', 'uLocal', 'uUV', 'uAngle', 'uUnit', 'uScale', 'uTex',
   'uOpacity', 'uAbsorb', 'uPart', 'uGone']);
 const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR', 'uFirst']);
@@ -891,7 +978,7 @@ const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch', 'uGlobe', 'uSky']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uEnd', 'uBurst', 'uClouds']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uRoll', 'uSpots', 'uThing', 'uEnd', 'uBurst', 'uClouds']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -1255,6 +1342,7 @@ function render(t) {
     }
     drawMesh(lathe, body, { clip: pr < 1, grad, spin });
   }
+  const turned = worldTurn(), rc = Math.cos(turned), rs = Math.sin(turned);
   // the moving body, the pole and the globe, as both passes below need them
   const up = phase(t, T_POLE, POLE_RISE), poleTop = POLE.top * (0.3 * up + 0.7 * smooth(up));
   const joints = moving > 0 ? rigJoints(t).flat() : null;                // 10, 12 — the body
@@ -1266,6 +1354,9 @@ function render(t) {
     gl.uniform3fv(to.uJ, joints);
     gl.uniform4f(to.uPole, POLE.x, poleTop - POLE.top - 60, poleTop, up > 0 ? POLE.r : 0);   // 11 — the pole comes up
     gl.uniform4f(to.uBall, GLOBE.x, GLOBE.rise - GLOBE.r, 0, GLOBE.r);
+    gl.uniformMatrix3fv(to.uRoll, false, [rc, rs, 0, -rs, rc, 0, 0, 0, 1]);   // 15 — the world, turned
+    gl.uniform2f(to.uSpots, t >= T_BACK ? SPOTS.length : 0, Math.PI * 2 / SPOTS.length);
+    gl.uniform1fv(to.uThing, THING_KINDS);
   };
   if (moving > 0) {
     gl.bindVertexArray(bareVao);
@@ -1324,7 +1415,7 @@ function render(t) {
   lastGlobe = globePx;
   gl.uniform1f(SHOW.uClouds, last ? LAST.clouds : 0.085);
   const sunAt = SUN.map((v, k) => v + (SUN_END[k] - v) * tilt), sun = v3.mul(sunAt, 1 / v3.len(sunAt));
-  gl.uniform3fv(SHOW.uSun, sun);
+  gl.uniform3f(SHOW.uSun, rc * sun[0] - rs * sun[1], rs * sun[0] + rc * sun[1], sun[2]);   // the light stays put as the world turns
   gl.uniform3f(SHOW.uSunSeen, cam[0] * sun[0] + cam[4] * sun[1] + cam[8] * sun[2],
     cam[1] * sun[0] + cam[5] * sun[1] + cam[9] * sun[2], cam[2] * sun[0] + cam[6] * sun[1] + cam[10] * sun[2]);
   const shadow = joints ? SHADOW * globePx[3] : 0;      // 11 — shadows come in with the globe
@@ -1355,6 +1446,7 @@ function render(t) {
 
   // 7 — the lockup comes up once everything is turning steadily
   lockup.style.opacity = smooth(phase(t, T_END, DUR.text)) * (1 - toWhite);
+  showSpot(t);
   const box = lockup.getBoundingClientRect();           // white lettering turns dark where the white has reached it
   const lx = (box.left + box.width / 2) / PIXEL, ly = HGT - (box.top + box.height / 2) / PIXEL;
   lockup.classList.toggle('on-white', Math.hypot(lx - globePx[0], ly - globePx[1]) > globePx[2]);
@@ -1365,19 +1457,60 @@ const params = new URLSearchParams(location.search);
 const LOOP = params.has('loop');
 const FREEZE = params.has('t') ? parseFloat(params.get('t')) : null;
 
-let t0 = null;
-const restart = () => { t0 = null; reseed(); };
-canvas.addEventListener('click', restart);
-addEventListener('keydown', e => { if (e.code === 'Space' || e.key === 'r') { e.preventDefault(); restart(); } });
+// 15 — turning the world. `spot` counts taps; the globe eases round to it.
+const THING_KINDS = new Float32Array(8);
+SPOTS.forEach((sp, k) => { THING_KINDS[k] = THINGS[sp.thing] || 0; });
+const STEP = Math.PI * 2 / SPOTS.length;
+let t0 = null, tNow = 0, clock = 0;
+let spot = +(params.get('spot') || 0), turnFrom = spot * STEP, turnTo = spot * STEP, turnAt = -1e9, hasTurned = spot > 0;
+function worldTurn() {
+  const u = clamp01((clock - turnAt) / TURN), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+  return turnFrom + (turnTo - turnFrom) * e;
+}
+const settled = () => clock - turnAt > TURN * 0.82;
+
+const spotEl = document.getElementById('spot'), hintEl = document.getElementById('hint');
+let shownSpot = -1;
+function showSpot(t) {
+  const here = ((spot % SPOTS.length) + SPOTS.length) % SPOTS.length, sp = SPOTS[here];
+  const ready = t >= T_BACK + RETURN * 0.8 && settled();
+  if (ready && shownSpot !== here) {                     // arrived somewhere new: say where
+    shownSpot = here;
+    spotEl.querySelector('.name').textContent = sp.name || '';
+    spotEl.querySelector('.note').textContent = sp.note || '';
+    const go = spotEl.querySelector('.go');
+    if (sp.href) go.setAttribute('href', sp.href); else go.removeAttribute('href');
+  }
+  const on = ready && shownSpot === here && !!sp.name;
+  spotEl.classList.toggle('on', on);
+  spotEl.style.opacity = on ? 1 : 0;
+  hintEl.style.opacity = ready && !hasTurned ? 1 : 0;
+}
+
+const restart = () => { t0 = null; spot = 0; turnFrom = turnTo = 0; turnAt = -1e9; hasTurned = false; shownSpot = -1; reseed(); };
+function advance() {
+  if (tNow < T_BURST + BURST * 0.85) {                   // still in the opening: skip to the white, and so to the planet
+    if (FREEZE === null && tNow > 0.5) t0 = performance.now() - (T_BURST + BURST * 0.9) * 1000;
+    return;
+  }
+  if (tNow < T_BACK + RETURN * 0.5) return;              // not back yet
+  turnFrom = worldTurn(); spot++; turnTo = spot * STEP; turnAt = clock; hasTurned = true;
+}
+canvas.addEventListener('click', advance);
+addEventListener('keydown', e => {
+  if (e.key === 'r' || e.key === 'R') restart();
+  else if (e.code === 'Space' || e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); advance(); }
+});
 
 function tick(now) {
+  clock = now / 1000;
   if (FREEZE !== null) {
-    render(FREEZE);
+    render(tNow = FREEZE);
   } else {
     if (t0 === null) t0 = now;
     let t = (now - t0) / 1000;
-    if (LOOP && t > T_DONE + DUR.hold) { t0 = now; t = 0; reseed(); }
-    render(t);
+    if (LOOP && t > T_DONE + DUR.hold) { restart(); t0 = now; t = 0; }
+    render(tNow = t);
   }
   requestAnimationFrame(tick);
 }
