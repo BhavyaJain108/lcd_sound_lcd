@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Snowflake chain reaction</title>
+<meta name="claude:search" content="A full-screen generative animation of hand-drawn snowflakes arranged in a grid of squares. Each snowflake is a stack of metallic layers that grows or sheds layers as energy spreads between neighbours, starting a chain reaction from the centre of the screen. Click anywhere to send in more energy, and open the state map to see every state with its rest energy and activation energies. Dark background with buzzing coloured pixel halos in green, purple and yellow.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* One dark world, by choice: two stacked full-bleed canvases, a quiet mono HUD in the corners. */
+  :root {
+    color-scheme: dark;
+    --void: #020203;
+    --panel: rgba(8, 8, 12, 0.62);
+    --text: #8d8c9b;
+    --text-strong: #ecebf4;
+    --line: rgba(200, 200, 215, 0.22);
+    --focus: #f6f060;
+    --font-ui: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  html, body { margin: 0; height: 100%; background: var(--void); overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #field { image-rendering: pixelated; }
+  #flakes { cursor: crosshair; touch-action: none; }
+  #map { cursor: pointer; }
+  #map[hidden] { display: none; }
+
+  .hud { position: fixed; font: 11px/1.7 var(--font-ui); letter-spacing: 0.06em; color: var(--text); }
+  #status { left: 16px; bottom: 12px; right: 16px; pointer-events: none; user-select: none;
+            text-shadow: 0 0 6px var(--void), 0 0 2px var(--void); }
+  #controls { right: 16px; top: 14px; display: flex; gap: 8px; align-items: center; }
+  #hint { left: 16px; top: 14px; pointer-events: none; user-select: none;
+          text-shadow: 0 0 6px var(--void), 0 0 2px var(--void); }
+  button { font: inherit; letter-spacing: inherit; color: var(--text-strong); background: var(--panel);
+           border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; cursor: pointer; }
+  button:hover { border-color: var(--text); }
+  button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .bare .hud, .mapping #hint, .mapping #status { display: none; }
+</style>
+</head>
+<body>
+<canvas id="field"></canvas>
+<canvas id="flakes" aria-label="Snowflake chain reaction. Click to send energy in."></canvas>
+<canvas id="map" hidden aria-label="Map of every state and transition"></canvas>
+<div id="hint" class="hud">Click anywhere to send energy in</div>
+<div id="controls" class="hud">
+  <button id="map-button" type="button" aria-pressed="false">State map</button>
+  <button id="restart-button" type="button">Restart</button>
+</div>
+<div id="status" class="hud" role="status"></div>
+<script src="layers.js"></script>
+<script src="chemistry.js"></script>
+<script src="sim.js"></script>
+<script src="render.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
