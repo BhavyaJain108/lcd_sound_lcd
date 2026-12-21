@@ -1,5 +1,5 @@
 'use strict';
-// Run with:  node --test snowflakes/tests/
+// Run with:  node --test snowflakes/tests/*.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Chem = require('../chemistry.js');
@@ -11,16 +11,27 @@ function run(sim, seconds, each) {
   for (let f = 0; f < seconds / DT; f++) { Sim.step(sim, DT); if (each) each(); }
 }
 
+// a vessel whose first particles have all appeared
+function settled(width, height, seed) {
+  const sim = Sim.create(width, height, seed);
+  run(sim, Sim.EMERGE_SECONDS + 4);
+  assert.equal(sim.emerging, false);
+  return sim;
+}
+
+const books = sim => Sim.totalEnergy(sim) - sim.injected + sim.leaked + sim.lost;
+
 test('the map is a consistent energy landscape', () => {
-  assert.equal(Chem.GROUND.E, 0);
+  for (const s of Chem.LOW_STATES) assert.ok(s.E <= 0.5, `${s.id} should store almost nothing`);
   for (const e of Chem.EDGES) {
-    assert.ok(e.released > 0, `${e.low.id} -> ${e.high.id} should give energy off`);
+    assert.ok(e.stored > 0, `${e.high.id} should store more than ${e.low.id}`);
     assert.ok(e.Ea > 0);
-    assert.equal(e.rev.barrier, e.Ea + e.released);
-    assert.equal(e.fwd.dE, -e.rev.dE);
+    assert.equal(e.fwd.barrier, e.rev.barrier);            // one hill, seen from both sides
+    assert.equal(e.fwd.heat, -e.stored);                   // growing takes it all in
+    assert.ok(e.rev.heat > 0 && e.rev.heat < e.stored);    // shedding gives back less
   }
-  // every state can reach the full snowflake by positive transitions alone
-  const reaches = s => s === Chem.GROUND || s.out.some(t => t.sign > 0 && reaches(t.to));
+  // every state can reach the full snowflake by growing alone
+  const reaches = s => s === Chem.TOP || s.out.some(t => t.sign > 0 && reaches(t.to));
   for (const s of Chem.STATES) assert.ok(reaches(s), `${s.id} is a dead end`);
   for (const series of Chem.SERIES) {
     for (let k = 1; k < series.path.length; k++) {
@@ -31,68 +42,93 @@ test('the map is a consistent energy landscape', () => {
 });
 
 test('simplest to most complex takes at least 3 seconds on every path', () => {
-  const fastest = s => s === Chem.GROUND ? 0
+  const fastest = s => s === Chem.TOP ? 0
     : Math.min(...s.out.filter(t => t.sign > 0).map(t => t.seconds + fastest(t.to)));
   for (const s of Chem.LOW_STATES) assert.ok(fastest(s) >= Chem.MIN_FULL_SECONDS - 1e-9, s.id);
 });
 
-// let every low state appear before the chemistry is tested
-function settled(cols, rows, seed) {
-  const sim = Sim.create(cols, rows, seed);
-  run(sim, Sim.EMERGE_SECONDS + 4);
-  assert.equal(sim.emerging, false);
-  return sim;
-}
-
-test('the vessel starts empty and a low state appears in every square', () => {
+test('the vessel starts empty, then fills with one low state at scattered spots', () => {
   const sim = Sim.create(9, 6, 3);
-  assert.ok(sim.absent.every(a => a === 1));
-  assert.equal(Object.values(Sim.census(sim)).reduce((a, b) => a + b), 0);
+  assert.equal(Sim.population(sim).alive, 0);
   run(sim, Sim.EMERGE_SECONDS + 4);
-  assert.ok(sim.absent.every(a => a === 0));
-  for (let i = 0; i < sim.n; i++) assert.equal(Chem.STATES[sim.state[i]].layers.length, 1);
+  const p = Sim.population(sim);
+  assert.ok(p.alive > 20);
+  assert.equal(Sim.census(sim)[sim.origin.id], p.alive);   // all the same state
+  assert.equal(sim.origin.layers.length, 1);
+  // not on a grid: no two particles share an x or a y
+  const xs = new Set(), ys = new Set();
+  for (let i = 0; i < sim.cap; i++) if (!sim.absent[i]) { xs.add(sim.x[i].toFixed(3)); ys.add(sim.y[i].toFixed(3)); }
+  assert.equal(xs.size, p.alive);
+  assert.equal(ys.size, p.alive);
 });
 
-test('a cold vessel of low states does nothing until energy arrives', () => {
-  const sim = settled(9, 6, 3);
-  const before = Array.from(sim.state);
-  run(sim, 10);
-  assert.deepEqual(Array.from(sim.state), before);
+test('particles do not move once they have appeared', () => {
+  const sim = settled(9, 6, 4);
+  Sim.inject(sim, 4.5, 3, 200, 2);
+  let checked = 0;
+  for (let f = 0; f < 20 / DT; f++) {
+    const was = Array.from(sim.absent), x = Array.from(sim.x), y = Array.from(sim.y);
+    Sim.step(sim, DT);
+    for (let i = 0; i < sim.cap; i++) {
+      if (was[i] || sim.absent[i]) continue;            // only ones present before and after the tick
+      assert.equal(sim.x[i], x[i]); assert.equal(sim.y[i], y[i]); checked++;
+    }
+  }
+  assert.ok(checked > 1000);
 });
 
-test('one spark in the centre sets off a chain reaction that fills the vessel', () => {
-  for (const seed of [1, 2, 3, 4, 5]) {
-    const sim = settled(15, 9, seed);
-    const start = Sim.totalEnergy(sim);
-    Sim.inject(sim, 7, 4);
-    let firstFull = null, worstDrift = 0;
-    run(sim, 90, () => {
-      if (firstFull === null && Sim.census(sim).full > 0) firstFull = sim.time;
-      // heat + locked-in energy + what leaked away always adds up to what went in
-      worstDrift = Math.max(worstDrift, Math.abs(Sim.totalEnergy(sim) + sim.leaked - start - sim.injected));
+test('without energy nothing grows', () => {
+  const sim = settled(9, 6, 5);
+  run(sim, 20);
+  assert.equal(sim.grows, 0);
+  assert.equal(Sim.population(sim).meanLayers, 1);
+});
+
+test('energy makes particles grow, and once it stops they fall back', () => {
+  const sim = settled(11, 6, 6);
+  Sim.inject(sim, 5.5, 3, 400, 3);
+  const held = () => { let e = 0; for (let i = 0; i < sim.cap; i++) e += Sim.stored(sim, i); return e; };
+  run(sim, 15);
+  const fed = held();
+  assert.ok(Sim.population(sim).meanLayers > 1.4, 'the energy was not taken up');
+  run(sim, 600);                                            // no bursts: starved
+  assert.ok(held() < 0.05 * fed, `still holding ${held().toFixed(1)} of ${fed.toFixed(1)} q`);
+  assert.ok(Math.abs(books(sim)) < 0.5);
+});
+
+test('with random bursts the reaction keeps going and never fills up', () => {
+  for (const seed of [1, 2, 3]) {
+    const sim = settled(11, 6.2, seed);
+    Sim.inject(sim, sim.width / 2, sim.height / 2);
+    sim.bursting = true;
+    let mostFull = 0, worstBooks = 0, seen = new Set();
+    const marks = [];
+    run(sim, 300, () => {
+      if (Math.round(sim.time / DT) % 60) return;           // once a second
+      const c = Sim.census(sim), p = Sim.population(sim);
+      mostFull = Math.max(mostFull, c.full / p.alive);
+      worstBooks = Math.max(worstBooks, Math.abs(books(sim)));
+      for (const id in c) if (c[id]) seen.add(id);
+      if (Math.round(sim.time) % 60 === 0) marks.push([sim.grows, sim.sheds, sim.births]);
     });
-    assert.ok(firstFull >= Chem.MIN_FULL_SECONDS, `seed ${seed}: full after only ${firstFull}s`);
-    assert.equal(Sim.census(sim).full, sim.n, `seed ${seed}: reaction fizzled`);
-    assert.ok(worstDrift < 0.05, `seed ${seed}: energy drifted by ${worstDrift}`);
-    // far more came out of the particles than the spark put in
-    assert.ok(sim.given - sim.taken > 10 * sim.injected);
+    assert.ok(mostFull < 0.5, `seed ${seed}: ${Math.round(mostFull * 100)}% were full at once`);
+    assert.equal(seen.size, Chem.STATES.length, `seed ${seed}: some states never appeared`);
+    assert.ok(worstBooks < 0.5, `seed ${seed}: energy books off by ${worstBooks}`);
+    // still growing, shedding and giving birth in every one of the five minutes
+    for (let k = 1; k < marks.length; k++) {
+      for (let m = 0; m < 3; m++) assert.ok(marks[k][m] > marks[k - 1][m], `seed ${seed}: went quiet in minute ${k}`);
+    }
+    // what came out as heat is always less than what went in to storage
+    assert.ok(sim.lost > 0);
   }
 });
 
-test('the pump empties the vessel, then cold low states appear again', () => {
-  const sim = settled(9, 6, 7);
-  Sim.inject(sim, 4, 2.5);
+test('shed layers land nearby as a particle of their own', () => {
+  const sim = settled(11, 6.2, 9);
+  Sim.inject(sim, 5.5, 3.1, 300, 3);
+  const before = sim.births;
   run(sim, 60);
-  assert.equal(Sim.census(sim).full, sim.n);
-  Sim.pump(sim);
-  let sawEmpty = false;
-  run(sim, 20, () => { if (sim.absent.every(a => a === 1)) sawEmpty = true; });
-  assert.ok(sawEmpty, 'the vessel never emptied');
-  assert.equal(sim.pumping, false);
-  assert.equal(sim.emerging, false);
-  for (let i = 0; i < sim.n; i++) {
-    assert.equal(sim.absent[i], 0);
-    assert.equal(Chem.STATES[sim.state[i]].layers.length, 1);
-    assert.equal(sim.heat[i], 0);
-  }
+  assert.ok(sim.sheds > 0);
+  assert.ok(sim.births > before, 'no shed layers ever landed');
+  assert.ok(Math.abs(books(sim)) < 0.5);
 });

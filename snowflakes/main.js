@@ -1,11 +1,11 @@
 'use strict';
-// Runs the show: the screen starts as one colour of static, low states appear
-// in it, a spark goes into the centre, the chain reaction runs its course, and
-// once everything has come to rest the pump empties the vessel to start again.
+// Runs the show: the screen starts as one colour of static — the colour of one
+// of the low states — and particles of that state appear in it. A spark goes
+// into the centre, and from then on small random bursts of energy keep
+// arriving, so the reaction never repeats and never finishes.
 
 (() => {
-  const SPARK_AFTER = 1.8;   // seconds of stillness, once every low state is in, before the spark
-  const REST_BEFORE_PUMP = 7; // seconds of stillness before the vessel empties
+  const SPARK_AFTER = 1.5;   // seconds between the last particle appearing and the spark
   const TICK = 1 / 60;
 
   const field = document.getElementById('field');
@@ -15,31 +15,26 @@
   const mapButton = document.getElementById('map-button');
   const restartButton = document.getElementById('restart-button');
 
-  let sim = null, density = 6.6, seed = (Date.now() % 100000) | 1;
-  let seconds = 0, owed = 0, last = 0, sparked = false, paused = false, loop = true;
+  let sim = null, density = 6.2, seed = (Date.now() % 100000) | 1;
+  let seconds = 0, owed = 0, last = 0, readyAt = -1, paused = false;
   let fps = 60;
 
   function build() {
-    const grid = Render.layout(field, flakes, density);
-    sim = Sim.create(grid.cols, grid.rows, seed++);
-    sparked = false; seconds = 0; owed = 0;
+    const vessel = Render.layout(field, flakes, density);
+    sim = Sim.create(vessel.width, vessel.height, seed++);
+    Render.bind(sim);
+    readyAt = -1; owed = 0;
   }
 
   function restart() {
     Sim.sow(sim);
-    sparked = false; owed = 0;
-  }
-
-  function sparkCentre() {
-    Sim.inject(sim, (sim.cols - 1) / 2, (sim.rows - 1) / 2);
-    sparked = true;
+    Render.flood(sim);
+    readyAt = -1; owed = 0;
   }
 
   function sparkAt(x, y) {
-    if (sim.pumping) return;
-    const [sx, sy] = Render.toSquare(x, y);
-    Sim.inject(sim, sx, sy, Sim.SPARK * 0.6);
-    if (!sim.emerging) sparked = true;
+    const [vx, vy] = Render.toVessel(x, y);
+    Sim.inject(sim, vx, vy, Sim.SPARK * 0.4, 0.9);
   }
 
   function advance(dt) {
@@ -47,9 +42,12 @@
     while (owed >= TICK) {
       owed -= TICK;
       Sim.step(sim, TICK);
-      if (!sparked && !sim.pumping && !sim.emerging && sim.time - sim.lastChange > SPARK_AFTER) sparkCentre();
-      else if (sparked && loop && !sim.pumping && sim.time - sim.lastChange > REST_BEFORE_PUMP &&
-               !sim.trans.some(Boolean)) { Sim.pump(sim); sparked = false; }
+      if (sim.emerging || sim.bursting) continue;
+      if (readyAt < 0) readyAt = sim.time;
+      if (sim.time - readyAt > SPARK_AFTER) {          // the opening spark, then the bursts begin
+        Sim.inject(sim, sim.width / 2, sim.height / 2);
+        sim.bursting = true;
+      }
     }
     Render.stepField(sim);
   }
@@ -68,14 +66,13 @@
 
   function describe() {
     if (!sim) return;
-    let heat = 0, busy = 0;
-    for (let i = 0; i < sim.n; i++) { heat += sim.heat[i]; if (sim.trans[i]) busy++; }
-    const c = Sim.census(sim);
-    const phase = paused ? 'paused' : sim.pumping ? 'emptying the vessel'
-      : sim.emerging ? 'low states appearing'
-      : !sparked ? 'low states, waiting for the spark' : busy ? 'reacting' : 'at rest';
-    status.textContent = `${phase}  ·  ${c.full}/${sim.n} full  ·  ${busy} in transition  ·  ` +
-      `heat ${heat.toFixed(0)} q  ·  ${Math.round(fps)} fps`;
+    let heat = 0;
+    for (let c = 0; c < sim.heat.length; c++) heat += sim.heat[c];
+    const p = Sim.population(sim);
+    const phase = paused ? 'paused' : sim.emerging ? `${sim.origin.name} appearing`
+      : !sim.bursting ? 'waiting for the spark' : 'reacting';
+    status.textContent = `${phase}  ·  ${p.alive} snowflakes  ·  ${p.meanLayers.toFixed(1)} layers each  ·  ` +
+      `${p.busy} changing  ·  heat ${heat.toFixed(0)} q  ·  ${Math.round(fps)} fps`;
   }
 
   function toggleMap() {
@@ -96,7 +93,6 @@
     else if (k === 'm') toggleMap();
     else if (k === 'escape' && !map.hidden) toggleMap();
     else if (k === 'r') restart();
-    else if (k === 'l') loop = !loop;
     else if (k === 'h') document.body.classList.toggle('bare');
     else if (k === '=' || k === '+') { density = Math.min(12, density + 0.8); build(); }
     else if (k === '-') { density = Math.max(3.4, density - 0.8); build(); }
@@ -113,5 +109,5 @@
   }).catch(err => { status.textContent = `Could not start: ${err.message}`; });
 
   // for poking at it from the console
-  window.snow = { get sim() { return sim; }, Render, restart, sparkCentre };
+  window.snow = { get sim() { return sim; }, Render, restart };
 })();

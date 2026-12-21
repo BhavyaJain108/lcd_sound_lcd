@@ -1,20 +1,20 @@
 # Snowflakes
 
-A grid of hand-drawn snowflakes that react with each other. Every square holds one
-particle; a particle is a stack of drawn layers; energy moving between squares makes
-particles gain or shed layers. One spark in the centre of the screen sets off a chain
-reaction.
+Hand-drawn snowflakes that react with each other. A snowflake is a stack of drawn
+layers. Energy makes it grow layers; when it sheds them, the shed layers land nearby
+as a new snowflake and most of the energy comes back as heat, which can set the
+neighbours off. Energy only ever drains, so small random bursts keep feeding it and
+it never repeats or settles.
 
 Open `index.html` in a browser. Nothing to install or build.
 
 | Input | What it does |
 |---|---|
 | Click / tap | Send energy in at that point |
-| `M` or **State map** | Show every state, its rest energy, and every transition |
-| `R` or **Restart** | Empty the vessel and let new low states appear |
+| `M` or **State map** | Show every state, the energy it stores, and every transition |
+| `R` or **Restart** | Empty the vessel and start again in a new colour |
 | `Space` | Pause |
-| `L` | Toggle the automatic emptying between reactions |
-| `+` / `-` | More, smaller squares / fewer, larger squares |
+| `+` / `-` | More, smaller snowflakes / fewer, larger ones |
 | `H` | Hide the text |
 
 ## The brief
@@ -62,55 +62,62 @@ five single layers are the low states.
 
 | State | Layers | Rest energy E |
 |---|---|---|
-| Burst | burst | 9.0 |
-| Lattice | lattice | 9.0 |
-| Corona | corona | 8.0 |
-| Web | web | 10.0 |
-| Star | star | 10.0 |
-| Evergreen | burst + lattice | 5.5 |
-| Amethyst | web + star | 6.0 |
-| Meadow | corona + burst + lattice | 3.0 |
-| Orchid | burst + lattice + web + star | 2.5 |
-| Dusk | corona + web + star | 3.5 |
-| Snowflake | corona + burst + lattice + web + star | 0.0 |
+| Burst | burst | 0.0 |
+| Lattice | lattice | 0.0 |
+| Corona | corona | 0.5 |
+| Web | web | 0.0 |
+| Star | star | 0.0 |
+| Evergreen | burst + lattice | 2.5 |
+| Amethyst | web + star | 2.5 |
+| Meadow | corona + burst + lattice | 5.0 |
+| Orchid | burst + lattice + web + star | 5.5 |
+| Dusk | corona + web + star | 5.0 |
+| Snowflake | corona + burst + lattice + web + star | 8.0 |
 
 ## The chemistry
 
-The model is crystallisation of a supercooled liquid rather than fission: the low
-states are metastable, each step towards the full snowflake releases latent heat, and
-that heat pushes the neighbours over their own barriers.
+Complexity is stored energy. A single layer is the ground; every layer on top is
+energy the snowflake took out of its surroundings and now holds. Nothing stays
+complex without being fed.
 
-- **Rest energy E** is the potential energy locked in a state, in arbitrary units
-  (q). Low states sit high. The full snowflake is the ground state at 0.
-- **Activation energy Ea** is the hill between two neighbouring states on the map.
-- A **positive transition** adds layers, growing from the centre outwards, and gives
-  off `E(before) - E(after)` into its square while the layers grow.
-- A **negative transition** removes layers from the outside in. It must first find
-  that same energy in its square, and its barrier is `Ea + energy given off`, so it
-  only happens where it is hot.
-- **Heat** is the free energy in a square. It spreads to the four neighbouring
-  squares and slowly leaks away. Temperature is `heat / HEAT_CAPACITY`.
-- A resting particle tries each of its transitions at the Arrhenius rate
-  `ATTEMPT_HZ * exp(-barrier / temperature)`. A cold vessel never reacts on its own.
+- **Rest energy E** is what a state stores, in arbitrary units (q).
+- **Heat** is free energy in the vessel. It spreads, and a tenth of it leaks away
+  every second. Temperature is local heat density over `HEAT_CAPACITY`.
+- **Activation energy Ea** is the hill between two neighbouring states. A resting
+  snowflake gets over it at the Arrhenius rate `ATTEMPT_HZ * exp(-Ea / temperature)`.
+- **Growing** (positive, centre outwards) must also find the energy the step stores
+  in the heat around it, and takes it. It is up to three times likelier where heat
+  is dense.
+- **Shedding** (negative, outside in) is a decay. The layers that leave land nearby
+  as a snowflake of their own if there is room, keeping whatever energy that state
+  stores. Of the rest, 85% returns as heat and 15% is lost.
+- **Triggering.** The heat a shedding snowflake gives back is usually too little for
+  a neighbour to grow on, but enough to tip a charged neighbour over its own hill.
+  So charged patches collapse in chains, and cold patches soak energy up.
+- **Unprompted decay.** Stored energy also sheds on its own, with no heat needed, at
+  a rate proportional to how much is held: about once every 20 s for a full
+  snowflake.
+- **Why energy only drains.** Each grow-and-shed cycle returns 85% of what it took,
+  free heat leaks, and stored energy decays. The only way in is from outside.
+- **Endings.** A single layer evaporates after a while, sooner in a crowd.
 - One layer takes 0.75 s to come in or go out, so the shortest route from any single
-  layer to the full snowflake (four layers) takes exactly 3 s. Real routes take
-  longer because each step waits for its square to be warm enough.
+  layer to the full snowflake (four layers) takes exactly 3 s.
 
-| Positive transition | Layers in | Ea | Gives off | Reverse barrier | Seconds |
-|---|---|---|---|---|---|
-| Burst → Evergreen | lattice | 1.0 | 3.5 | 4.5 | 0.75 |
-| Lattice → Evergreen | burst | 1.2 | 3.5 | 4.7 | 0.75 |
-| Web → Amethyst | star | 1.1 | 4.0 | 5.1 | 0.75 |
-| Star → Amethyst | web | 1.4 | 4.0 | 5.4 | 0.75 |
-| Corona → Meadow | burst + lattice | 1.5 | 5.0 | 6.5 | 1.50 |
-| Corona → Dusk | web + star | 1.8 | 4.5 | 6.3 | 1.50 |
-| Evergreen → Meadow | corona | 1.2 | 2.5 | 3.7 | 0.75 |
-| Evergreen → Orchid | web + star | 1.6 | 3.0 | 4.6 | 1.50 |
-| Amethyst → Orchid | burst + lattice | 1.5 | 3.5 | 5.0 | 1.50 |
-| Amethyst → Dusk | corona | 1.3 | 2.5 | 3.8 | 0.75 |
-| Meadow → Snowflake | web + star | 1.4 | 3.0 | 4.4 | 1.50 |
-| Orchid → Snowflake | corona | 1.0 | 2.5 | 3.5 | 0.75 |
-| Dusk → Snowflake | burst + lattice | 1.3 | 3.5 | 4.8 | 1.50 |
+| Positive transition | Layers in | Ea | Stores | Barrier to grow | Barrier to shed | Shedding gives back | Seconds |
+|---|---|---|---|---|---|---|---|
+| Burst → Evergreen | lattice | 1.0 | 2.5 | 1.0 | 1.0 | 2.13 | 0.75 |
+| Lattice → Evergreen | burst | 1.2 | 2.5 | 1.2 | 1.2 | 2.13 | 0.75 |
+| Web → Amethyst | star | 1.1 | 2.5 | 1.1 | 1.1 | 2.13 | 0.75 |
+| Star → Amethyst | web | 1.4 | 2.5 | 1.4 | 1.4 | 2.13 | 0.75 |
+| Corona → Meadow | burst + lattice | 1.5 | 4.5 | 1.5 | 1.5 | 3.82 | 1.50 |
+| Corona → Dusk | web + star | 1.8 | 4.5 | 1.8 | 1.8 | 3.82 | 1.50 |
+| Evergreen → Meadow | corona | 1.2 | 2.5 | 1.2 | 1.2 | 2.13 | 0.75 |
+| Evergreen → Orchid | web + star | 1.6 | 3.0 | 1.6 | 1.6 | 2.55 | 1.50 |
+| Amethyst → Orchid | burst + lattice | 1.5 | 3.0 | 1.5 | 1.5 | 2.55 | 1.50 |
+| Amethyst → Dusk | corona | 1.3 | 2.5 | 1.3 | 1.3 | 2.13 | 0.75 |
+| Meadow → Snowflake | web + star | 1.4 | 3.0 | 1.4 | 1.4 | 2.55 | 1.50 |
+| Orchid → Snowflake | corona | 1.0 | 2.5 | 1.0 | 1.0 | 2.13 | 0.75 |
+| Dusk → Snowflake | burst + lattice | 1.3 | 3.0 | 1.3 | 1.3 | 2.55 | 1.50 |
 
 Both tables are printed from the code by `node chemistry.js`. Change the numbers in
 `chemistry.js` and paste the output back here.
@@ -123,30 +130,27 @@ Named series of progression:
 - **Twin**: Lattice → Evergreen → Orchid → Snowflake
 - **Nightfall**: Web → Amethyst → Orchid → Snowflake
 
-Which branch a particle takes is decided by the rates, so lower hills win more often
-and hotter squares take the high roads too.
-
 ## What you see
 
-1. The whole screen is one colour of static: an empty vessel.
-2. Over about five seconds a random low state appears in every square, growing from
-   its centre, and its colour spreads into the static around it.
-3. A spark of 40 q lands in the centre.
-4. The front spreads outwards. Behind it the vessel is hot, so particles flicker
-   between neighbouring states for a while before settling as it cools.
-5. Everything ends as the full snowflake. After seven still seconds an outside pump
-   strips every particle away, edge of the screen first, the static returns to one
-   colour, and the cycle repeats. Appearing and pumping are the two steps outside
-   the chemistry: they move no heat and are not on the state map.
+1. The whole screen is static in one colour: the colour of one of the five low
+   states, picked at random.
+2. Over about five seconds snowflakes of that one state appear at scattered spots,
+   each at its own size and angle. There is no grid and they may overlap. Once
+   placed, a snowflake does not move.
+3. A spark of 90 q lands in the centre. From then on a small burst of 6 to 30 q
+   lands somewhere at random about once a second. A burst on empty ground leaves a
+   new single-layer snowflake behind.
+4. Snowflakes near energy grow. Charged ones shed, throwing off new snowflakes and
+   heat that sets others off. All eleven states turn up, the mix keeps shifting,
+   and in testing no more than about a fifth were ever full at once.
 
 The static is the voter-model churn from the `interplanetary` repo, covering the
-whole screen: each frame a pixel may copy a random pixel nearby. Each square also
-re-seeds a few pixels in the colours of its current layers, brighter the hotter it
-is. Which square a pixel listens to is smeared, so the squares have no visible
-edges. Layers come and go through a soft edge that travels outwards or inwards; no
-outline is drawn. The metal is baked from the drawings when the page loads: opacity
-becomes a height map for bevelled edges, plus the turning highlight of
-circular-brushed metal.
+whole screen: each frame a pixel may copy a random pixel nearby. Pixels are also
+re-seeded in the colours of the nearest snowflake's layers, or the starting colour
+on empty ground, and brighter where the heat is, so energy can be seen moving.
+Layers come and go through a soft edge that travels outwards or inwards. The metal
+is baked from the drawings when the page loads: opacity becomes a height map for
+bevelled edges, plus the turning highlight of circular-brushed metal.
 
 ## Files
 
@@ -154,7 +158,7 @@ circular-brushed metal.
 |---|---|
 | `index.html` | The page |
 | `chemistry.js` | States, energies, transitions, rates |
-| `sim.js` | The grid: appearing, heat flow, kinetics, spark, pump |
+| `sim.js` | The vessel: heat, growing, shedding, births, bursts |
 | `render.js` | Static field, metal, state map |
 | `main.js` | Timeline and input |
 | `layers.js`, `layers/` | The five cut-out layers (generated) |
