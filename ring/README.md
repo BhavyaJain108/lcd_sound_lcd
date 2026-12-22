@@ -43,7 +43,7 @@ Times are in seconds from the start and come from the constants at the top of `i
 | 13 | 29.0 | The shadow glows white as the rest goes black, bursts toward the viewer, and everything fades to white. |
 | 14 | 33.2 | The planet, pole and flag come back, lower, with a breeze and clouds. |
 | 15 | after | The world can be dragged or scrolled round to the next spot. |
-| 16 | after | Over the flag, a message comes through in the sky, line by line. It goes when the world turns and returns with the flag. |
+| 16 | after | Over the flag, a message comes through in the sky, one sentence at a time. It goes when the world turns and returns with the flag. |
 
 The moments after step 8 are not fixed numbers: when each head is caught depends on where it sits in the
 drawing, so `schedule()` works out everything after that once the crops are measured.
@@ -89,7 +89,8 @@ The lockup, the spot name and the tap hint are ordinary HTML over the canvas.
 - A spot can also have `say`: a list of sentences that come through in the sky over it (spot 0 has one).
   The words are drawn once into a mask the size of the screen (`sayMask()`); inside a letter the sky takes
   the opposite of the cloud pattern there (`cloudAt()`, shared with the churn), so it stays in the sky's
-  range. The mask also records when each line begins, so the lines arrive in turn. `SAY` holds its size,
+  range. Every line is spaced out between its words to the same width. The mask also records when each sentence
+  begins, so the sentences arrive in turn. `SAY` holds its size,
   spacing and timing.
 - `roll` is how far round the world is. It is pulled by a spring toward `aim`, which drags, scrolls, taps
   and keys move; `rest()` picks the spot it settles on.

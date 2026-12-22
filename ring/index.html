@@ -112,8 +112,9 @@
       another thing comes up over the other. Every spot is somewhere for the
       visitor to go, with a name, a line of text and a link.
   16. A spot can say something in its sky (`say` in SPOTS). Over the flag a
-      short message comes through in small capitals, slowly, one line after
-      another, every line spaced out to the same full width.
+      short message comes through in small capitals, slowly, one whole
+      sentence after another. Every line is spaced out between its words to
+      the same full width; the letters are left as they are.
       It is a mask, not paint:
       each letter takes the opposite of the sky's tone just there, the dark
       of a cloud on clear sky and clear sky inside a cloud, so it stays in
@@ -243,17 +244,15 @@ const SCROLL = { gain: 1.5,                  // 15: how far the ground moves und
                  throw: 0.22,                //     how far a flick carries it, in seconds of its speed
                  catch: 0.12,                //     share of the way to the next spot past which it goes on to it
                  rest: 0.16 };               //     seconds without scrolling before it settles
-const SAY = { size: [12, 14],                // 16: the sky message: its letters' size, canvas px (small screen .. large)
+const SAY = { size: [12, 15],                // 16: the sky message: its letters' size, canvas px (at least .. at most)
               weight: 700,                   //     and weight
-              track: 0.16,                   //     space between letters the lines are broken for, in letter sizes;
-              tight: 0.03,                   //     every line is then spaced out or in to the full width, never tighter than this
+              space: 0.2,                    //     every line is spaced out between its words to the full width;
+                                             //     a space is never narrower than this, in letter sizes
               lead: 1.7,                     //     line spacing, in letter sizes
-              wide: 0.86,                    //     how much of the screen's width the lines take,
-              chars: 34,                     //     and at most this many letter sizes
+              wide: 0.86,                    //     how much of the screen's width the lines may take
               grain: 0.12,                   //     how much of the static stays in a letter
-              line: 1.7,                     //     seconds from one line starting to the next,
-              pause: 0.9,                    //     and that much longer before a new sentence
-              fade: 2.2,                     //     seconds a line takes to come through
+              next: 2.8,                     //     seconds from one sentence starting to the next
+              fade: 2.2,                     //     seconds a sentence takes to come through
               go: 0.45 };                    //     seconds the whole takes to go when the world turns
 const SAY_SPAN = 25.5;                       // the mask can hold start times up to this many seconds
 
@@ -905,7 +904,7 @@ uniform uint uFrame;
 uniform vec2 uEnd;                                     // the ending: the shadow to white and the rest to black; then all to white
 uniform float uClouds;                                 // how dark the sky's darker pixels are: a trace of texture, later clouds
 uniform sampler2D uSay;                                // 16: the sky message, as a mask the size of the screen
-uniform vec3 uSayAt;                                   //     seconds since it began, seconds a line takes, and the whole's presence
+uniform vec3 uSayAt;                                   //     seconds since it began, seconds a sentence takes, and the whole's presence
 uniform float uSayGrain;                               //     how much static stays in it
 uniform vec3 uBurst;                                   // the burst zoom: its middle (pixels) and how far in
 uniform vec3 uSky;                                     // screen size, and how far the clouds have drifted
@@ -968,10 +967,10 @@ void main() {
   // takes the opposite of the sky's tone just there, the dark of a cloud on
   // clear sky and clear sky inside a cloud, so it never leaves the sky's own
   // range and turns over as the clouds drift through it. A trace of the
-  // static, flipped, stays in it. It comes through line by line, each grain by grain.
+  // static, flipped, stays in it. It comes through sentence by sentence, each grain by grain.
   float sky = t;
   if (uSayAt.z > 0.0) {
-    vec4 say = texelFetch(uSay, p, 0);                   // r: the letter; g: when its line begins
+    vec4 say = texelFetch(uSay, p, 0);                   // r: the letter; g: when its sentence begins
     float ink = smoothstep(0.10, 0.50, say.r);
     if (ink > 0.0) {
       float come = clamp((uSayAt.x - say.g * ${SAY_SPAN.toFixed(2)}) / uSayAt.y, 0.0, 1.0) * uSayAt.z;
@@ -1232,59 +1231,70 @@ function sayMask(lines, top, bottom) {
   const c = document.createElement('canvas');
   c.width = W; c.height = HGT;
   const cx = c.getContext('2d');
-    let size = Math.round(Math.min(SAY.size[1], Math.max(SAY.size[0], Math.min(W, HGT) * 0.021 + 4)));
-  let rows, lead;
-  for (;; size--) {                                      // smaller, if that is what it takes to fit the sky
-    cx.font = `${SAY.weight} ${size}px 'Helvetica Neue', Arial, sans-serif`;
-    const full = Math.round(Math.min(W * SAY.wide, size * SAY.chars));          // every line is exactly this wide
-    const ink = str => [...str].reduce((a, ch) => a + cx.measureText(ch).width, 0);
-    const wide = str => ink(str) + (str.length - 1) * size * SAY.track;
-    const wrap = (words, limit) => {
+    // Laid out at one letter size and one width: each sentence on as few lines as
+  // fit the width, those lines as long as each other; then every line is spaced
+  // out between its words to the width of the longest. `loose` is the widest
+  // space that leaves.
+  const font = size => { cx.font = `${SAY.weight} ${size}px 'Helvetica Neue', Arial, sans-serif`; };
+  const wide = str => cx.measureText(str).width;
+  const layout = (size, limit) => {
+    font(size);
+    const wrap = (words, most) => {
       const out = [];
       let line = '';
       for (const w of words) {
-        if (line && wide(line + ' ' + w) > limit) { out.push(line); line = w; } else line = line ? line + ' ' + w : w;
+        if (line && wide(line + ' ' + w) > most) { out.push(line); line = w; } else line = line ? line + ' ' + w : w;
       }
       return out.concat(line);
     };
-    rows = [];
+    const rows = [];
     lines.forEach((sentence, k) => {
-      // as many lines as bring the sentence nearest the full width, each as long as the others
       const words = sentence.toUpperCase().split(/\s+/), all = wide(words.join(' '));
-      let fit;
-      for (let need = Math.max(1, Math.round(all / full)); ; need++) {
-        fit = [words.join(' ')];
-        for (let limit = all / need; need > 1 && limit < all; limit += 2) {
-          fit = wrap(words, limit);
-          if (fit.length <= need) break;
-        }
-        // one more line if any of these would have to be squeezed to fit
-        if (need >= words.length || fit.every(text => (full - ink(text)) / (text.length - 1) >= size * SAY.tight)) break;
+      const need = wrap(words, limit).length;
+      let fit = wrap(words, limit);
+      for (let most = all / need; most < limit; most += 2) {                    // the narrowest that keeps the line count
+        const tryIt = wrap(words, most);
+        if (tryIt.length === need) { fit = tryIt; break; }
       }
-      fit.forEach((text, j) => rows.push({ text, track: (full - ink(text)) / (text.length - 1),
-                                           gap: k > 0 && j === 0 ? 0.5 : 0, fresh: k > 0 && j === 0 }));
+      fit.forEach((text, j) => rows.push({ text, words: text.split(' '), gap: k > 0 && j === 0 ? 0.5 : 0, sentence: k }));
     });
-    lead = Math.round(size * SAY.lead);
+    const full = Math.round(Math.min(limit, Math.max(...rows.map(r => wide(r.text)))));
+    for (const r of rows)
+      r.space = r.words.length > 1 ? (full - r.words.reduce((a, w) => a + wide(w), 0)) / (r.words.length - 1) : size * 0.3;
+    const lead = Math.round(size * SAY.lead);
     const tall = rows.reduce((a, r) => a + lead + r.gap * lead, 0) - lead + size;
-    const fits = tall <= bottom - top && rows.every(r => r.track >= size * SAY.tight);
-    if (fits || size <= 8) {
-      let y = Math.round((top + bottom - tall) / 2 + size * 0.86);
-      cx.fillStyle = '#fff';
-      cx.textBaseline = 'alphabetic';
-      let begins = 0;
-      for (const r of rows) {
-        y += Math.round(r.gap * lead);
-        if (r !== rows[0]) begins += SAY.line + (r.fresh ? SAY.pause : 0);
-        r.code = Math.min(255, Math.round(begins / SAY_SPAN * 255));          // when this line begins to come through
-        r.from = y - Math.ceil(size * 1.05); r.to = y + Math.ceil(size * 0.4);
-        let x = W / 2 - full / 2;                         // from edge to edge of the block
-        for (const ch of r.text) { cx.fillText(ch, Math.round(x), y); x += cx.measureText(ch).width + r.track; }
-        y += lead;
-      }
-      break;
+    return { size, rows, full, lead, tall, loose: Math.max(...rows.map(r => r.space)) / size,
+             fits: tall <= bottom - top && rows.every(r => r.space >= size * SAY.space) };
+  };
+  // The size and width whose lines come out most evenly spaced; the larger, if
+  // there is little in it. The widths worth trying are the screen's, and those
+  // that take one of the sentences exactly, on one line or split in two or three.
+  let best = null;
+  for (let size = SAY.size[1]; size >= 8 && (size >= SAY.size[0] || !best); size--) {
+    font(size);
+    const most = W * SAY.wide, widths = [most];
+    for (const sentence of lines)
+      for (let n = 1; n <= 3; n++) widths.push(Math.ceil(wide(sentence.toUpperCase()) / n) + 2);
+    for (const limit of widths.filter(w => w <= most).sort((a, b) => b - a)) {
+      const at = layout(size, limit);
+      if ((at.fits || size === 8) && (!best || at.loose < best.loose - 0.08)) best = at;
     }
   }
-  // red: how much of a letter the pixel is; green: when its line begins. Bottom row first, as GL has it.
+  if (!best) best = layout(8, W * SAY.wide);
+  const { size, rows, full, lead, tall } = best;
+  font(size);
+  let y = Math.round((top + bottom - tall) / 2 + size * 0.86);
+  cx.fillStyle = '#fff';
+  cx.textBaseline = 'alphabetic';
+  for (const r of rows) {
+    y += Math.round(r.gap * lead);
+    r.code = Math.min(255, Math.round(r.sentence * SAY.next / SAY_SPAN * 255));   // when its sentence begins to come through
+    r.from = y - Math.ceil(size * 1.05); r.to = y + Math.ceil(size * 0.4);
+    let x = W / 2 - full / 2;                             // from edge to edge of the block
+    for (const word of r.words) { cx.fillText(word, Math.round(x), y); x += wide(word) + r.space; }
+    y += lead;
+  }
+  // red: how much of a letter the pixel is; green: when its sentence begins. Bottom row first, as GL has it.
   const drawn = cx.getImageData(0, 0, W, HGT).data, mask = new Uint8Array(W * HGT * 4);
   for (const r of rows)
     for (let y = Math.max(0, r.from); y < Math.min(HGT, r.to); y++)
