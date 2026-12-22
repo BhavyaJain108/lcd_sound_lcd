@@ -7,7 +7,7 @@
 <meta name="claude:search" content="Ring is a short generative animation on a dim field of moving static. A dark, light-absorbing figure rises out of the ground with a glass reflection, spins, and a circle of eight figures shoots out around it and turns clockwise. Afterwards the planet can be dragged or scrolled round to other spots. Also describable as a motion logo, WebGL noise piece or pixel-field animation.">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; image-rendering: pixelated; touch-action: none; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; touch-action: none; }
   /* Premium Propaganda lockup, as in the MEGAMAXSPEAKER guide: stacked, bold, tight, equal width */
   #pp { position: fixed; left: 50%; bottom: max(5.5vh, 22px); transform: translateX(-50%);
         color: #fff; font: 800 clamp(11px, 1.9vmin, 17px)/1.08 'Helvetica Neue', Arial, sans-serif;
@@ -112,15 +112,16 @@
       another thing comes up over the other. Every spot is somewhere for the
       visitor to go, with a name, a line of text and a link.
   16. A spot can say something in its sky (`say` in SPOTS). Over the flag a
-      short message comes through in small capitals, one line after another.
+      short message comes through in small capitals, slowly, one line after
+      another, every line spaced out to the same full width.
       It is a mask, not paint:
       each letter takes the opposite of the sky's tone just there, the dark
       of a cloud on clear sky and clear sky inside a cloud, so it stays in
       the sky's own range and turns over as the clouds drift through it. It
       goes when the world turns and comes back with the flag.
 
-  Drag, swipe or scroll: roll the world (after the opening).   Tap / click /
-  space / arrow keys: skip the opening; after it, step to the next spot (left
+  Drag, swipe or scroll: roll the world (after the opening). A tap does
+  nothing.   Space / arrow keys: skip the opening; after it, step to the next spot (left
   arrow: the one before).   R: replay.   ?loop  loops.   ?t=<seconds>  freezes
   a frame (add &spot=<n> to see that spot, &say=<seconds> to see the message
   that far in).   See README.md for how it is built.
@@ -230,7 +231,7 @@ const SPOTS = [
     say: ['I have been hypnotized by screens.',
           'Comforted, sedated, behaved & organized by my apps and algorithms.',
           'In moments of escape I have been able to create a few pieces.',
-          'Care to escape together?'] },
+          'Explore the most premium of propaganda'] },
   { thing: 'ring',     name: '02', note: 'SOMETHING TO EXPLORE', href: '' },
   { thing: 'cairn',    name: '03', note: 'SOMETHING TO EXPLORE', href: '' },
   { thing: 'gate',     name: '04', note: 'SOMETHING TO EXPLORE', href: '' },
@@ -244,16 +245,17 @@ const SCROLL = { gain: 1.5,                  // 15: how far the ground moves und
                  rest: 0.16 };               //     seconds without scrolling before it settles
 const SAY = { size: [12, 14],                // 16: the sky message: its letters' size, canvas px (small screen .. large)
               weight: 700,                   //     and weight
-              track: 0.16,                   //     space added between letters, in letter sizes
+              track: 0.16,                   //     space between letters the lines are broken for, in letter sizes;
+              tight: 0.03,                   //     every line is then spaced out or in to the full width, never tighter than this
               lead: 1.7,                     //     line spacing, in letter sizes
-              wide: 0.86,                    //     how much of the screen's width a line may take,
-              chars: 31,                     //     and how long a line may be, in letter sizes
+              wide: 0.86,                    //     how much of the screen's width the lines take,
+              chars: 34,                     //     and at most this many letter sizes
               grain: 0.12,                   //     how much of the static stays in a letter
-              line: 0.5,                     //     seconds from one line starting to the next,
-              pause: 0.4,                    //     and that much longer before a new sentence
-              fade: 0.8,                     //     seconds a line takes to come through
+              line: 1.7,                     //     seconds from one line starting to the next,
+              pause: 0.9,                    //     and that much longer before a new sentence
+              fade: 2.2,                     //     seconds a line takes to come through
               go: 0.45 };                    //     seconds the whole takes to go when the world turns
-const SAY_SPAN = 12.75;                      // the mask can hold start times up to this many seconds
+const SAY_SPAN = 25.5;                       // the mask can hold start times up to this many seconds
 
 /* ------------------------------------------------------------------ layout */
 // Everything is placed from the drawing. Lengths below are in units of
@@ -1234,8 +1236,9 @@ function sayMask(lines, top, bottom) {
   let rows, lead;
   for (;; size--) {                                      // smaller, if that is what it takes to fit the sky
     cx.font = `${SAY.weight} ${size}px 'Helvetica Neue', Arial, sans-serif`;
-    const track = size * SAY.track, maxW = Math.min(W * SAY.wide, size * SAY.chars);
-    const wide = str => [...str].reduce((a, ch) => a + cx.measureText(ch).width + track, -track);
+    const full = Math.round(Math.min(W * SAY.wide, size * SAY.chars));          // every line is exactly this wide
+    const ink = str => [...str].reduce((a, ch) => a + cx.measureText(ch).width, 0);
+    const wide = str => ink(str) + (str.length - 1) * size * SAY.track;
     const wrap = (words, limit) => {
       const out = [];
       let line = '';
@@ -1246,17 +1249,25 @@ function sayMask(lines, top, bottom) {
     };
     rows = [];
     lines.forEach((sentence, k) => {
-      const words = sentence.toUpperCase().split(/\s+/), need = wrap(words, maxW).length;
-      let fit = wrap(words, maxW);
-      for (let limit = wide(words.join(' ')) / need; limit < maxW; limit += 4) {   // the narrowest that keeps the line count
-        const tryIt = wrap(words, limit);
-        if (tryIt.length === need) { fit = tryIt; break; }
+      // as many lines as bring the sentence nearest the full width, each as long as the others
+      const words = sentence.toUpperCase().split(/\s+/), all = wide(words.join(' '));
+      let fit;
+      for (let need = Math.max(1, Math.round(all / full)); ; need++) {
+        fit = [words.join(' ')];
+        for (let limit = all / need; need > 1 && limit < all; limit += 2) {
+          fit = wrap(words, limit);
+          if (fit.length <= need) break;
+        }
+        // one more line if any of these would have to be squeezed to fit
+        if (need >= words.length || fit.every(text => (full - ink(text)) / (text.length - 1) >= size * SAY.tight)) break;
       }
-      fit.forEach((text, j) => rows.push({ text, w: wide(text), gap: k > 0 && j === 0 ? 0.5 : 0, fresh: k > 0 && j === 0 }));
+      fit.forEach((text, j) => rows.push({ text, track: (full - ink(text)) / (text.length - 1),
+                                           gap: k > 0 && j === 0 ? 0.5 : 0, fresh: k > 0 && j === 0 }));
     });
     lead = Math.round(size * SAY.lead);
     const tall = rows.reduce((a, r) => a + lead + r.gap * lead, 0) - lead + size;
-    if (tall <= bottom - top || size <= 8) {
+    const fits = tall <= bottom - top && rows.every(r => r.track >= size * SAY.tight);
+    if (fits || size <= 8) {
       let y = Math.round((top + bottom - tall) / 2 + size * 0.86);
       cx.fillStyle = '#fff';
       cx.textBaseline = 'alphabetic';
@@ -1266,8 +1277,8 @@ function sayMask(lines, top, bottom) {
         if (r !== rows[0]) begins += SAY.line + (r.fresh ? SAY.pause : 0);
         r.code = Math.min(255, Math.round(begins / SAY_SPAN * 255));          // when this line begins to come through
         r.from = y - Math.ceil(size * 1.05); r.to = y + Math.ceil(size * 0.4);
-        let x = Math.round(W / 2 - r.w / 2);
-        for (const ch of r.text) { cx.fillText(ch, Math.round(x), y); x += cx.measureText(ch).width + track; }
+        let x = W / 2 - full / 2;                         // from edge to edge of the block
+        for (const ch of r.text) { cx.fillText(ch, Math.round(x), y); x += cx.measureText(ch).width + r.track; }
         y += lead;
       }
       break;
@@ -1621,7 +1632,7 @@ let t0 = null, tNow = 0, clock = 0;
 let spot = +(params.get('spot') || 0), roll = spot * STEP, aim = roll, turnVel = 0, turnClock = 0;
 let held = null;                                       // a finger or the mouse holding the world
 let wheeling = false, wheelAt = 0, wheelFrom = 0;      // a scroll under way, and the spot it started from
-let touched = false, dragged = false;                  // whether it has been turned by hand; whether the last press was a drag
+let touched = false;                                   // whether it has been turned by hand
 const canTurn = () => tNow >= T_BACK + RETURN * 0.5;
 const perPx = () => SCROLL.gain * PIXEL * (UNIT / pxPerUnit) / GLOBE.r;        // radians the world turns per screen pixel
 // where it comes to rest, having started at spot `from` and got (or been thrown) to `at`
@@ -1675,7 +1686,6 @@ function advance(by = 1) {
   if (!canTurn()) return;                                // not back yet
   aim = (Math.round(aim / STEP) + by) * STEP; wheeling = false; touched = true;
 }
-canvas.addEventListener('click', () => { if (dragged) dragged = false; else advance(); });
 addEventListener('keydown', e => {
   if (e.key === 'r' || e.key === 'R') restart();
   else if (e.code === 'Space' || e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); advance(); }
@@ -1685,7 +1695,6 @@ addEventListener('keydown', e => {
 // Dragging: the ground under the finger goes with it, sideways; a swipe up or
 // down rolls it too, as a page would scroll. Let go and it is thrown a little.
 canvas.addEventListener('pointerdown', e => {
-  dragged = false;
   if (!e.isPrimary || !canTurn()) return;
   held = { x: e.clientX, y: e.clientY, roll, from: Math.round(aim / STEP), moved: false, at: performance.now() / 1000, v: 0 };
   wheeling = false;
@@ -1704,8 +1713,7 @@ const letGo = e => {
   if (!held || !e.isPrimary) return;
   const h = held;
   held = null;
-  if (!h.moved) return;
-  dragged = true;
+  if (!h.moved) return;                                  // a tap does nothing
   const v = performance.now() / 1000 - h.at > 0.12 ? 0 : h.v;                   // held still before letting go: no throw
   aim = rest(h.from, roll + v * SCROLL.throw);
   turnVel = v;

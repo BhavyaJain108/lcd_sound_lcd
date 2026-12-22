@@ -8,7 +8,8 @@ Open `index.html` in a browser. It needs `figures.js` beside it and nothing else
 | Input | What it does |
 | --- | --- |
 | Drag, swipe, scroll | After the opening: roll the world. The ground follows the finger sideways; a swipe up or down, or a wheel, rolls it too. Let go and it settles on the nearest spot. |
-| Tap, click, space, right arrow | During the opening: skip to the end of it. After it: step to the next spot (left arrow: the one before). |
+| Space, right arrow | During the opening: skip to the end of it. After it: step to the next spot (left arrow: the one before). |
+| Tap, click | Nothing. |
 | R | Replay from the start. |
 | `?loop` | Start over by itself after the last scene. |
 | `?t=<seconds>` | Freeze at that moment (the static keeps moving). Add `&spot=<n>` to see spot n, `&say=<seconds>` to see the sky message that far in. |
