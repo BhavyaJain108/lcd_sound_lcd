@@ -1,0 +1,72 @@
+[
+  {
+    "commit": null,
+    "time": "the start",
+    "title": "The sheet",
+    "asked": "Work with these snowflakes that I created.",
+    "changed": "Nine drawings on a transparent sheet, with handwritten instructions in black ink that only show against a lighter background: states and transitions, energy, a chain reaction, a metallic finish, a buzzing surround."
+  },
+  {
+    "commit": "1f37feb",
+    "time": "18:38",
+    "title": "First build",
+    "asked": "The handwritten brief on the sheet.",
+    "changed": "The five base drawings cut out and stacked into eleven states. A grid of squares, one snowflake each, with a metallic finish and a buzzing halo. A spark in the centre sets off a chain reaction until every square is the full snowflake, then it resets. White rings mark each change."
+  },
+  {
+    "commit": "2233754",
+    "time": "21:43",
+    "title": "No circles, static everywhere",
+    "asked": "I don't like the circles coming out. The whole screen should have the static, no black spots, and it can all start one colour as snowflakes start to appear.",
+    "changed": "Rings and hard circular edges replaced by a soft fade from the centre. Static covers the whole screen. It opens as plain blue static, then snowflakes appear in it."
+  },
+  {
+    "commit": "f17a9a9",
+    "time": "22:06",
+    "title": "A reaction, not a formula",
+    "asked": "Start in one of the map colours. Get rid of the box positioning; overlap is fine. Energy should keep depleting so it never ends up all at the top level. More triggering. Tiny random bursts of energy forever. No floating, but they can appear anywhere, as the decay of a high-energy state.",
+    "changed": "No grid: snowflakes sit at scattered spots, sizes and angles. The energy model is flipped so that extra layers are stored energy that drains away. A snowflake that sheds layers throws them off as a new snowflake nearby. Small bursts of energy keep landing, so it never settles."
+  },
+  {
+    "commit": "0886b3e",
+    "time": "01:28",
+    "title": "Formal shapes, one light",
+    "asked": "Dense areas should be hit again, harder. Sizes can vary. One consistent, global light instead of a shine on each. Crowded places should crystallise and pulse for longer. Formalise my drawings into cleaner, stylised structures. Static at single-pixel size, fading to pastels and white, never black.",
+    "changed": "The five layers redrawn as exact eightfold geometry. Drawing moved to the graphics card: every snowflake lit by one shared light on a slow arc, static at one pixel per grain from deep colour to white. Crowded snowflakes crystallise, store heat and pulse it back, joined by thin lines."
+  },
+  {
+    "commit": "182781e",
+    "time": "01:54",
+    "title": "Fuzzy, small, jagged",
+    "asked": "Make them close to the fuzzy texture instead of metallic. Remove those dark crystal lines. Make everything a lot smaller and more blurred, like a very jagged rock forming and disappearing out of the static.",
+    "changed": "Snowflakes are now made of grain like the static, not shaded as metal. Crystal lines removed. Everything at a much finer scale, with outlines blurred and broken into jagged facets."
+  },
+  {
+    "commit": "094c79b",
+    "time": "02:07",
+    "title": "Weathered, clustered, light through water",
+    "asked": "Fade, texturise and disperse the edges of the original structures even more. Even smaller. Energy should hit in smaller groupings and disperse more strongly, so only portions of the screen crystallise. The light should feel like light shone through rippling water, not a sweep.",
+    "changed": "Each shape is blurred, eaten into by noise and given a scatter of specks before it is used. Energy lands on a few groups and fades fast; starved crystals break up, so only parts of the screen stay active. The light becomes bright threads rippling across everything."
+  },
+  {
+    "commit": "e515a9c",
+    "time": "02:17",
+    "title": "Two make a third",
+    "asked": "The light should only reflect off the snowflakes, not the bare screen. If two appear, a third should be very likely, but then the first two lose some of their potential to ignite more: tightly packed small crystal structures that keep spawning but spread slowly as they grow.",
+    "changed": "The rippling light shows only where it crosses a snowflake. Two close snowflakes now spawn a third beside them in a tight triangle, spending most of their own potential, so structures pack tightly and spread more slowly the larger they get."
+  },
+  {
+    "commit": "a5551c5",
+    "time": "02:18",
+    "title": "Always green",
+    "asked": "Make it green to start, always.",
+    "changed": "Every run opens as green static with the green burst appearing in it."
+  },
+  {
+    "commit": "fd3789e",
+    "time": "02:31",
+    "title": "Same grain, and rock",
+    "asked": "Far too much shine, and it sits on top instead of reflecting off the raised structures. The snowflakes need to be the same grain as the background, just the most solid colour at the centres of the lines. Too much colour blur around each one. Let bigger snowflakes appear. Solid structures should stay longer, like rock that doesn't move for a while.",
+    "changed": "Snowflakes use the background's own grain, solid only along the centres of their lines. The light is a faint glint off slopes of the relief, nothing laid on top. No pool of colour around each one. About one in ten is more than twice the size. Solid snowflakes harden into rock that holds still for a while before crumbling."
+  }
+]

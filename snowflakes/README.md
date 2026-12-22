@@ -226,5 +226,6 @@ Crystals are not outlined; they show only as the static around them pulsing pale
 | `layers.js`, `layers/` | The five hand-drawn cut-outs (generated) |
 | `tools/extract_layers.py` | Regenerates the layers from the sheet |
 | `tests/sim.test.js` | `node --test snowflakes/tests/*.test.js` |
+| `history/` | A page that steps through each version made so far, running live. `steps.json` lists them; run `tools/build_history.py` to export the versions from git, then open `history/index.html` |
 | `source/Snowflake_1.png` | The original sheet |
 | `source/Snowflake_1_formalised.png` | The same sheet, formalised |
