@@ -111,6 +111,12 @@
       the next spot (see SPOTS): the flag slides away down one side and
       another thing comes up over the other. Every spot is somewhere for the
       visitor to go, with a name, a line of text and a link.
+  16. A spot can say something in its sky (`say` in SPOTS). Over the flag a
+      short message comes through in small capitals. It is a mask, not paint:
+      each letter takes the opposite of the sky's tone just there, the dark
+      of a cloud on clear sky and clear sky inside a cloud, so it stays in
+      the sky's own range and turns over as the clouds drift through it. It
+      goes when the world turns and comes back with the flag.
 
   Tap / click / space / right arrow: skip the opening; after it, turn the
   world to the next spot.   R: replay.   ?loop  loops.   ?t=<seconds>  freezes
@@ -214,9 +220,14 @@ const PIVOT     = [60, 235, 0];            // the camera moves about the place t
 // Every spot is a place on the globe with one thing standing on it, evenly
 // spaced round the way the world rolls. Spot 0 is the flag. `thing` picks what
 // stands there (the shapes are in thing() in RIG_SDF); `name` and `note` are
-// what the visitor reads, and `href`, if given, is where ENTER leads.
+// what the visitor reads, and `href`, if given, is where ENTER leads. `say`,
+// if given, is a message that comes through in the sky over that spot.
 const SPOTS = [
-  { thing: 'flag' },
+  { thing: 'flag',
+    say: ['I have been hypnotized by screens.',
+          'Comforted, sedated, behaved & organized by my apps and algorithms.',
+          'In moments of escape I have been able to create a few pieces.',
+          'Care to escape together?'] },
   { thing: 'ring',     name: '02', note: 'SOMETHING TO EXPLORE', href: '' },
   { thing: 'cairn',    name: '03', note: 'SOMETHING TO EXPLORE', href: '' },
   { thing: 'gate',     name: '04', note: 'SOMETHING TO EXPLORE', href: '' },
@@ -224,6 +235,14 @@ const SPOTS = [
 ];
 const THINGS = { flag: 0, ring: 1, cairn: 2, gate: 3, monolith: 4 };
 const TURN = 1.9;                            // seconds one turn of the world takes
+const SAY = { size: [12, 14],                // 16: the sky message: its letters' size, canvas px (small screen .. large)
+              weight: 700,                   //     and weight
+              track: 0.16,                   //     space added between letters, in letter sizes
+              lead: 1.7,                     //     line spacing, in letter sizes
+              wide: 0.86,                    //     how much of the screen's width a line may take,
+              chars: 31,                     //     and how long a line may be, in letter sizes
+              grain: 0.12,                   //     how much of the static stays in a letter
+              come: 2.6, go: 0.45 };         //     seconds it takes to come through, and to go when the world turns
 
 /* ------------------------------------------------------------------ layout */
 // Everything is placed from the drawing. Lengths below are in units of
@@ -657,6 +676,16 @@ void main() {
 }`;
 
 // The churn: now and then a pixel takes the value of another one nearby.
+// 14 — the slow drifting pattern of billows the sky is steered toward:
+// 1 in clear sky, down to 0.14 in the dark of a cloud. `sky` is the screen's
+// size and how far the clouds have drifted.
+const CLOUD = `
+float cloudAt(vec2 at, vec3 sky) {
+  vec2 q = at / (min(sky.x, sky.y) / 2.6) - vec2(sky.z, 0.0);
+  float billow = 0.62 * vnoise(q + vec2(0.0, sky.z * 0.21), 11u) + 0.38 * vnoise(q * 2.2 - vec2(sky.z * 0.55, 3.0), 12u);
+  return 1.0 - 0.86 * smoothstep(0.50, 0.66, billow);
+}`;
+
 const CHURN_FRAG = `#version 300 es
 precision highp float; precision highp int;
 uniform sampler2D uPrev;
@@ -667,6 +696,7 @@ uniform vec3 uSky;            // screen size, and how far the clouds have drifte
 out vec4 o;
 ${HASH}
 ${NOISE}
+${CLOUD}
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy), src = p;
   vec3 r = vec3(pcg3d(uvec3(uvec2(p), uFrame))) / 4294967296.0;
@@ -676,9 +706,7 @@ void main() {
   // rest, so the clouds are grown by the static and stay as soft as it is.
   if (uGlobe.w > 0.0 && distance(gl_FragCoord.xy, uGlobe.xy) > uGlobe.z
       && float(pcg3d(uvec3(uvec2(p), uFrame + 7919u)).x) / 4294967296.0 < uGlobe.w) {
-    vec2 q = gl_FragCoord.xy / (min(uSky.x, uSky.y) / 2.6) - vec2(uSky.z, 0.0);
-    float billow = 0.62 * vnoise(q + vec2(0.0, uSky.z * 0.21), 11u) + 0.38 * vnoise(q * 2.2 - vec2(uSky.z * 0.55, 3.0), 12u);
-    o = vec4(vec3(1.0 - 0.86 * smoothstep(0.50, 0.66, billow)), 1.0);     // clear sky, or the dark of a cloud
+    o = vec4(vec3(cloudAt(gl_FragCoord.xy, uSky)), 1.0);                  // clear sky, or the dark of a cloud
     return;
   }
   if (r.x < uSwitch) {
@@ -863,9 +891,14 @@ uniform vec3 uPulse;                                   // a burst of particles: 
 uniform uint uFrame;
 uniform vec2 uEnd;                                     // the ending: the shadow to white and the rest to black; then all to white
 uniform float uClouds;                                 // how dark the sky's darker pixels are: a trace of texture, later clouds
+uniform sampler2D uSay;                                // 16: the sky message, as a mask the size of the screen
+uniform float uSayAmt, uSayGrain;                      //     how far it has come through; how much static stays in it
 uniform vec3 uBurst;                                   // the burst zoom: its middle (pixels) and how far in
+uniform vec3 uSky;                                     // screen size, and how far the clouds have drifted
 out vec4 o;
 ${HASH}
+${NOISE}
+${CLOUD}
 ${RIG_SDF}
 // How much light reaches a point on the globe past the figure and the pole:
 // 1 in the open, 0 in full shadow, soft toward the edge and softer further off.
@@ -917,7 +950,21 @@ void main() {
   if (uShadow > 0.0 && inside > 0.0 && onGlobe(gl_FragCoord.xy, on))      // where the figure and the pole stand in its light
     lit *= 1.0 - uShadow * (1.0 - sunlight(on));
   field *= mix(1.0, lit, uGlobe.w);
-  vec3 white = vec3(0.965) - uClouds * (1.0 - t);
+  // 16 — the message in the sky is a mask that turns the sky over: a letter
+  // takes the opposite of the sky's tone just there, the dark of a cloud on
+  // clear sky and clear sky inside a cloud, so it never leaves the sky's own
+  // range and turns over as the clouds drift through it. A trace of the
+  // static, flipped, stays in it. It comes through grain by grain.
+  float sky = t;
+  if (uSayAmt > 0.0) {
+    float ink = smoothstep(0.10, 0.50, texelFetch(uSay, p, 0).r);
+    if (ink > 0.0) {
+      float turned = mix(1.0 - smoothstep(0.53, 0.61, cloudAt(gl_FragCoord.xy, uSky)), 1.0 - t, uSayGrain);
+      float grain = float(pcg3d(uvec3(uvec2(p), 4242u)).x) / 4294967296.0;
+      sky = mix(t, turned, ink * smoothstep(grain, grain + 0.25, uSayAmt * 1.25));
+    }
+  }
+  vec3 white = vec3(0.965) - uClouds * (1.0 - sky);
   field = mix(white, field, inside);
   float cov = fig.a;
   float lum = cov > 0.001 ? fig.r / cov : 0.0;
@@ -978,7 +1025,8 @@ const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch', 'uGlobe', 'uSky']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uRoll', 'uSpots', 'uThing', 'uEnd', 'uBurst', 'uClouds']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uRoll', 'uSpots', 'uThing', 'uEnd', 'uBurst', 'uClouds',
+  'uSay', 'uSayAmt', 'uSayGrain', 'uSky']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -1154,6 +1202,69 @@ function reliefTexture(im) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   return { tex, head: { x: head.x, y: head.y, w: head.w, h: head.h }, w, h };
+}
+
+// 16 — the sky message, drawn once as a mask the size of the screen: capitals,
+// small, each sentence on lines of its own and balanced, centred in the sky
+// between `top` and `bottom` (canvas px from the top of the screen).
+const sayTex = gl.createTexture();
+let sayKey = '';
+function sayMask(lines, top, bottom) {
+  const key = [W, HGT, Math.round(top), Math.round(bottom), lines.join('|')].join(':');
+  if (key === sayKey) return;
+  sayKey = key;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = HGT;
+  const cx = c.getContext('2d');
+    let size = Math.round(Math.min(SAY.size[1], Math.max(SAY.size[0], Math.min(W, HGT) * 0.021 + 4)));
+  let rows, lead;
+  for (;; size--) {                                      // smaller, if that is what it takes to fit the sky
+    cx.font = `${SAY.weight} ${size}px 'Helvetica Neue', Arial, sans-serif`;
+    const track = size * SAY.track, maxW = Math.min(W * SAY.wide, size * SAY.chars);
+    const wide = str => [...str].reduce((a, ch) => a + cx.measureText(ch).width + track, -track);
+    const wrap = (words, limit) => {
+      const out = [];
+      let line = '';
+      for (const w of words) {
+        if (line && wide(line + ' ' + w) > limit) { out.push(line); line = w; } else line = line ? line + ' ' + w : w;
+      }
+      return out.concat(line);
+    };
+    rows = [];
+    lines.forEach((sentence, k) => {
+      const words = sentence.toUpperCase().split(/\s+/), need = wrap(words, maxW).length;
+      let fit = wrap(words, maxW);
+      for (let limit = wide(words.join(' ')) / need; limit < maxW; limit += 4) {   // the narrowest that keeps the line count
+        const tryIt = wrap(words, limit);
+        if (tryIt.length === need) { fit = tryIt; break; }
+      }
+      fit.forEach((text, j) => rows.push({ text, w: wide(text), gap: k > 0 && j === 0 ? 0.5 : 0 }));
+    });
+    lead = Math.round(size * SAY.lead);
+    const tall = rows.reduce((a, r) => a + lead + r.gap * lead, 0) - lead + size;
+    if (tall <= bottom - top || size <= 8) {
+      let y = Math.round((top + bottom - tall) / 2 + size * 0.86);
+      cx.fillStyle = '#fff';
+      cx.textBaseline = 'alphabetic';
+      for (const r of rows) {
+        y += Math.round(r.gap * lead);
+        let x = Math.round(W / 2 - r.w / 2);
+        for (const ch of r.text) { cx.fillText(ch, Math.round(x), y); x += cx.measureText(ch).width + track; }
+        y += lead;
+      }
+      break;
+    }
+  }
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, sayTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.activeTexture(gl.TEXTURE0);
 }
 
 // 7 — the lockup: PREMIUM is letter-spaced out until it is exactly as wide as PROPAGANDA
@@ -1414,6 +1525,23 @@ function render(t) {
   gl.uniform4fv(SHOW.uGlobe, globePx);
   lastGlobe = globePx;
   gl.uniform1f(SHOW.uClouds, last ? LAST.clouds : 0.085);
+  // 16 — what this spot says, in the sky over it: between the line at the top and the top of what stands there
+  const here = ((spot % SPOTS.length) + SPOTS.length) % SPOTS.length, saying = SPOTS[here].say;
+  const sayOn = !!saying && t >= T_BACK + RETURN * 0.8 && settled();
+  const dt = Math.min(0.1, Math.max(0, clock - sayClock));
+  sayClock = clock;
+  sayAmt = FREEZE !== null && !hasTurned ? +sayOn : clamp01(sayAmt + (sayOn ? dt / SAY.come : -dt / SAY.go));
+  if (sayAmt > 0 && saying) {
+    const standsTo = HGT - (globePx[1] + globePx[2]) - (POLE.top + 40) / scale;
+    sayMask(saying, Math.max(HGT * 0.08, 34) + 34, standsTo);
+  }
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, sayTex);
+  gl.uniform1i(SHOW.uSay, 3);
+  gl.uniform1f(SHOW.uSayAmt, sayAmt);
+  gl.uniform1f(SHOW.uSayGrain, SAY.grain);
+  gl.uniform3f(SHOW.uSky, W, HGT, t * LAST.drift);
+  gl.activeTexture(gl.TEXTURE0);
   const sunAt = SUN.map((v, k) => v + (SUN_END[k] - v) * tilt), sun = v3.mul(sunAt, 1 / v3.len(sunAt));
   gl.uniform3f(SHOW.uSun, rc * sun[0] - rs * sun[1], rs * sun[0] + rc * sun[1], sun[2]);   // the light stays put as the world turns
   gl.uniform3f(SHOW.uSunSeen, cam[0] * sun[0] + cam[4] * sun[1] + cam[8] * sun[2],
@@ -1469,6 +1597,7 @@ function worldTurn() {
 }
 const settled = () => clock - turnAt > TURN * 0.82;
 
+let sayAmt = 0, sayClock = 0;                          // 16: how far the sky message has come through
 const spotEl = document.getElementById('spot'), hintEl = document.getElementById('hint');
 let shownSpot = -1;
 function showSpot(t) {
@@ -1487,7 +1616,7 @@ function showSpot(t) {
   hintEl.style.opacity = ready && !hasTurned ? 1 : 0;
 }
 
-const restart = () => { t0 = null; spot = 0; turnFrom = turnTo = 0; turnAt = -1e9; hasTurned = false; shownSpot = -1; reseed(); };
+const restart = () => { t0 = null; spot = 0; turnFrom = turnTo = 0; turnAt = -1e9; hasTurned = false; shownSpot = -1; sayAmt = 0; reseed(); };
 function advance() {
   if (tNow < T_BURST + BURST * 0.85) {                   // still in the opening: skip to the white, and so to the planet
     if (FREEZE === null && tNow > 0.5) t0 = performance.now() - (T_BURST + BURST * 0.9) * 1000;

@@ -16,7 +16,7 @@ Open `index.html` in a browser. It needs `figures.js` beside it and nothing else
 
 | File | What it is |
 | --- | --- |
-| `index.html` | Everything: timeline, shaders, drawing, input. The comment at the top lists the fifteen steps of the piece. |
+| `index.html` | Everything: timeline, shaders, drawing, input. The comment at the top lists the sixteen steps of the piece. |
 | `figures.js` | Generated. The nine figures cropped from `ring.png` as data URIs, with where each sits in the drawing. |
 | `crop_figures.py` | Makes `figures.js` and `figures/*.png` from `ring.png` (needs Pillow and NumPy). Rerun it if the drawing changes. |
 | `figures/*.png` | The same nine crops as files, to look at. The page does not load them. |
@@ -41,6 +41,7 @@ Times are in seconds from the start and come from the constants at the top of `i
 | 13 | 29.0 | The shadow glows white as the rest goes black, bursts toward the viewer, and everything fades to white. |
 | 14 | 33.2 | The planet, pole and flag come back, lower, with a breeze and clouds. |
 | 15 | after | Each tap turns the world to the next spot. |
+| 16 | after | Over the flag, a message comes through in the sky. It goes when the world turns and returns with the flag. |
 
 The moments after step 8 are not fixed numbers: when each head is caught depends on where it sits in the
 drawing, so `schedule()` works out everything after that once the crops are measured.
@@ -83,6 +84,10 @@ The lockup, the spot name and the tap hint are ordinary HTML over the canvas.
 - `SPOTS` lists the places on the globe, evenly spaced round the way it rolls. Spot 0 is the flag. Each
   other spot has a `thing` (its shape, defined in `thing()` inside `RIG_SDF`), a `name`, a `note`, and an
   optional `href` that makes an ENTER button appear.
+- A spot can also have `say`: a list of sentences that come through in the sky over it (spot 0 has one).
+  The words are drawn once into a mask the size of the screen (`sayMask()`); inside a letter the sky takes
+  the opposite of the cloud pattern there (`cloudAt()`, shared with the churn), so it stays in the sky's
+  range. `SAY` holds its size, spacing and timing.
 - Turning the world is done by walking the eye round the globe (`uRoll` in `sight()`), so the figure,
   the things and their shadows all follow without anything else changing.
 
@@ -103,6 +108,7 @@ to `THINGS`. Up to eight spots.
 | The globe, sun, shadows, camera | `GLOBE`, `SUN`, `SUN_END`, `SHADOW`, `TILT_UP`, `TILT_OVER` |
 | The last scene (height, clouds) | `LAST` |
 | The spots | `SPOTS`, `TURN`, `thing()` |
+| The message in the sky (words, size, spacing, how solid) | `say` in `SPOTS`, `SAY`, `sayMask()` |
 
 ## Checking it
 
