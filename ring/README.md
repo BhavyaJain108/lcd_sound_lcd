@@ -7,10 +7,11 @@ Open `index.html` in a browser. It needs `figures.js` beside it and nothing else
 
 | Input | What it does |
 | --- | --- |
-| Tap, click, space, right arrow | During the opening: skip to the end of it. After it: turn the world to the next spot. |
+| Drag, swipe, scroll | After the opening: roll the world. The ground follows the finger sideways; a swipe up or down, or a wheel, rolls it too. Let go and it settles on the nearest spot. |
+| Tap, click, space, right arrow | During the opening: skip to the end of it. After it: step to the next spot (left arrow: the one before). |
 | R | Replay from the start. |
 | `?loop` | Start over by itself after the last scene. |
-| `?t=<seconds>` | Freeze at that moment (the static keeps moving). Add `&spot=<n>` to see spot n. |
+| `?t=<seconds>` | Freeze at that moment (the static keeps moving). Add `&spot=<n>` to see spot n, `&say=<seconds>` to see the sky message that far in. |
 
 ## Files
 
@@ -40,8 +41,8 @@ Times are in seconds from the start and come from the constants at the top of `i
 | 12 | 23.6 | The figure takes the pole, swings up level at its top and waves in and out of the screen. The camera rises to look down and the sun crosses over. |
 | 13 | 29.0 | The shadow glows white as the rest goes black, bursts toward the viewer, and everything fades to white. |
 | 14 | 33.2 | The planet, pole and flag come back, lower, with a breeze and clouds. |
-| 15 | after | Each tap turns the world to the next spot. |
-| 16 | after | Over the flag, a message comes through in the sky. It goes when the world turns and returns with the flag. |
+| 15 | after | The world can be dragged or scrolled round to the next spot. |
+| 16 | after | Over the flag, a message comes through in the sky, line by line. It goes when the world turns and returns with the flag. |
 
 The moments after step 8 are not fixed numbers: when each head is caught depends on where it sits in the
 drawing, so `schedule()` works out everything after that once the crops are measured.
@@ -87,7 +88,10 @@ The lockup, the spot name and the tap hint are ordinary HTML over the canvas.
 - A spot can also have `say`: a list of sentences that come through in the sky over it (spot 0 has one).
   The words are drawn once into a mask the size of the screen (`sayMask()`); inside a letter the sky takes
   the opposite of the cloud pattern there (`cloudAt()`, shared with the churn), so it stays in the sky's
-  range. `SAY` holds its size, spacing and timing.
+  range. The mask also records when each line begins, so the lines arrive in turn. `SAY` holds its size,
+  spacing and timing.
+- `roll` is how far round the world is. It is pulled by a spring toward `aim`, which drags, scrolls, taps
+  and keys move; `rest()` picks the spot it settles on.
 - Turning the world is done by walking the eye round the globe (`uRoll` in `sight()`), so the figure,
   the things and their shadows all follow without anything else changing.
 
@@ -107,7 +111,8 @@ to `THINGS`. Up to eight spots.
 | The pole | `POLE` |
 | The globe, sun, shadows, camera | `GLOBE`, `SUN`, `SUN_END`, `SHADOW`, `TILT_UP`, `TILT_OVER` |
 | The last scene (height, clouds) | `LAST` |
-| The spots | `SPOTS`, `TURN`, `thing()` |
+| The spots | `SPOTS`, `thing()` |
+| How dragging and scrolling feel | `SCROLL`, `stepTurn()`, the pointer and wheel handlers |
 | The message in the sky (words, size, spacing, how solid) | `say` in `SPOTS`, `SAY`, `sayMask()` |
 
 ## Checking it

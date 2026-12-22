@@ -4,22 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring</title>
-<meta name="claude:search" content="Ring is a short generative animation on a dim field of moving static. A dark, light-absorbing figure rises out of the ground with a glass reflection, spins, and a circle of eight figures shoots out around it and turns clockwise. Tap to replay. Also describable as a motion logo, WebGL noise piece or pixel-field animation.">
+<meta name="claude:search" content="Ring is a short generative animation on a dim field of moving static. A dark, light-absorbing figure rises out of the ground with a glass reflection, spins, and a circle of eight figures shoots out around it and turns clockwise. Afterwards the planet can be dragged or scrolled round to other spots. Also describable as a motion logo, WebGL noise piece or pixel-field animation.">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; image-rendering: pixelated; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; image-rendering: pixelated; touch-action: none; }
   /* Premium Propaganda lockup, as in the MEGAMAXSPEAKER guide: stacked, bold, tight, equal width */
   #pp { position: fixed; left: 50%; bottom: max(5.5vh, 22px); transform: translateX(-50%);
         color: #fff; font: 800 clamp(11px, 1.9vmin, 17px)/1.08 'Helvetica Neue', Arial, sans-serif;
         text-align: center; white-space: nowrap; opacity: 0; pointer-events: none; user-select: none;
         text-shadow: 0 0 8px rgba(0, 0, 0, .3); transition: color .35s, text-shadow .35s; }
   #pp.on-white { color: #0c0c0d; text-shadow: none; }   /* once the white reaches it */
-  /* 15: what the spot on top of the world is, and the nudge to turn it */
-  #spot, #hint { position: fixed; left: 50%; top: max(8vh, 34px); transform: translateX(-50%); text-align: center;
-                 color: #0c0c0d; font-family: 'Helvetica Neue', Arial, sans-serif; white-space: nowrap;
-                 opacity: 0; transition: opacity .6s; pointer-events: none; user-select: none; }
+  /* 15: what the spot on top of the world is */
+  #spot { position: fixed; left: 50%; top: max(8vh, 34px); transform: translateX(-50%); text-align: center;
+          color: #0c0c0d; font-family: 'Helvetica Neue', Arial, sans-serif; white-space: nowrap;
+          opacity: 0; transition: opacity .6s; pointer-events: none; user-select: none; }
   #spot .name { display: block; font-weight: 800; font-size: clamp(40px, 11vmin, 96px); line-height: 1; letter-spacing: -0.03em; }
-  #spot .note, #hint { font-weight: 700; font-size: clamp(10px, 1.7vmin, 14px); letter-spacing: 0.32em; margin-right: -0.32em; }
+  #spot .note { font-weight: 700; font-size: clamp(10px, 1.7vmin, 14px); letter-spacing: 0.32em; margin-right: -0.32em; }
   #spot .note { display: block; margin-top: 1.1em; }
   #spot .go { display: none; margin-top: 1.6em; padding: 0.9em 1.5em 0.9em 1.82em; border: 1.5px solid currentColor;
               color: inherit; text-decoration: none; font-weight: 800; font-size: clamp(10px, 1.7vmin, 14px);
@@ -33,7 +33,6 @@
 <canvas id="c"></canvas>
 <div id="pp"><span class="p1">PREMIUM</span><span class="p2">PROPAGANDA</span></div>
 <div id="spot"><span class="name"></span><span class="note"></span><a class="go">ENTER</a></div>
-<div id="hint">TAP TO TURN THE WORLD</div>
 <!--
   Ring — animation built from ring.png (sketch + instructions).
 
@@ -107,20 +106,24 @@
       the same static (pixels taking each other's values, steered toward a
       slowly drifting pattern), so they keep forming, drifting and changing.
 
-  15. From then on the world can be turned. Each tap rolls the globe round to
-      the next spot (see SPOTS): the flag slides away down one side and
+  15. From then on the world can be turned by hand: drag it, swipe it or
+      scroll, and the globe rolls under the finger; let go and it settles on
+      the nearest spot (see SPOTS). The flag slides away down one side and
       another thing comes up over the other. Every spot is somewhere for the
       visitor to go, with a name, a line of text and a link.
   16. A spot can say something in its sky (`say` in SPOTS). Over the flag a
-      short message comes through in small capitals. It is a mask, not paint:
+      short message comes through in small capitals, one line after another.
+      It is a mask, not paint:
       each letter takes the opposite of the sky's tone just there, the dark
       of a cloud on clear sky and clear sky inside a cloud, so it stays in
       the sky's own range and turns over as the clouds drift through it. It
       goes when the world turns and comes back with the flag.
 
-  Tap / click / space / right arrow: skip the opening; after it, turn the
-  world to the next spot.   R: replay.   ?loop  loops.   ?t=<seconds>  freezes
-  a frame (add &spot=<n> to see that spot).   See README.md for how it is built.
+  Drag, swipe or scroll: roll the world (after the opening).   Tap / click /
+  space / arrow keys: skip the opening; after it, step to the next spot (left
+  arrow: the one before).   R: replay.   ?loop  loops.   ?t=<seconds>  freezes
+  a frame (add &spot=<n> to see that spot, &say=<seconds> to see the message
+  that far in).   See README.md for how it is built.
   No dependencies; plain WebGL2.
 -->
 <script src="figures.js"></script>
@@ -216,7 +219,7 @@ const LAST = { lower: 135,                 // 14: how much lower the planet sits
 const PIVOT     = [60, 235, 0];            // the camera moves about the place the flag will hang
 
 /* ------------------------------------------------------------------- spots */
-// 15 — once the planet is back, each tap turns the world to the next spot.
+// 15 — once the planet is back, the world can be rolled round to the next spot.
 // Every spot is a place on the globe with one thing standing on it, evenly
 // spaced round the way the world rolls. Spot 0 is the flag. `thing` picks what
 // stands there (the shapes are in thing() in RIG_SDF); `name` and `note` are
@@ -234,7 +237,11 @@ const SPOTS = [
   { thing: 'monolith', name: '05', note: 'SOMETHING TO EXPLORE', href: '' }
 ];
 const THINGS = { flag: 0, ring: 1, cairn: 2, gate: 3, monolith: 4 };
-const TURN = 1.9;                            // seconds one turn of the world takes
+const SCROLL = { gain: 1.5,                  // 15: how far the ground moves under a dragging finger (1 = exactly with it)
+                 pull: 5.2,                  //     how briskly the world settles on a spot once let go
+                 throw: 0.22,                //     how far a flick carries it, in seconds of its speed
+                 catch: 0.12,                //     share of the way to the next spot past which it goes on to it
+                 rest: 0.16 };               //     seconds without scrolling before it settles
 const SAY = { size: [12, 14],                // 16: the sky message: its letters' size, canvas px (small screen .. large)
               weight: 700,                   //     and weight
               track: 0.16,                   //     space added between letters, in letter sizes
@@ -242,7 +249,11 @@ const SAY = { size: [12, 14],                // 16: the sky message: its letters
               wide: 0.86,                    //     how much of the screen's width a line may take,
               chars: 31,                     //     and how long a line may be, in letter sizes
               grain: 0.12,                   //     how much of the static stays in a letter
-              come: 2.6, go: 0.45 };         //     seconds it takes to come through, and to go when the world turns
+              line: 0.5,                     //     seconds from one line starting to the next,
+              pause: 0.4,                    //     and that much longer before a new sentence
+              fade: 0.8,                     //     seconds a line takes to come through
+              go: 0.45 };                    //     seconds the whole takes to go when the world turns
+const SAY_SPAN = 12.75;                      // the mask can hold start times up to this many seconds
 
 /* ------------------------------------------------------------------ layout */
 // Everything is placed from the drawing. Lengths below are in units of
@@ -892,7 +903,8 @@ uniform uint uFrame;
 uniform vec2 uEnd;                                     // the ending: the shadow to white and the rest to black; then all to white
 uniform float uClouds;                                 // how dark the sky's darker pixels are: a trace of texture, later clouds
 uniform sampler2D uSay;                                // 16: the sky message, as a mask the size of the screen
-uniform float uSayAmt, uSayGrain;                      //     how far it has come through; how much static stays in it
+uniform vec3 uSayAt;                                   //     seconds since it began, seconds a line takes, and the whole's presence
+uniform float uSayGrain;                               //     how much static stays in it
 uniform vec3 uBurst;                                   // the burst zoom: its middle (pixels) and how far in
 uniform vec3 uSky;                                     // screen size, and how far the clouds have drifted
 out vec4 o;
@@ -954,14 +966,16 @@ void main() {
   // takes the opposite of the sky's tone just there, the dark of a cloud on
   // clear sky and clear sky inside a cloud, so it never leaves the sky's own
   // range and turns over as the clouds drift through it. A trace of the
-  // static, flipped, stays in it. It comes through grain by grain.
+  // static, flipped, stays in it. It comes through line by line, each grain by grain.
   float sky = t;
-  if (uSayAmt > 0.0) {
-    float ink = smoothstep(0.10, 0.50, texelFetch(uSay, p, 0).r);
+  if (uSayAt.z > 0.0) {
+    vec4 say = texelFetch(uSay, p, 0);                   // r: the letter; g: when its line begins
+    float ink = smoothstep(0.10, 0.50, say.r);
     if (ink > 0.0) {
+      float come = clamp((uSayAt.x - say.g * ${SAY_SPAN.toFixed(2)}) / uSayAt.y, 0.0, 1.0) * uSayAt.z;
       float turned = mix(1.0 - smoothstep(0.53, 0.61, cloudAt(gl_FragCoord.xy, uSky)), 1.0 - t, uSayGrain);
       float grain = float(pcg3d(uvec3(uvec2(p), 4242u)).x) / 4294967296.0;
-      sky = mix(t, turned, ink * smoothstep(grain, grain + 0.25, uSayAmt * 1.25));
+      sky = mix(t, turned, ink * smoothstep(grain, grain + 0.25, come * 1.25));
     }
   }
   vec3 white = vec3(0.965) - uClouds * (1.0 - sky);
@@ -1026,7 +1040,7 @@ const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSw
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
   'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uRoll', 'uSpots', 'uThing', 'uEnd', 'uBurst', 'uClouds',
-  'uSay', 'uSayAmt', 'uSayGrain', 'uSky']);
+  'uSay', 'uSayAt', 'uSayGrain', 'uSky']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -1238,7 +1252,7 @@ function sayMask(lines, top, bottom) {
         const tryIt = wrap(words, limit);
         if (tryIt.length === need) { fit = tryIt; break; }
       }
-      fit.forEach((text, j) => rows.push({ text, w: wide(text), gap: k > 0 && j === 0 ? 0.5 : 0 }));
+      fit.forEach((text, j) => rows.push({ text, w: wide(text), gap: k > 0 && j === 0 ? 0.5 : 0, fresh: k > 0 && j === 0 }));
     });
     lead = Math.round(size * SAY.lead);
     const tall = rows.reduce((a, r) => a + lead + r.gap * lead, 0) - lead + size;
@@ -1246,8 +1260,12 @@ function sayMask(lines, top, bottom) {
       let y = Math.round((top + bottom - tall) / 2 + size * 0.86);
       cx.fillStyle = '#fff';
       cx.textBaseline = 'alphabetic';
+      let begins = 0;
       for (const r of rows) {
         y += Math.round(r.gap * lead);
+        if (r !== rows[0]) begins += SAY.line + (r.fresh ? SAY.pause : 0);
+        r.code = Math.min(255, Math.round(begins / SAY_SPAN * 255));          // when this line begins to come through
+        r.from = y - Math.ceil(size * 1.05); r.to = y + Math.ceil(size * 0.4);
         let x = Math.round(W / 2 - r.w / 2);
         for (const ch of r.text) { cx.fillText(ch, Math.round(x), y); x += cx.measureText(ch).width + track; }
         y += lead;
@@ -1255,11 +1273,15 @@ function sayMask(lines, top, bottom) {
       break;
     }
   }
+  // red: how much of a letter the pixel is; green: when its line begins. Bottom row first, as GL has it.
+  const drawn = cx.getImageData(0, 0, W, HGT).data, mask = new Uint8Array(W * HGT * 4);
+  for (const r of rows)
+    for (let y = Math.max(0, r.from); y < Math.min(HGT, r.to); y++)
+      for (let x = 0, i = y * W * 4, o = (HGT - 1 - y) * W * 4; x < W; x++, i += 4, o += 4)
+        if (drawn[i + 3]) { mask[o] = drawn[i + 3]; mask[o + 1] = r.code; mask[o + 3] = 255; }
   gl.activeTexture(gl.TEXTURE3);
   gl.bindTexture(gl.TEXTURE_2D, sayTex);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, HGT, 0, gl.RGBA, gl.UNSIGNED_BYTE, mask);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -1453,7 +1475,7 @@ function render(t) {
     }
     drawMesh(lathe, body, { clip: pr < 1, grad, spin });
   }
-  const turned = worldTurn(), rc = Math.cos(turned), rs = Math.sin(turned);
+  const turned = roll, rc = Math.cos(turned), rs = Math.sin(turned);
   // the moving body, the pole and the globe, as both passes below need them
   const up = phase(t, T_POLE, POLE_RISE), poleTop = POLE.top * (0.3 * up + 0.7 * smooth(up));
   const joints = moving > 0 ? rigJoints(t).flat() : null;                // 10, 12 — the body
@@ -1530,15 +1552,20 @@ function render(t) {
   const sayOn = !!saying && t >= T_BACK + RETURN * 0.8 && settled();
   const dt = Math.min(0.1, Math.max(0, clock - sayClock));
   sayClock = clock;
-  sayAmt = FREEZE !== null && !hasTurned ? +sayOn : clamp01(sayAmt + (sayOn ? dt / SAY.come : -dt / SAY.go));
-  if (sayAmt > 0 && saying) {
+  if (FREEZE !== null && !touched) { sayShow = +sayOn; sayT = params.has('say') ? +params.get('say') : 99; }
+  else {
+    if (sayOn && sayShow === 0) sayT = 0;                // it begins again from its first line
+    if (sayOn) sayT += dt;
+    sayShow = sayOn ? 1 : clamp01(sayShow - dt / SAY.go);
+  }
+  if (sayShow > 0 && saying) {
     const standsTo = HGT - (globePx[1] + globePx[2]) - (POLE.top + 40) / scale;
-    sayMask(saying, Math.max(HGT * 0.08, 34) + 34, standsTo);
+    sayMask(saying, Math.max(HGT * 0.07, 30), standsTo);
   }
   gl.activeTexture(gl.TEXTURE3);
   gl.bindTexture(gl.TEXTURE_2D, sayTex);
   gl.uniform1i(SHOW.uSay, 3);
-  gl.uniform1f(SHOW.uSayAmt, sayAmt);
+  gl.uniform3f(SHOW.uSayAt, sayT, SAY.fade, sayShow);
   gl.uniform1f(SHOW.uSayGrain, SAY.grain);
   gl.uniform3f(SHOW.uSky, W, HGT, t * LAST.drift);
   gl.activeTexture(gl.TEXTURE0);
@@ -1585,20 +1612,40 @@ const params = new URLSearchParams(location.search);
 const LOOP = params.has('loop');
 const FREEZE = params.has('t') ? parseFloat(params.get('t')) : null;
 
-// 15 — turning the world. `spot` counts taps; the globe eases round to it.
+// 15 — turning the world. `roll` is how far round it is; it is pulled toward
+// `aim`, which a tap, a key, a drag or a scroll moves. Let go, it settles on a spot.
 const THING_KINDS = new Float32Array(8);
 SPOTS.forEach((sp, k) => { THING_KINDS[k] = THINGS[sp.thing] || 0; });
 const STEP = Math.PI * 2 / SPOTS.length;
 let t0 = null, tNow = 0, clock = 0;
-let spot = +(params.get('spot') || 0), turnFrom = spot * STEP, turnTo = spot * STEP, turnAt = -1e9, hasTurned = spot > 0;
-function worldTurn() {
-  const u = clamp01((clock - turnAt) / TURN), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
-  return turnFrom + (turnTo - turnFrom) * e;
+let spot = +(params.get('spot') || 0), roll = spot * STEP, aim = roll, turnVel = 0, turnClock = 0;
+let held = null;                                       // a finger or the mouse holding the world
+let wheeling = false, wheelAt = 0, wheelFrom = 0;      // a scroll under way, and the spot it started from
+let touched = false, dragged = false;                  // whether it has been turned by hand; whether the last press was a drag
+const canTurn = () => tNow >= T_BACK + RETURN * 0.5;
+const perPx = () => SCROLL.gain * PIXEL * (UNIT / pxPerUnit) / GLOBE.r;        // radians the world turns per screen pixel
+// where it comes to rest, having started at spot `from` and got (or been thrown) to `at`
+const rest = (from, at) => {
+  const d = at / STEP - from;
+  return (from + (Math.abs(d) > SCROLL.catch ? Math.sign(d) * Math.max(1, Math.round(Math.abs(d))) : 0)) * STEP;
+};
+const settled = () => !held && !wheeling && Math.abs(roll - aim) < 0.07;
+function stepTurn() {
+  let dt = Math.min(0.1, Math.max(0, clock - turnClock));
+  turnClock = clock;
+  if (wheeling && clock - wheelAt > SCROLL.rest) { wheeling = false; aim = rest(wheelFrom, aim); }
+  if (!held) {
+    for (const w = SCROLL.pull; dt > 0; dt -= 0.01) {    // a spring with no bounce
+      const h = Math.min(dt, 0.01);
+      turnVel += (-w * w * (roll - aim) - 2 * w * turnVel) * h;
+      roll += turnVel * h;
+    }
+  }
+  spot = Math.round((held || wheeling ? roll : aim) / STEP);
 }
-const settled = () => clock - turnAt > TURN * 0.82;
 
-let sayAmt = 0, sayClock = 0;                          // 16: how far the sky message has come through
-const spotEl = document.getElementById('spot'), hintEl = document.getElementById('hint');
+let sayShow = 0, sayT = 0, sayClock = 0;               // 16: the sky message: its presence, and seconds since it began
+const spotEl = document.getElementById('spot');
 let shownSpot = -1;
 function showSpot(t) {
   const here = ((spot % SPOTS.length) + SPOTS.length) % SPOTS.length, sp = SPOTS[here];
@@ -1613,26 +1660,70 @@ function showSpot(t) {
   const on = ready && shownSpot === here && !!sp.name;
   spotEl.classList.toggle('on', on);
   spotEl.style.opacity = on ? 1 : 0;
-  hintEl.style.opacity = ready && !hasTurned ? 1 : 0;
+  canvas.style.cursor = held ? 'grabbing' : canTurn() ? 'grab' : '';
 }
 
-const restart = () => { t0 = null; spot = 0; turnFrom = turnTo = 0; turnAt = -1e9; hasTurned = false; shownSpot = -1; sayAmt = 0; reseed(); };
-function advance() {
+const restart = () => {
+  t0 = null; spot = 0; roll = aim = turnVel = 0; held = null; wheeling = touched = false;
+  shownSpot = -1; sayShow = sayT = 0; reseed();
+};
+function advance(by = 1) {
   if (tNow < T_BURST + BURST * 0.85) {                   // still in the opening: skip to the white, and so to the planet
     if (FREEZE === null && tNow > 0.5) t0 = performance.now() - (T_BURST + BURST * 0.9) * 1000;
     return;
   }
-  if (tNow < T_BACK + RETURN * 0.5) return;              // not back yet
-  turnFrom = worldTurn(); spot++; turnTo = spot * STEP; turnAt = clock; hasTurned = true;
+  if (!canTurn()) return;                                // not back yet
+  aim = (Math.round(aim / STEP) + by) * STEP; wheeling = false; touched = true;
 }
-canvas.addEventListener('click', advance);
+canvas.addEventListener('click', () => { if (dragged) dragged = false; else advance(); });
 addEventListener('keydown', e => {
   if (e.key === 'r' || e.key === 'R') restart();
   else if (e.code === 'Space' || e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); advance(); }
+  else if (e.key === 'ArrowLeft' && canTurn()) { e.preventDefault(); advance(-1); }
 });
+
+// Dragging: the ground under the finger goes with it, sideways; a swipe up or
+// down rolls it too, as a page would scroll. Let go and it is thrown a little.
+canvas.addEventListener('pointerdown', e => {
+  dragged = false;
+  if (!e.isPrimary || !canTurn()) return;
+  held = { x: e.clientX, y: e.clientY, roll, from: Math.round(aim / STEP), moved: false, at: performance.now() / 1000, v: 0 };
+  wheeling = false;
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!held || !e.isPrimary) return;
+  const dx = e.clientX - held.x, dy = e.clientY - held.y;
+  if (!held.moved && Math.hypot(dx, dy) < 6) return;     // not yet more than a tap
+  const now = performance.now() / 1000, to = held.roll + (dx - dy) * perPx();
+  held.v = 0.5 * held.v + 0.5 * (to - roll) / Math.max(now - held.at, 0.004);
+  held.at = now; held.moved = true;
+  roll = aim = to; turnVel = 0; touched = true;
+});
+const letGo = e => {
+  if (!held || !e.isPrimary) return;
+  const h = held;
+  held = null;
+  if (!h.moved) return;
+  dragged = true;
+  const v = performance.now() / 1000 - h.at > 0.12 ? 0 : h.v;                   // held still before letting go: no throw
+  aim = rest(h.from, roll + v * SCROLL.throw);
+  turnVel = v;
+};
+canvas.addEventListener('pointerup', letGo);
+canvas.addEventListener('pointercancel', letGo);
+// Scrolling: a wheel or two fingers on a trackpad roll it the same way.
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (!canTurn() || held) return;
+  if (!wheeling) { wheeling = true; wheelFrom = Math.round(aim / STEP); }
+  aim += (e.deltaY - e.deltaX) * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? HGT : 1) * perPx();
+  wheelAt = performance.now() / 1000; touched = true;
+}, { passive: false });
 
 function tick(now) {
   clock = now / 1000;
+  stepTurn();
   if (FREEZE !== null) {
     render(tNow = FREEZE);
   } else {
