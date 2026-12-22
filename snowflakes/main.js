@@ -1,6 +1,6 @@
 'use strict';
-// Runs the show: the screen starts as one colour of static — the colour of one
-// of the low states — and particles of that state appear in it. A spark goes
+// Runs the show: the screen starts as green static — the colour of the Burst,
+// the low state every run begins with — and Bursts appear in it. A spark goes
 // into the centre, and from then on small random bursts of energy keep
 // arriving, so the reaction never repeats and never finishes.
 

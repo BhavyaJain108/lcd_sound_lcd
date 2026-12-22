@@ -12,7 +12,7 @@ Open `index.html` in a browser. Nothing to install or build.
 |---|---|
 | Click / tap | Send energy in at that point |
 | `M` or **State map** | Show every state, the energy it stores, and every transition |
-| `R` or **Restart** | Empty the vessel and start again in a new colour |
+| `R` or **Restart** | Empty the vessel and start again |
 | `Space` | Pause |
 | `+` / `-` | Smaller, more numerous snowflakes / larger, fewer ones |
 | `D` | Switch between the formalised drawings and the hand-drawn originals |
@@ -167,8 +167,8 @@ Named series of progression:
 
 ## What you see
 
-1. The whole screen is static in one colour: the colour of one of the five low
-   states, picked at random.
+1. The whole screen is green static: the colour of the Burst, the low state every
+   run starts from (`ORIGIN` in `sim.js`).
 2. Over about five seconds small snowflakes of that one state appear at scattered
    spots, each at its own size and angle. There is no grid and they may overlap.
    Once placed, a snowflake does not move.

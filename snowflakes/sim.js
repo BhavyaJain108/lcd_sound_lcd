@@ -50,6 +50,7 @@ const Sim = (() => {
   const BANK_LEAK = 0.1;      // share of a crystal's banked heat lost per second: a crystal has to keep being fed
   const APPEAR_HZ = 0.012;    // snowflakes that simply appear, per second per spacing² of vessel
   const BURST_RADIUS = 0.45;   // spacings
+  const ORIGIN = 'burst';      // the low state, and so the colour, everything starts as: the green burst
   const EMERGE_SECONDS = 5;    // the first particles appear over about this long
   const START_CROWD = 0.5;     // particles per spacing² at the start
   const MAX_CROWD = 2.4;       // and the most the vessel will hold
@@ -126,7 +127,7 @@ const Sim = (() => {
   // Empty the vessel and schedule the first particles, all one low state.
   function sow(sim) {
     const { rand, width, height } = sim;
-    sim.origin = C.LOW_STATES[(rand() * C.LOW_STATES.length) | 0];
+    sim.origin = C.byId[ORIGIN];
     sim.absent.fill(1); sim.trans.fill(null); sim.progress.fill(0); sim.wait.fill(0);
     const n = Math.min(sim.cap, Math.round(width * height * START_CROWD));
     for (let i = 0; i < n; i++) {
