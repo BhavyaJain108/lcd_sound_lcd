@@ -13,10 +13,15 @@
 //     that leave do not vanish, they come down nearby as a particle of their
 //     own. Most of the stored energy returns as heat, which can tip the
 //     neighbours into shedding too.
-//   - A lone single layer in a crowd eventually EVAPORATES, which is how
-//     particles end.
+//   - A lone single layer eventually EVAPORATES, which is how particles end.
+//   - Where particles are crowded they CRYSTALLISE: members no longer
+//     evaporate, they bank some of the heat that reaches them, and give it
+//     back in slow pulses, so a crystal stays active long after it was hit.
 // Small random bursts of heat keep arriving from outside, so the vessel never
-// settles; a burst that lands on empty ground leaves a new particle there.
+// settles. A burst is likelier to land where particles are dense, and lands
+// harder there; one that lands on empty ground leaves a new particle.
+//
+// A particle starts small and is larger the more layers it holds.
 //
 // The vessel starts EMPTY. Particles appear one by one, all in the same low
 // state, before the first spark.
@@ -32,16 +37,23 @@ const Sim = (() => {
   const SPARK = 90;            // q poured in by the opening spark
   const SPARK_RADIUS = 1.4;    // spacings
   const BURST_HZ = 0.02;       // random bursts per second, per spacing² of vessel
-  const BURST_Q = [6, 30];     // q in one random burst, smallest to largest
+  const BURST_Q = [4, 16];     // q in one random burst on empty ground, smallest to largest
+  const BURST_PULL = 0.5;      // a spot's odds of being hit grow with the square of the crowd there, times this
+  const BURST_POWER = 0.22;    // and this much stronger (up to 3 times)
   const BURST_RADIUS = 0.6;    // spacings
   const EMERGE_SECONDS = 5;    // the first particles appear over about this long
-  const START_CROWD = 0.7;     // particles per spacing² at the start
-  const MAX_CROWD = 1.4;       // and the most the vessel will hold
+  const START_CROWD = 1.3;     // particles per spacing² at the start
+  const MAX_CROWD = 2.4;       // and the most the vessel will hold
   const REACH = 1;             // a particle feels the heat cells within this many cells of it
   const THROW = [0.45, 1.0];   // how far shed layers land from their parent, spacings
-  const ELBOW_ROOM = 0.85;      // shed layers need this much clear space to land
-  const EVAPORATE_HZ = 0.03;  // how often a lone single layer evaporates
-  const CROWD_HZ = 0.05;       // extra, per neighbour beyond two within 0.7 spacings
+  const ELBOW_ROOM = 0.5;      // shed layers need this much clear space to land
+  const EVAPORATE_HZ = 0.1;  // how often a single layer outside a crystal evaporates
+  const SIZE = [0.4, 0.15];    // relative size: this much, plus this much per layer
+  const CRYSTAL_RADIUS = 0.8;  // particles this close count as neighbours
+  const CRYSTAL_NEEDS = [3, 6]; // neighbours where crystallising begins, and is complete
+  const CRYSTAL_SOAK = 0.5;    // share of nearby heat a crystal member banks per second, between pulses
+  const PULSE_SECONDS = 2.4;   // one pulse
+  const PULSE_GIVE = 2.5;     // share of its bank a member gives back per second at the peak
   const GREED = 3;             // growing is up to this many times likelier in dense heat
 
   // An empty spot: no layers. Not a state on the map.
@@ -71,7 +83,10 @@ const Sim = (() => {
       // particle slots; a slot with absent = 1 and no transition is free
       x: new Float32Array(cap), y: new Float32Array(cap),
       turn: new Float32Array(cap),       // fixed rotation, radians
-      size: new Float32Array(cap),       // relative size
+      gene: new Float32Array(cap),       // how large this one runs, around 1
+      size: new Float32Array(cap),       // relative size right now
+      crystal: new Float32Array(cap),    // 0..1, how locked into a crystal it is
+      bank: new Float32Array(cap),       // q of heat a crystal member is holding
       state: new Uint8Array(cap),        // index into Chem.STATES
       absent: new Uint8Array(cap).fill(1),
       trans: new Array(cap).fill(null),  // transition under way, or null
@@ -80,6 +95,7 @@ const Sim = (() => {
       emerging: false,                   // true while the first particles are appearing
       bursting: false,                   // true once random bursts are arriving
       injected: 0, leaked: 0, lost: 0,   // energy in, and the two ways out
+      lastBurst: null,
       grows: 0, sheds: 0, births: 0, deaths: 0,
     };
     sow(sim);
@@ -112,7 +128,10 @@ const Sim = (() => {
   function place(sim, i, x, y, state) {
     sim.x[i] = x; sim.y[i] = y;
     sim.turn[i] = sim.rand() * 6.283;
-    sim.size[i] = 0.82 + sim.rand() * 0.42;
+    sim.gene[i] = 0.7 + sim.rand() * 0.6;
+    sim.size[i] = sim.gene[i] * (SIZE[0] + SIZE[1] * state.layers.length);
+    sim.lost += sim.bank[i];               // anything a vanished crystal member still held is gone
+    sim.crystal[i] = 0; sim.bank[i] = 0;
     sim.state[i] = state.index;
     sim.absent[i] = 1; sim.trans[i] = null; sim.progress[i] = 0; sim.wait[i] = 0;
   }
@@ -235,11 +254,45 @@ const Sim = (() => {
     sim.progress[i] = 0; sim.deaths++;
   }
 
-  function neighbours(sim, i, radius) {
+  // ---- crystals
+
+  // 0..1 through the pulse that sweeps across the vessel, at particle i.
+  function pulse(sim, i) {
+    const wave = Math.sin(6.283 * (sim.time / PULSE_SECONDS - (sim.x[i] + sim.y[i]) * 0.11));
+    return wave > 0 ? wave ** 4 : 0;
+  }
+
+  function crystallise(sim, dt) {
+    const { cap, x, y, absent, trans, crystal, bank } = sim;
+    for (let i = 0; i < cap; i++) {
+      let want = 0;
+      if (!absent[i]) {
+        const near = crowd(sim, x[i], y[i], CRYSTAL_RADIUS) - 1;   // not counting itself
+        want = Math.min(1, Math.max(0, (near - CRYSTAL_NEEDS[0]) / (CRYSTAL_NEEDS[1] - CRYSTAL_NEEDS[0])));
+      }
+      crystal[i] += (want - crystal[i]) * (1 - Math.exp(-(want > crystal[i] ? 0.8 : 1.5) * dt));
+      if (absent[i] && !trans[i]) crystal[i] = 0;
+      // between pulses a member banks heat; on the pulse it gives it back.
+      // When the crystal breaks up, whatever is banked spills out.
+      const beat = pulse(sim, i);
+      if (beat === 0 && crystal[i] > 0.01 && !absent[i]) {
+        const [near] = heatNear(sim, i);
+        const take = Math.min(near, CRYSTAL_SOAK * crystal[i] * near * dt);
+        if (take > 0) { exchange(sim, i, -take); bank[i] += take; }
+      }
+      if (bank[i] > 0) {
+        const give = Math.min(bank[i], bank[i] * (PULSE_GIVE * beat * crystal[i] + 1.2 * (1 - crystal[i])) * dt);
+        bank[i] -= give;
+        if (absent[i] && !trans[i]) sim.lost += give; else exchange(sim, i, give);
+      }
+    }
+  }
+
+  // How many particles sit within `radius` of (px, py).
+  function crowd(sim, px, py, radius) {
     let count = 0;
     for (let j = 0; j < sim.cap; j++) {
-      if (j === i || sim.absent[j]) continue;
-      if ((sim.x[i] - sim.x[j]) ** 2 + (sim.y[i] - sim.y[j]) ** 2 < radius * radius) count++;
+      if (!sim.absent[j] && (px - sim.x[j]) ** 2 + (py - sim.y[j]) ** 2 < radius * radius) count++;
     }
     return count;
   }
@@ -287,8 +340,7 @@ const Sim = (() => {
       const T = temperature(sim, i);
       let total = 0;
       for (const t of here.out) total += odds(t, T, near);
-      const fade = here.layers.length === 1
-        ? EVAPORATE_HZ + CROWD_HZ * Math.max(0, neighbours(sim, i, 0.7) - 2) : 0;
+      const fade = here.layers.length === 1 ? EVAPORATE_HZ * (1 - sim.crystal[i]) : 0;
       total += fade;
       if (total <= 0 || rand() >= 1 - Math.exp(-total * dt)) continue;
       let pick = rand() * total - fade;
@@ -303,17 +355,34 @@ const Sim = (() => {
       if (chosen.sign > 0) grow(sim, i, chosen); else shed(sim, i, chosen);
     }
 
-    // 4. Random bursts of energy from outside. On empty ground one leaves a
-    //    new low particle behind.
+    // 4. Crystals bank and pulse; everyone settles towards the size its layers give it.
+    crystallise(sim, dt);
+    for (let i = 0; i < cap; i++) {
+      const s = trans[i] && trans[i].to !== VOID ? trans[i].to : C.STATES[state[i]];
+      const want = sim.gene[i] * (SIZE[0] + SIZE[1] * s.layers.length);
+      sim.size[i] += (want - sim.size[i]) * (1 - Math.exp(-2.5 * dt));
+    }
+
+    // 5. Random bursts of energy from outside. Of a handful of random spots,
+    //    the crowded ones are likelier to be hit, and are hit harder. On empty
+    //    ground a burst leaves a new low particle behind.
     if (sim.bursting && rand() < 1 - Math.exp(-BURST_HZ * sim.width * sim.height * dt)) {
-      const bx = rand() * sim.width, by = rand() * sim.height;
-      inject(sim, bx, by, BURST_Q[0] + (BURST_Q[1] - BURST_Q[0]) * rand() ** 2, BURST_RADIUS);   // mostly small
-      if (clearance(sim, bx, by) > 0.5) {
+      let bx = 0, by = 0, dense = 0, total = 0;
+      for (let k = 0; k < 8; k++) {
+        const px = rand() * sim.width, py = rand() * sim.height, here = crowd(sim, px, py, 0.9);
+        const weight = 1 + BURST_PULL * here * here;
+        total += weight;
+        if (rand() < weight / total) { bx = px; by = py; dense = here; }   // weighted pick, one pass
+      }
+      const q = (BURST_Q[0] + (BURST_Q[1] - BURST_Q[0]) * rand() ** 2) * Math.min(3, 1 + BURST_POWER * dense);
+      inject(sim, bx, by, q, BURST_RADIUS);
+      sim.lastBurst = { x: bx, y: by, q, dense, at: sim.time };
+      if (clearance(sim, bx, by) > 0.4) {
         appear(sim, bx, by, C.LOW_STATES[(rand() * C.LOW_STATES.length) | 0], C.LAYER_SECONDS * 1.6, true);
       }
     }
 
-    // 5. Heat spreads (insulated walls) and leaks.
+    // 6. Heat spreads (insulated walls) and leaks.
     const k = Math.min(DIFFUSION / (CELL * CELL) * dt, 0.2);
     const keep = Math.exp(-LEAK * dt);
     for (let y = 0, c = 0; y < gh; y++) {
@@ -333,12 +402,13 @@ const Sim = (() => {
     }
   }
 
-  // Everything the vessel holds: heat, plus what the particles store.
+  // Everything the vessel holds: heat, what the particles store, and what
+  // the crystals have banked.
   // injected - leaked - lost always equals this.
   function totalEnergy(sim) {
     let e = 0;
     for (let c = 0; c < sim.heat.length; c++) e += sim.heat[c];
-    for (let i = 0; i < sim.cap; i++) e += stored(sim, i);
+    for (let i = 0; i < sim.cap; i++) e += stored(sim, i) + sim.bank[i];
     return e;
   }
 
@@ -366,8 +436,8 @@ const Sim = (() => {
     return { alive, busy, meanLayers: alive ? layers / alive : 0 };
   }
 
-  return { create, sow, inject, step, temperature, totalEnergy, stored, census, population, VOID,
-           CELL, DIFFUSION, LEAK, SPARK, SPARK_RADIUS, BURST_HZ, BURST_Q, EMERGE_SECONDS };
+  return { create, sow, inject, step, temperature, totalEnergy, stored, census, population, pulse, crowd, VOID,
+           CELL, CRYSTAL_RADIUS, DIFFUSION, LEAK, SPARK, SPARK_RADIUS, BURST_HZ, BURST_Q, EMERGE_SECONDS };
 })();
 
 if (typeof module !== 'undefined') module.exports = Sim;

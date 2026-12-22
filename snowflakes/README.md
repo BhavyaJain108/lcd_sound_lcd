@@ -15,6 +15,7 @@ Open `index.html` in a browser. Nothing to install or build.
 | `R` or **Restart** | Empty the vessel and start again in a new colour |
 | `Space` | Pause |
 | `+` / `-` | More, smaller snowflakes / fewer, larger ones |
+| `D` | Switch between the formalised drawings and the hand-drawn originals |
 | `H` | Hide the text |
 
 ## The brief
@@ -55,6 +56,12 @@ onto a common canvas, and stacking the cut-outs reproduces the four composites.
 | `lattice` | light green octagon with tufts |
 | `web` | purple web |
 | `star` | lilac eight-armed star |
+
+`shapes.js` redraws each of the five as exact geometry: one motif repeated eight
+times around the centre, fixed line weights, the same reach as the original. These
+formalised layers are what the page shows by default. `sheet.html` lays all nine
+figures out as on the original sheet, and `source/Snowflake_1_formalised.png` is
+that page saved as an image.
 
 A state is a stack of layers. The green pair (burst + lattice) and the purple pair
 (web + star) only ever travel together once formed, which gives eleven states. The
@@ -99,7 +106,17 @@ complex without being fed.
   snowflake.
 - **Why energy only drains.** Each grow-and-shed cycle returns 85% of what it took,
   free heat leaks, and stored energy decays. The only way in is from outside.
-- **Endings.** A single layer evaporates after a while, sooner in a crowd.
+- **Endings.** A single layer outside a crystal evaporates after about 10 s.
+- **Crystals.** A snowflake with three or more others within 0.8 spacings starts
+  to crystallise, and with six it is fully locked. Members do not evaporate.
+  Between pulses each banks half the heat around it per second; on the pulse,
+  which sweeps across the vessel every 2.4 s, it gives the bank back. Banked heat
+  does not leak or spread, so a crystal stays active long after it was hit.
+- **Bursts.** A burst picks the best of eight random spots, weighted by the square
+  of how many snowflakes are within 0.9 spacings, and is up to three times
+  stronger on a crowd. Crowded places are hit more often and harder.
+- **Size.** A snowflake's size is its own variation (0.7 to 1.3) times
+  `0.4 + 0.15` per layer, so a single layer is about half the size of a full one.
 - One layer takes 0.75 s to come in or go out, so the shortest route from any single
   layer to the full snowflake (four layers) takes exactly 3 s.
 
@@ -134,34 +151,46 @@ Named series of progression:
 
 1. The whole screen is static in one colour: the colour of one of the five low
    states, picked at random.
-2. Over about five seconds snowflakes of that one state appear at scattered spots,
-   each at its own size and angle. There is no grid and they may overlap. Once
-   placed, a snowflake does not move.
-3. A spark of 90 q lands in the centre. From then on a small burst of 6 to 30 q
-   lands somewhere at random about once a second. A burst on empty ground leaves a
-   new single-layer snowflake behind.
+2. Over about five seconds small snowflakes of that one state appear at scattered
+   spots, each at its own size and angle. There is no grid and they may overlap.
+   Once placed, a snowflake does not move.
+3. A spark of 90 q lands in the centre. From then on a burst of 4 to 48 q lands
+   somewhere about once a second, favouring crowds. A burst on empty ground leaves
+   a new single-layer snowflake behind.
 4. Snowflakes near energy grow. Charged ones shed, throwing off new snowflakes and
-   heat that sets others off. All eleven states turn up, the mix keeps shifting,
-   and in testing no more than about a fifth were ever full at once.
+   heat that sets others off. Crowded patches crystallise and keep pulsing. All
+   eleven states turn up, the mix keeps shifting, and in testing fewer than half
+   were ever full at once.
 
-The static is the voter-model churn from the `interplanetary` repo, covering the
-whole screen: each frame a pixel may copy a random pixel nearby. Pixels are also
-re-seeded in the colours of the nearest snowflake's layers, or the starting colour
-on empty ground, and brighter where the heat is, so energy can be seen moving.
-Layers come and go through a soft edge that travels outwards or inwards. The metal
-is baked from the drawings when the page loads: opacity becomes a height map for
-bevelled edges, plus the turning highlight of circular-brushed metal.
+Everything is drawn in WebGL2.
+
+The static is the voter-model churn from the `interplanetary` repo, run on the GPU
+so every screen pixel is its own grain: each frame a pixel may copy a random pixel
+nearby, or be re-seeded from the nearest snowflake's layers (the starting colour on
+empty ground). Seeds run from a deepened version of the layer's colour through
+lighter pastels to white, never darker, and paler where the heat is, so energy can
+be seen moving.
+
+The metal has one light for the whole screen. Each layer's opacity becomes a height
+map and the height map a normal map; every snowflake is lit live from that one
+direction whatever angle it sits at. The light swings side to side along a parabola
+overhead, highest in the middle, over 50 seconds. Layers come and go through a soft
+edge that travels outwards or inwards. Crystal members are joined by thin bonds that
+flash on each pulse.
 
 ## Files
 
 | File | Purpose |
 |---|---|
 | `index.html` | The page |
+| `shapes.js` | The five layers as exact geometry |
+| `sheet.html` | The nine figures of the sheet, formalised |
 | `chemistry.js` | States, energies, transitions, rates |
-| `sim.js` | The vessel: heat, growing, shedding, births, bursts |
-| `render.js` | Static field, metal, state map |
+| `sim.js` | The vessel: heat, growing, shedding, births, crystals, bursts |
+| `render.js` | WebGL2: static, lit metal, crystal bonds; and the state map |
 | `main.js` | Timeline and input |
-| `layers.js`, `layers/` | The five cut-out layers (generated) |
+| `layers.js`, `layers/` | The five hand-drawn cut-outs (generated) |
 | `tools/extract_layers.py` | Regenerates the layers from the sheet |
 | `tests/sim.test.js` | `node --test snowflakes/tests/*.test.js` |
 | `source/Snowflake_1.png` | The original sheet |
+| `source/Snowflake_1_formalised.png` | The same sheet, formalised |

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Snowflake sheet, formalised</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* The original sheet's layout, redrawn from shapes.js: flat ink on black. */
+  :root { color-scheme: dark; --void: #000; }
+  html, body { margin: 0; background: var(--void); }
+  canvas { display: block; width: min(100vw, 70.7vh); height: auto; margin: 0 auto; }
+</style>
+</head>
+<body>
+<canvas id="sheet" width="1414" height="2000" aria-label="The five snowflake layers and their four stacks, redrawn as exact geometry"></canvas>
+<script src="shapes.js"></script>
+<script>
+'use strict';
+// Same nine figures, in the same places, as source/Snowflake_1.png.
+const FIGURES = [
+  { at: [677, 985],   layers: ['burst'] },
+  { at: [672, 1215],  layers: ['lattice'] },
+  { at: [1071, 1132], layers: ['star'] },
+  { at: [951, 1379],  layers: ['web'] },
+  { at: [292, 1721],  layers: ['corona'] },
+  { at: [518, 1426],  layers: ['burst', 'lattice'] },
+  { at: [1168, 1515], layers: ['web', 'star'] },
+  { at: [662, 1722],  layers: ['corona', 'burst', 'lattice'] },
+  { at: [995, 1777],  layers: ['corona', 'burst', 'lattice', 'web', 'star'] },
+];
+const SIZE = 360;   // every figure shares one scale, as on the sheet
+const sheet = document.getElementById('sheet'), g = sheet.getContext('2d');
+g.fillStyle = '#000'; g.fillRect(0, 0, sheet.width, sheet.height);
+const scratch = document.createElement('canvas');
+scratch.width = scratch.height = SIZE;
+const sg = scratch.getContext('2d');
+for (const figure of FIGURES) {
+  for (const name of figure.layers) {
+    Shapes.draw(name, sg, SIZE);
+    sg.globalCompositeOperation = 'source-in';          // tint the white drawing with the layer's ink
+    sg.fillStyle = `rgb(${Shapes.RGB[name]})`; sg.fillRect(0, 0, SIZE, SIZE);
+    sg.globalCompositeOperation = 'source-over';
+    g.drawImage(scratch, figure.at[0] - SIZE / 2, figure.at[1] - SIZE / 2);
+  }
+}
+</script>
+</body>
+</html>

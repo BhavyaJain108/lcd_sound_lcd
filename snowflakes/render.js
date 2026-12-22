@@ -1,43 +1,44 @@
 'use strict';
-// Drawing. Three things live here:
+// Drawing, in WebGL2. Four things live here:
 //
-//   1. the BUZZ FIELD — the voter-model churn from the interplanetary repo:
-//      every frame each pixel may steal the colour of a random pixel nearby.
-//      It covers the whole screen. An empty vessel is one colour of static —
-//      the colour of the state everything starts as. Each particle re-seeds
-//      the pixels around it in the colours of its current state, and heat
-//      shows through as brightness, so energy can be seen moving.
-//   2. the METAL — each drawn layer is relit as brushed metal: its opacity
-//      becomes a height map for bevelled edges, plus the turning highlight of
-//      circular-brushed metal. Baked once into a ring of light angles.
-//   3. the STATE MAP — every state, its rest energy, and every transition.
+//   1. the STATIC — the voter-model churn from the interplanetary repo, run on
+//      the GPU so every screen pixel is its own grain. Each frame a pixel may
+//      steal the colour of a random pixel nearby, or be re-seeded from the
+//      particle nearest to it. Seeds run from the layer's colour through
+//      lighter pastels to white — never darker — and whiter where it is hot.
+//   2. the METAL — each layer's opacity becomes a height map, the height map a
+//      normal map, and every snowflake is lit live by ONE light shared by the
+//      whole screen. The light swings slowly along a parabola overhead.
+//   3. the CRYSTALS — faint bonds between the members of a crystal, brightening
+//      on each pulse.
+//   4. the STATE MAP — every state, the energy it stores, every transition.
+//
+// The layers come from shapes.js (the formalised drawings) or, on request,
+// from the hand-drawn cut-outs in layers.js.
 
 const Render = (() => {
-  const FIELD_SCALE = 2;      // screen px per field px
-  const STEAL = 0.30;         // chance a field pixel copies a neighbour, per frame
-  const RESEED = 0.045;       // chance a field pixel is re-seeded by its square
-  const LIGHT_FRAMES = 16;    // baked light angles
-  const LIGHT_SECONDS = 14;   // one turn of the light
+  const STEAL = 0.30;         // chance a static pixel copies a neighbour, per frame
+  const RESEED = 0.045;       // chance a static pixel is re-seeded
+  const TEX = 384;            // layer texture size, px
   const FLAKE_SIZE = 1.08;    // sprite width in spacings, for a particle of size 1
-  const HOT_T = 3;            // temperature that reads as white-hot
+  const HOT_T = 4.5;          // temperature that reads as white-hot
   const SOFT = 0.16;          // softness of a layer's growing edge, in sprite half-sizes
-
-  // Colour each layer lends to the buzz (roughly its ink, lifted a little).
-  const LAYER_RGB = {
-    corona:  [246, 240, 96],
-    burst:   [58, 142, 60],
-    lattice: [168, 230, 165],
-    web:     [156, 80, 210],
-    star:    [220, 180, 245],
-  };
+  const LIGHT_SECONDS = 50;   // the light's swing along its arc, there and back
+  const RGB = Shapes.RGB;
+  // Each ink, deepened: the colour the static's grains start from before they pale.
+  const DEEP = Object.fromEntries(Object.entries(RGB).map(([name, rgb]) => {
+    const grey = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+    return [name, rgb.map(c => Math.max(0, Math.min(255, (grey + (c - grey) * 1.7) * 0.86)))];
+  }));
 
   const R = {
-    W: 0, H: 0, dpr: 1, unit: 0,   // unit: screen px per spacing
-    field: null, fctx: null, fw: 0, fh: 0, img: null, bufA: null, bufB: null,
-    cellOf: null, OFF: null, JIT: null, frame: 0,
-    owner: null, ownerDist: null, hot: null, cold: null, glow: null,
-    mask: null, maskCtx: null,
-    flakes: null, ctx: null, sprites: null, radii: null, spritePx: 0, stacks: new Map(),
+    W: 0, H: 0, dpr: 1, unit: 0,        // unit: screen px per spacing
+    stage: null, gl: null, programs: null,
+    field: null, fw: 0, fh: 0, flip: 0, frame: 0, flood: true,
+    cellsTex: null, cells: null, owner: null, ownerDist: null,
+    style: 'stylised', layerTex: {}, radii: {}, thumbs: {},
+    quads: new Float32Array(0), quadBuffer: null, quadVao: null,
+    lines: new Float32Array(0), lineBuffer: null, lineVao: null,
     images: null,
   };
 
@@ -50,84 +51,161 @@ const Render = (() => {
     }))).then(pairs => { R.images = Object.fromEntries(pairs); });
   }
 
-  // ---------------------------------------------------------------- geometry
+  // ------------------------------------------------------------------ shaders
 
-  // The vessel is measured in spacings; this picks how many screen pixels one
-  // spacing is. There is no grid: particles sit wherever the vessel put them.
-  function layout(fieldCanvas, flakeCanvas, density) {
-    R.W = innerWidth; R.H = innerHeight;
-    R.dpr = Math.min(2, window.devicePixelRatio || 1);
-    R.unit = Math.max(64, Math.min(R.W, R.H) / density);
+  const FULLSCREEN = `#version 300 es
+    void main() {
+      vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+      gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+    }`;
 
-    R.field = fieldCanvas; R.fctx = fieldCanvas.getContext('2d');
-    R.fw = Math.ceil(R.W / FIELD_SCALE); R.fh = Math.ceil(R.H / FIELD_SCALE);
-    fieldCanvas.width = R.fw; fieldCanvas.height = R.fh;
-    R.img = R.fctx.createImageData(R.fw, R.fh);
-    R.bufA = new Uint32Array(R.fw * R.fh);
-    R.bufB = new Uint32Array(R.fw * R.fh);
-
-    // random offsets inside a disc: OFF for stealing, as in the original, and
-    // JIT to smear where a pixel looks for its colour, so nothing has an edge
-    R.OFF = discOffsets(Math.max(4, Math.round(R.unit / FIELD_SCALE * 0.16)), 11);
-    R.JIT = discOffsets(Math.max(4, Math.round(R.unit / FIELD_SCALE * 0.2)), 33);
-
-    R.flakes = flakeCanvas; R.ctx = flakeCanvas.getContext('2d');
-    flakeCanvas.width = Math.round(R.W * R.dpr); flakeCanvas.height = Math.round(R.H * R.dpr);
-    bakeSprites(Math.min(420, Math.round(R.unit * FLAKE_SIZE * 1.24 * R.dpr)));
-    R.mask = document.createElement('canvas');
-    R.mask.width = R.mask.height = R.spritePx;
-    R.maskCtx = R.mask.getContext('2d');
-    return { width: R.W / R.unit, height: R.H / R.unit };
-  }
-
-  // Tie the field to a vessel: note which heat cell each field pixel sits
-  // over, and start the static as the one colour everything begins in.
-  function bind(sim) {
-    R.cellOf = new Uint16Array(R.fw * R.fh);
-    for (let y = 0, i = 0; y < R.fh; y++) {
-      for (let x = 0; x < R.fw; x++, i++) {
-        const gx = Math.min(sim.gw - 1, Math.floor((x + 0.5) * FIELD_SCALE / R.unit / Sim.CELL));
-        const gy = Math.min(sim.gh - 1, Math.floor((y + 0.5) * FIELD_SCALE / R.unit / Sim.CELL));
-        R.cellOf[i] = gy * sim.gw + gx;
+  // One step of the static. uCells holds, for every heat cell, the four layer
+  // colours of the particle that owns it (rgb) and how hot it is (a).
+  const STATIC_STEP = `#version 300 es
+    precision highp float; precision highp int;
+    uniform sampler2D uPrev, uCells;
+    uniform ivec2 uSize, uGrid;
+    uniform float uCellPx, uStealRadius, uSmear, uReseed, uSteal;
+    uniform uint uFrame;
+    out vec4 colour;
+    uvec3 pcg(uvec3 v) {
+      v = v * 1664525u + 1013904223u;
+      v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+      v ^= v >> 16u;
+      v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+      return v;
+    }
+    vec2 inDisc(uint bits, float radius) {       // a random offset inside a disc
+      float a = float(bits & 0xffffu) / 65535.0 * 6.2831853;
+      return sqrt(float(bits >> 16u) / 65535.0) * radius * vec2(cos(a), sin(a));
+    }
+    void main() {
+      ivec2 p = ivec2(gl_FragCoord.xy);
+      uvec3 h = pcg(uvec3(p, uFrame));
+      float u = float(h.x) / 4294967296.0;
+      if (u < uReseed) {
+        vec2 q = gl_FragCoord.xy + inDisc(h.y, uSmear);   // smeared, so nothing has an edge
+        ivec2 cell = clamp(ivec2(vec2(q.x, float(uSize.y) - q.y) / uCellPx), ivec2(0), uGrid - 1);
+        vec4 seed = texelFetch(uCells, ivec2(cell.x * 4 + int(h.z & 3u), cell.y), 0);
+        // from the colour, through pastels, to white; heat pushes every grain lighter
+        float pale = float[8](0.0, 0.0, 0.0, 0.18, 0.18, 0.42, 0.68, 0.94)[(h.z >> 2u) & 7u];
+        pale += (1.0 - pale) * 0.55 * seed.a;
+        colour = vec4(mix(seed.rgb, vec3(1.0), pale), 1.0);
+      } else if (u < uReseed + uSteal) {
+        ivec2 from = clamp(p + ivec2(round(inDisc(h.y, uStealRadius))), ivec2(0), uSize - 1);
+        colour = texelFetch(uPrev, from, 0);
+      } else {
+        colour = texelFetch(uPrev, p, 0);
       }
+    }`;
+
+  const STATIC_SHOW = `#version 300 es
+    precision highp float;
+    uniform sampler2D uField;
+    out vec4 colour;
+    void main() { colour = texelFetch(uField, ivec2(gl_FragCoord.xy), 0); }`;
+
+  // Snowflake layers. Each vertex carries where it is on its sprite, which
+  // layer, how the sprite is turned, how far the layer's soft edge has
+  // travelled, and how much it glows.
+  const FLAKE_VERT = `#version 300 es
+    in vec2 aPos, aLocal, aTurn;
+    in float aLayer, aEdge, aGlow;
+    out vec2 vLocal, vTurn;
+    out float vLayer, vEdge, vGlow;
+    void main() {
+      vLocal = aLocal; vTurn = aTurn; vLayer = aLayer; vEdge = aEdge; vGlow = aGlow;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }`;
+
+  const FLAKE_FRAG = `#version 300 es
+    precision highp float; precision highp sampler2DArray;
+    uniform sampler2DArray uLayers;   // rg: surface normal, b: shade, a: opacity
+    uniform vec3 uLight;              // the one light, in screen space (y down, z towards the eye)
+    uniform vec3 uInk[5];
+    in vec2 vLocal, vTurn;
+    in float vLayer, vEdge, vGlow;
+    out vec4 colour;
+    void main() {
+      vec4 t = texture(uLayers, vec3(vLocal * 0.5 + 0.5, vLayer));
+      float a = t.a * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
+      if (a < 0.004) discard;
+      // the sprite is turned, so turn its normals with it: the light stays put
+      vec2 slope = t.rg * 2.0 - 1.0;
+      vec2 turned = vec2(slope.x * vTurn.x - slope.y * vTurn.y, slope.x * vTurn.y + slope.y * vTurn.x);
+      vec3 n = normalize(vec3(turned, sqrt(max(0.05, 1.0 - dot(slope, slope)))));
+      float lit = max(dot(n, uLight), 0.0);
+      float shine = pow(max(dot(n, normalize(uLight + vec3(0.0, 0.0, 1.0))), 0.0), 40.0);
+      vec3 ink = uInk[int(vLayer + 0.5)] * (0.7 + 0.3 * t.b);
+      vec3 metal = ink * (0.34 + 0.86 * lit) + mix(ink, vec3(1.0), 0.85) * shine;
+      metal *= mix(0.42, 1.0, smoothstep(0.2, 0.8, t.a));   // a dark rim, so it reads on static of its own colour
+      metal = mix(metal, vec3(1.0), vGlow * 0.55);
+      colour = vec4(metal * a, a);
+    }`;
+
+  const LINE_VERT = `#version 300 es
+    in vec2 aPos; in vec4 aColour;
+    out vec4 vColour;
+    void main() { vColour = aColour; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+  const LINE_FRAG = `#version 300 es
+    precision highp float;
+    in vec4 vColour; out vec4 colour;
+    void main() { colour = vColour; }`;
+
+  function program(gl, vert, frag) {
+    const prog = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]]) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      gl.attachShader(prog, sh);
     }
-    R.owner = new Int16Array(sim.gw * sim.gh);
-    R.ownerDist = new Float32Array(sim.gw * sim.gh);
-    R.hot = new Float32Array(sim.gw * sim.gh);
-    R.cold = new Float32Array((sim.cap + 1) * 12);   // 4 colours per particle; the last entry is bare ground
-    R.glow = new Float32Array((sim.cap + 1) * 12);
-    flood(sim);
-  }
-
-  function flood(sim) {
-    const rgb = LAYER_RGB[sim.origin.layers[0]];
-    for (let j = 0; j < R.bufA.length; j++) {
-      const b = COLD * VOID_SHADES[(hash(j, 3, 5) * 4) | 0];
-      R.bufA[j] = pack((rgb[0] * b) | 0, (rgb[1] * b) | 0, (rgb[2] * b) | 0);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    const uniforms = {};
+    for (let k = 0; k < gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS); k++) {
+      const name = gl.getActiveUniform(prog, k).name.replace('[0]', '');
+      uniforms[name] = gl.getUniformLocation(prog, name);
     }
+    return { prog, uniforms };
   }
 
-  const COLD = 0.46;   // how bright cold static is, against the full layer colour
-  const VOID_SHADES = [1, 0.8, 0.62, 0.9];
-  const pack = (r, g, b) => 0xFF000000 | ((b > 255 ? 255 : b) << 16) | ((g > 255 ? 255 : g) << 8) | (r > 255 ? 255 : r);
-
-  function discOffsets(radius, salt) {
-    const off = new Int32Array(4096 * 2);
-    for (let k = 0, tries = 0; k < 4096; tries++) {
-      const dx = Math.round((hash(k, tries, salt) * 2 - 1) * radius);
-      const dy = Math.round((hash(tries, k, salt * 2) * 2 - 1) * radius);
-      if ((dx || dy) && dx * dx + dy * dy <= radius * radius) { off[k * 2] = dx; off[k * 2 + 1] = dy; k++; }
+  // A vertex buffer of floats, laid out as the named attributes in order.
+  function stream(gl, prog, layout) {
+    const vao = gl.createVertexArray(), buffer = gl.createBuffer();
+    gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    const stride = layout.reduce((n, [, size]) => n + size, 0) * 4;
+    let offset = 0;
+    for (const [name, size] of layout) {
+      const at = gl.getAttribLocation(prog, name);
+      gl.enableVertexAttribArray(at);
+      gl.vertexAttribPointer(at, size, gl.FLOAT, false, stride, offset);
+      offset += size * 4;
     }
-    return off;
+    gl.bindVertexArray(null);
+    return { vao, buffer };
   }
 
-  function hash(x, y, s) {
-    let h = (x * 374761393 + y * 668265263 + s * 1442695041) | 0;
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  function init(stage) {
+    const gl = stage.getContext('webgl2', { alpha: false, antialias: false, premultipliedAlpha: false });
+    if (!gl) throw new Error('this browser does not offer WebGL2');
+    R.stage = stage; R.gl = gl;
+    R.programs = {
+      step: program(gl, FULLSCREEN, STATIC_STEP),
+      show: program(gl, FULLSCREEN, STATIC_SHOW),
+      flake: program(gl, FLAKE_VERT, FLAKE_FRAG),
+      line: program(gl, LINE_VERT, LINE_FRAG),
+    };
+    R.blank = gl.createVertexArray();
+    const q = stream(gl, R.programs.flake.prog, [['aPos', 2], ['aLocal', 2], ['aTurn', 2], ['aLayer', 1], ['aEdge', 1], ['aGlow', 1]]);
+    R.quadVao = q.vao; R.quadBuffer = q.buffer;
+    const l = stream(gl, R.programs.line.prog, [['aPos', 2], ['aColour', 4]]);
+    R.lineVao = l.vao; R.lineBuffer = l.buffer;
+    R.cellsTex = gl.createTexture();
+    buildLayers('stylised');
   }
 
-  // ------------------------------------------------------------------- metal
+  // ------------------------------------------------------------------- layers
 
   function boxBlur(src, w, h, r) {
     const tmp = new Float32Array(w * h), out = new Float32Array(w * h), span = 2 * r + 1;
@@ -150,108 +228,172 @@ const Render = (() => {
     return out;
   }
 
-  function bakeSprites(px) {
-    R.spritePx = px; R.sprites = {}; R.radii = {}; R.stacks.clear();
+  // Turn the five drawings of a style into one texture: opacity becomes a
+  // height map (a tight blur for the bevel, a wide one for the body), and the
+  // height map's slope becomes the surface normal the light plays on.
+  function buildLayers(style) {
+    const gl = R.gl, px = TEX, half = px / 2;
+    const drawn = style === 'drawn';
     const scratch = document.createElement('canvas');
     scratch.width = scratch.height = px;
     const sg = scratch.getContext('2d', { willReadFrequently: true });
-    const half = px / 2;
+    const data = new Uint8Array(px * px * 4 * Chem.LAYERS.length);
+    R.radii[style] = {}; R.thumbs[style] = {};
 
-    for (const name of Chem.LAYERS) {
-      sg.clearRect(0, 0, px, px);
-      sg.drawImage(R.images[name], 0, 0, px, px);
+    Chem.LAYERS.forEach((name, layer) => {
+      if (drawn) { sg.clearRect(0, 0, px, px); sg.drawImage(R.images[name], 0, 0, px, px); }
+      else Shapes.draw(name, sg, px);
       const src = sg.getImageData(0, 0, px, px).data;
-      const base = LAYER_RGB[name];
-
-      // opacity -> height: a tight blur for the bevel, a wide one for the body
-      let hgt = new Float32Array(px * px);
-      for (let j = 0; j < px * px; j++) hgt[j] = src[j * 4 + 3] / 255;
+      const ink = RGB[name], inkLum = 0.299 * ink[0] + 0.587 * ink[1] + 0.114 * ink[2];
+      const alpha = new Float32Array(px * px);
+      for (let j = 0; j < px * px; j++) {
+        const a = src[j * 4 + 3] / 255;
+        alpha[j] = drawn ? 1 - Math.pow(1 - a, 1.25) : a;   // the brushwork is translucent; firm it up a little
+      }
       const r1 = Math.max(1, Math.round(px / 150));
-      const tight = boxBlur(boxBlur(hgt, px, px, r1), px, px, r1);
-      const wide = boxBlur(boxBlur(hgt, px, px, r1 * 3), px, px, r1 * 3);
-      const nx = new Float32Array(px * px), ny = new Float32Array(px * px), nz = new Float32Array(px * px);
-      const theta = new Float32Array(px * px);
-      const strength = px / 26;
+      const tight = boxBlur(boxBlur(alpha, px, px, r1), px, px, r1);
+      const wide = boxBlur(boxBlur(alpha, px, px, r1 * 3), px, px, r1 * 3);
+      const strength = px / 26, mix = drawn ? 0.35 : 0.2;
+      const thumb = sg.createImageData(px, px), base = layer * px * px * 4;
       let rIn = 1, rOut = 0;
       for (let y = 0, j = 0; y < px; y++) {
         for (let x = 0; x < px; x++, j++) {
           const xl = Math.max(0, x - 1), xr = Math.min(px - 1, x + 1);
           const yu = Math.max(0, y - 1), yd = Math.min(px - 1, y + 1);
-          const hx = 0.65 * (tight[y * px + xr] - tight[y * px + xl]) + 0.35 * (wide[y * px + xr] - wide[y * px + xl]);
-          const hy = 0.65 * (tight[yd * px + x] - tight[yu * px + x]) + 0.35 * (wide[yd * px + x] - wide[yu * px + x]);
+          const hx = (1 - mix) * (tight[y * px + xr] - tight[y * px + xl]) + mix * (wide[y * px + xr] - wide[y * px + xl]);
+          const hy = (1 - mix) * (tight[yd * px + x] - tight[yu * px + x]) + mix * (wide[yd * px + x] - wide[yu * px + x]);
           const ax = -hx * strength, ay = -hy * strength, len = Math.hypot(ax, ay, 1);
-          nx[j] = ax / len; ny[j] = ay / len; nz[j] = 1 / len;
-          theta[j] = Math.atan2(y + 0.5 - half, x + 0.5 - half);
-          if (src[j * 4 + 3] > 40) {
+          const nx = ax / len, ny = ay / len, nz = 1 / len, q = j * 4;
+          // shade: how the brush's own colour varies around the layer's ink (flat for the formal drawings)
+          const lum = 0.299 * src[q] + 0.587 * src[q + 1] + 0.114 * src[q + 2];
+          const shade = drawn && src[q + 3] > 8 ? Math.min(1, Math.max(0, lum / inkLum - 0.2)) : 1;
+          data[base + q] = 127.5 + 127.5 * nx; data[base + q + 1] = 127.5 + 127.5 * ny;
+          data[base + q + 2] = 255 * shade; data[base + q + 3] = 255 * alpha[j];
+          if (alpha[j] > 0.16) {
             const rr = Math.hypot(x + 0.5 - half, y + 0.5 - half) / half;
             if (rr < rIn) rIn = rr;
             if (rr > rOut) rOut = rr;
           }
-        }
-      }
-      R.radii[name] = { rIn: Math.max(0, rIn - 0.03), rOut: Math.min(1, rOut + 0.03) };
-
-      const frames = [];
-      for (let f = 0; f < LIGHT_FRAMES; f++) {
-        const phi = 2 * Math.PI * f / LIGHT_FRAMES;
-        const lx = Math.cos(phi) * 0.62, ly = Math.sin(phi) * 0.62, lz = 0.5;
-        const ll = Math.hypot(lx, ly, lz), Lx = lx / ll, Ly = ly / ll, Lz = lz / ll;
-        const hl = Math.hypot(Lx, Ly, Lz + 1), Hx = Lx / hl, Hy = Ly / hl, Hz = (Lz + 1) / hl;
-        const out = sg.createImageData(px, px), o = out.data;
-        for (let j = 0, q = 0; j < px * px; j++, q += 4) {
-          const a = src[q + 3] / 255;
-          if (a < 0.012) continue;
-          const diff = Math.max(0, nx[j] * Lx + ny[j] * Ly + nz[j] * Lz);
-          const nh = Math.max(0, nx[j] * Hx + ny[j] * Hy + nz[j] * Hz);
-          const spec = Math.pow(nh, 42);
-          // circular-brushed metal: two bright lobes that turn with the light
-          const c1 = Math.abs(Math.cos(theta[j] - phi)), s1 = Math.abs(Math.sin(theta[j] - phi));
-          const lobe = Math.pow(c1, 9) + 0.3 * Math.pow(s1, 26);
-          const body = 0.26 + 0.52 * diff + 0.5 * lobe;
-          const glint = 0.95 * spec + 0.34 * lobe * lobe;
-          for (let k = 0; k < 3; k++) {
-            const albedo = (0.7 * src[q + k] + 0.3 * base[k]) / 255;
-            const hot = albedo + (1 - albedo) * 0.78;
-            o[q + k] = Math.min(255, 255 * (albedo * body + hot * glint));
+          // the same lighting as the shader, once, under a fixed light, for the state map
+          const lit = Math.max(0, nx * -0.42 + ny * -0.55 + nz * 0.72);
+          const shine = Math.pow(Math.max(0, nx * -0.226 + ny * -0.297 + nz * 0.928), 40);
+          for (let c = 0; c < 3; c++) {
+            const k = ink[c] / 255 * (0.7 + 0.3 * shade);
+            const rim = 0.42 + 0.58 * ease(Math.min(1, Math.max(0, (alpha[j] - 0.2) / 0.6)));
+            thumb.data[q + c] = Math.min(255, 255 * rim * (k * (0.34 + 0.86 * lit) + (k + (1 - k) * 0.85) * shine));
           }
-          o[q + 3] = 255 * (1 - Math.pow(1 - a, 1.25));
+          thumb.data[q + 3] = 255 * alpha[j];
         }
-        const c = document.createElement('canvas');
-        c.width = c.height = px;
-        c.getContext('2d').putImageData(out, 0, 0);
-        frames.push(c);
       }
-      R.sprites[name] = frames;
-    }
+      R.radii[style][name] = { rIn: Math.max(0, rIn - 0.03), rOut: Math.min(1, rOut + 0.03) };
+      const c = document.createElement('canvas');
+      c.width = c.height = px;
+      c.getContext('2d').putImageData(thumb, 0, 0);
+      R.thumbs[style][name] = c;
+    });
+
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, px, px, Chem.LAYERS.length, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    R.layerTex[style] = tex;
   }
 
-  // ---------------------------------------------------------------- the buzz
-
-  function paint(entry, layers, shades) {
-    for (let k = 0; k < 4; k++) {
-      const rgb = LAYER_RGB[layers[k % layers.length]];
-      const shade = shades ? shades[k] : k < layers.length ? 1 : 0.62;   // repeats come back darker
-      for (let c = 0; c < 3; c++) {
-        R.cold[entry * 12 + k * 3 + c] = rgb[c] * shade * COLD;
-        R.glow[entry * 12 + k * 3 + c] = (rgb[c] * 0.74 + (255 - rgb[c]) * 0.1) * (0.55 + 0.45 * shade);
-      }
-    }
+  // 'stylised' (the formal drawings) or 'drawn' (the hand-drawn cut-outs).
+  function setStyle(style) {
+    if (!R.layerTex[style]) buildLayers(style);
+    R.style = style;
   }
 
-  // Before each frame: how hot each heat cell is, which particle (if any) each
-  // cell takes its colour from, and the four colours each particle offers.
+  // ---------------------------------------------------------------- geometry
+
+  // The vessel is measured in spacings; this picks how many screen pixels one
+  // spacing is. There is no grid: particles sit wherever the vessel put them.
+  function layout(density) {
+    const gl = R.gl;
+    R.W = innerWidth; R.H = innerHeight;
+    R.dpr = Math.min(2, window.devicePixelRatio || 1);
+    R.unit = Math.max(64, Math.min(R.W, R.H) / density);
+    R.fw = R.stage.width = Math.round(R.W * R.dpr);
+    R.fh = R.stage.height = Math.round(R.H * R.dpr);
+
+    // two copies of the static, one read while the other is written
+    if (R.field) for (const f of R.field) { gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fbo); }
+    R.field = [0, 1].map(() => {
+      const tex = gl.createTexture(), fbo = gl.createFramebuffer();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, R.fw, R.fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      return { tex, fbo };
+    });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    R.flip = 0;
+    return { width: R.W / R.unit, height: R.H / R.unit };
+  }
+
+  // Tie the static to a vessel, and start it as the one colour everything begins in.
+  function bind(sim) {
+    const gl = R.gl;
+    R.cells = new Uint8Array(sim.gw * 4 * sim.gh * 4);
+    R.owner = new Int16Array(sim.gw * sim.gh);
+    R.ownerDist = new Float32Array(sim.gw * sim.gh);
+    gl.bindTexture(gl.TEXTURE_2D, R.cellsTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sim.gw * 4, sim.gh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    flood();
+  }
+
+  // Re-seed every pixel on the next frame.
+  function flood() { R.flood = true; }
+
+  // ---------------------------------------------------------------- per frame
+
+  const ease = p => p * p * (3 - 2 * p);
+
+  // The one light. It swings from one side to the other and back along a
+  // parabola overhead — highest in the middle, lowest at the ends — easing at
+  // each end, the way a pendulum does.
+  function lightAt(seconds) {
+    const u = Math.sin(6.2831853 * seconds / LIGHT_SECONDS);     // -1 .. 1 along the arc
+    const x = 0.7 * u, y = -(0.12 + 0.55 * (1 - u * u)), z = 0.62;
+    const len = Math.hypot(x, y, z);
+    return [x / len, y / len, z / len];
+  }
+
+  // Where the soft edge of a transition is, as a fraction of the sprite's
+  // half-size. Positive: centre -> out. Negative: out -> in.
+  function waveRadius(t, progress) {
+    let rIn = 1, rOut = 0;
+    const changing = t.from.mask ^ t.to.mask, radii = R.radii[R.style];
+    Chem.LAYERS.forEach((name, bit) => {
+      if (!(changing >> bit & 1)) return;
+      rIn = Math.min(rIn, radii[name].rIn);
+      rOut = Math.max(rOut, radii[name].rOut);
+    });
+    rIn -= SOFT; rOut += SOFT;   // start fully hidden, end fully shown
+    const p = ease(progress);
+    return t.sign > 0 ? rIn + (rOut - rIn) * p : rOut + (rIn - rOut) * p;
+  }
+
+  // Which particle (if any) each heat cell takes its colours from, and how hot
+  // it is. Written into the small texture the static shader reads.
   function tune(sim) {
-    const { gw, gh, cap } = sim, cell = Sim.CELL;
-    for (let c = 0; c < R.hot.length; c++) {
-      R.hot[c] = Math.min(1, sim.heat[c] / (cell * cell) / Chem.HEAT_CAPACITY / HOT_T);
-    }
+    const { gw, gh, cap } = sim, cell = Sim.CELL, cells = R.cells;
     R.owner.fill(-1); R.ownerDist.fill(Infinity);
-    paint(cap, sim.origin.layers, VOID_SHADES);
     for (let i = 0; i < cap; i++) {
       const t = sim.trans[i];
       if (sim.absent[i] && !t) continue;
       const coming = t && t.from === Sim.VOID, going = t && t.to === Sim.VOID;
-      paint(i, going ? t.from.layers : t ? t.to.layers : Chem.STATES[sim.state[i]].layers);
       // its colour reaches as far as it does, growing in and shrinking out with it
       const there = coming ? ease(sim.progress[i]) : going ? 1 - ease(sim.progress[i]) : 1;
       const reach = 0.6 * sim.size[i] * there;
@@ -264,143 +406,139 @@ const Render = (() => {
         }
       }
     }
-  }
-
-  function stepField(sim) {
-    tune(sim);
-    const { fw, fh, bufA, bufB, cellOf, OFF, JIT, owner, hot, cold, glow } = R;
-    const ground = sim.cap;
-    const frame = R.frame++;
-    const steal = RESEED + STEAL;
-    for (let y = 0, i = 0; y < fh; y++) {
-      for (let x = 0; x < fw; x++, i++) {
-        let h = (x * 374761393 + y * 668265263 + frame * 1442695041) | 0;
-        h = Math.imul(h ^ (h >>> 13), 1274126177);
-        h = (h ^ (h >>> 16)) >>> 0;
-        const u = h / 4294967296;
-        if (u < RESEED) {
-          const j = (h >>> 2) & 4095;
-          let sx = x + JIT[j * 2], sy = y + JIT[j * 2 + 1];
-          if (sx < 0) sx = 0; else if (sx >= fw) sx = fw - 1;
-          if (sy < 0) sy = 0; else if (sy >= fh) sy = fh - 1;
-          const c = cellOf[sy * fw + sx], o = owner[c], w = hot[c];
-          const p = (o < 0 ? ground : o) * 12 + (h & 3) * 3;
-          bufB[i] = pack((cold[p] + (glow[p] - cold[p]) * w) | 0,
-                         (cold[p + 1] + (glow[p + 1] - cold[p + 1]) * w) | 0,
-                         (cold[p + 2] + (glow[p + 2] - cold[p + 2]) * w) | 0);
-        } else if (u < steal) {
-          const j = (((u - RESEED) / STEAL * 4096) | 0) & 4095;
-          let sx = x + OFF[j * 2], sy = y + OFF[j * 2 + 1];
-          if (sx < 0) sx = 0; else if (sx >= fw) sx = fw - 1;
-          if (sy < 0) sy = 0; else if (sy >= fh) sy = fh - 1;
-          bufB[i] = bufA[sy * fw + sx];
-        } else {
-          bufB[i] = bufA[i];
-        }
+    for (let c = 0; c < gw * gh; c++) {
+      const i = R.owner[c];
+      let layers = sim.origin.layers;                 // bare ground keeps the starting colour
+      if (i >= 0) {
+        const t = sim.trans[i];
+        layers = t && t.to === Sim.VOID ? t.from.layers : t ? t.to.layers : Chem.STATES[sim.state[i]].layers;
+      }
+      const hot = 255 * Math.min(1, sim.heat[c] / (cell * cell) / Chem.HEAT_CAPACITY / HOT_T);
+      for (let k = 0; k < 4; k++) {
+        const rgb = DEEP[layers[k % layers.length]], q = (c * 4 + k) * 4;
+        cells[q] = rgb[0]; cells[q + 1] = rgb[1]; cells[q + 2] = rgb[2]; cells[q + 3] = hot;
       }
     }
-    R.bufA = bufB; R.bufB = bufA;
   }
 
-  function drawField() {
-    new Uint32Array(R.img.data.buffer).set(R.bufA);
-    R.fctx.putImageData(R.img, 0, 0);
+  function grow(array, floats) {
+    return array.length >= floats ? array : new Float32Array(Math.ceil(floats * 1.5));
   }
 
-  // --------------------------------------------------------------- the flakes
-
-  const ease = p => p * p * (3 - 2 * p);
-
-  // Where the soft edge of a transition is, as a fraction of the sprite's
-  // half-size. Positive: centre -> out. Negative: out -> in.
-  function waveRadius(t, progress) {
-    let rIn = 1, rOut = 0;
-    const changing = t.from.mask ^ t.to.mask;
-    Chem.LAYERS.forEach((name, bit) => {
-      if (!(changing >> bit & 1)) return;
-      rIn = Math.min(rIn, R.radii[name].rIn);
-      rOut = Math.max(rOut, R.radii[name].rOut);
-    });
-    rIn -= SOFT; rOut += SOFT;   // start fully hidden, end fully shown
-    const p = ease(progress);
-    return t.sign > 0 ? rIn + (rOut - rIn) * p : rOut + (rIn - rOut) * p;
-  }
-
-  // One light angle of one layer, cross-faded into the next angle.
-  function drawFrames(ctx, frameAt, light, x, y, size) {
-    const f = light * LIGHT_FRAMES, f0 = Math.floor(f) % LIGHT_FRAMES, mix = f - Math.floor(f);
-    ctx.drawImage(frameAt(f0), x, y, size, size);
-    if (mix > 0.03) {
-      ctx.globalAlpha = mix;
-      ctx.drawImage(frameAt((f0 + 1) % LIGHT_FRAMES), x, y, size, size);
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  function drawLayer(ctx, name, light, x, y, size) {
-    drawFrames(ctx, f => R.sprites[name][f], light, x, y, size);
-  }
-
-  // A resting state is drawn from a pre-stacked sprite, built the first time
-  // that state is seen under that light angle.
-  function stackSprite(state, f) {
-    const key = state.index * LIGHT_FRAMES + f;
-    let c = R.stacks.get(key);
-    if (!c) {
-      c = document.createElement('canvas');
-      c.width = c.height = R.spritePx;
-      const g = c.getContext('2d');
-      for (const name of state.layers) g.drawImage(R.sprites[name][f], 0, 0);
-      R.stacks.set(key, c);
-    }
-    return c;
-  }
-
-  function drawFlakes(sim, seconds) {
-    const { ctx, dpr, unit } = R;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, R.flakes.width, R.flakes.height);
+  // One quad per layer per particle, bottom layer first.
+  function buildQuads(sim) {
+    const radii = R.radii[R.style];
+    R.quads = grow(R.quads, sim.cap * Chem.LAYERS.length * 54);
+    const v = R.quads, sx = 2 * R.unit / R.W, sy = 2 * R.unit / R.H;
+    let n = 0;
     for (let i = 0; i < sim.cap; i++) {
       const t = sim.trans[i];
       if (sim.absent[i] && !t) continue;
-      const mx = sim.x[i] * unit, my = sim.y[i] * unit;
-      const size = unit * FLAKE_SIZE * sim.size[i], half = size / 2;
-      const cos = Math.cos(sim.turn[i]) * dpr, sin = Math.sin(sim.turn[i]) * dpr;
-      ctx.setTransform(cos, sin, -sin, cos, mx * dpr, my * dpr);   // each sits at its own angle
-      // the light sweeps across the vessel, so neighbours glint in turn
-      const light = (seconds / LIGHT_SECONDS + sim.x[i] * 0.045 + sim.y[i] * 0.03) % 1;
-      if (!t) {
-        const state = Chem.STATES[sim.state[i]];
-        drawFrames(ctx, f => stackSprite(state, f), light, -half, -half, size);
-        continue;
+      const cos = Math.cos(sim.turn[i]), sin = Math.sin(sim.turn[i]);
+      const half = FLAKE_SIZE * sim.size[i] / 2;
+      const glow = sim.crystal[i] * Sim.pulse(sim, i) * Math.min(1, sim.bank[i]);
+      const mask = t ? t.from.mask | t.to.mask : Chem.STATES[sim.state[i]].mask;
+      const moving = t ? t.from.mask ^ t.to.mask : 0;
+      const edge = t ? waveRadius(t, sim.progress[i]) : 9;
+      for (let layer = 0; layer < Chem.LAYERS.length; layer++) {
+        if (!(mask >> layer & 1)) continue;
+        const e = moving >> layer & 1 ? edge : 9;       // 9: far outside the sprite, so fully shown
+        for (const [lx, ly] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+          const px = sim.x[i] + half * (lx * cos - ly * sin), py = sim.y[i] + half * (lx * sin + ly * cos);
+          v[n++] = px * sx - 1; v[n++] = 1 - py * sy;
+          v[n++] = lx; v[n++] = ly; v[n++] = cos; v[n++] = sin;
+          v[n++] = layer; v[n++] = e; v[n++] = glow;
+        }
       }
-      // Layers on the move fade through a soft edge that travels outwards or
-      // inwards. They are gathered on a scratch canvas, masked, then laid
-      // down, so they keep their place in the stack.
-      const both = t.from.mask & t.to.mask, any = t.from.mask | t.to.mask;
-      const edge = waveRadius(t, sim.progress[i]);
-      const mg = R.maskCtx, px = R.spritePx;
-      let gathering = false;
-      const lay = () => {
-        if (!gathering) return;
-        const c = px / 2;
-        const fade = mg.createRadialGradient(c, c, Math.max(0, edge - SOFT) * c, c, c, Math.max(0.001, edge + SOFT) * c);
-        fade.addColorStop(0, 'rgba(0,0,0,1)'); fade.addColorStop(1, 'rgba(0,0,0,0)');
-        mg.globalCompositeOperation = 'destination-in';
-        mg.fillStyle = fade; mg.fillRect(0, 0, px, px);
-        mg.globalCompositeOperation = 'source-over';
-        ctx.drawImage(R.mask, -half, -half, size, size);
-        gathering = false;
-      };
-      Chem.LAYERS.forEach((name, bit) => {
-        if (!(any >> bit & 1)) return;
-        if (both >> bit & 1) { lay(); drawLayer(ctx, name, light, -half, -half, size); return; }
-        if (!gathering) { mg.clearRect(0, 0, px, px); gathering = true; }
-        mg.drawImage(R.sprites[name][Math.floor(light * LIGHT_FRAMES) % LIGHT_FRAMES], 0, 0);   // one light angle is enough mid-move
-      });
-      lay();
     }
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    return n / 9;
+  }
+
+  // A thin bond between every two crystal members close enough to count as
+  // neighbours: deep indigo at rest, flashing white as their pulse passes.
+  function buildBonds(sim) {
+    const reach = Sim.CRYSTAL_RADIUS, sx = 2 * R.unit / R.W, sy = 2 * R.unit / R.H;
+    const thin = 0.9 / R.unit;                        // half a line's width at rest, in spacings
+    let n = 0;
+    const members = [];
+    for (let i = 0; i < sim.cap; i++) if (!sim.absent[i] && sim.crystal[i] > 0.05) members.push(i);
+    R.lines = grow(R.lines, members.length * 8 * 36);
+    const v = R.lines;
+    for (let a = 0; a < members.length; a++) {
+      for (let b = a + 1; b < members.length; b++) {
+        const i = members[a], j = members[b];
+        const dx = sim.x[j] - sim.x[i], dy = sim.y[j] - sim.y[i], d = Math.hypot(dx, dy);
+        if (d > reach || d < 1e-6 || n + 36 > v.length) continue;
+        const beat = Math.max(Sim.pulse(sim, i), Sim.pulse(sim, j)) * Math.min(1, sim.bank[i] + sim.bank[j]);
+        const alpha = Math.min(sim.crystal[i], sim.crystal[j]) * (0.62 + 0.3 * beat);
+        const wide = thin * (1 + 1.2 * beat);
+        const ox = -dy / d * wide, oy = dx / d * wide;
+        const red = (0.16 + 0.84 * beat) * alpha, green = (0.1 + 0.9 * beat) * alpha, blue = (0.34 + 0.66 * beat) * alpha;
+        for (const [end, side] of [[0, -1], [1, -1], [1, 1], [0, -1], [1, 1], [0, 1]]) {
+          v[n++] = (sim.x[i] + dx * end + ox * side) * sx - 1; v[n++] = 1 - (sim.y[i] + dy * end + oy * side) * sy;
+          v[n++] = red; v[n++] = green; v[n++] = blue; v[n++] = alpha;   // premultiplied
+        }
+      }
+    }
+    return n / 6;
+  }
+
+  // Step the static, then draw it, the bonds and the snowflakes.
+  function draw(sim, seconds, stepping) {
+    const gl = R.gl, P = R.programs;
+    gl.viewport(0, 0, R.fw, R.fh);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(R.blank);
+
+    if (stepping || R.flood) {
+      tune(sim);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, R.cellsTex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sim.gw * 4, sim.gh, gl.RGBA, gl.UNSIGNED_BYTE, R.cells);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, R.field[R.flip].tex);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, R.field[1 - R.flip].fbo);
+      const u = P.step.uniforms;
+      gl.useProgram(P.step.prog);
+      gl.uniform1i(u.uPrev, 0); gl.uniform1i(u.uCells, 1);
+      gl.uniform2i(u.uSize, R.fw, R.fh); gl.uniform2i(u.uGrid, sim.gw, sim.gh);
+      gl.uniform1f(u.uCellPx, Sim.CELL * R.unit * R.dpr);
+      gl.uniform1f(u.uStealRadius, Math.max(3, 0.16 * R.unit * R.dpr));
+      gl.uniform1f(u.uSmear, 0.2 * R.unit * R.dpr);
+      gl.uniform1f(u.uReseed, R.flood ? 1 : RESEED); gl.uniform1f(u.uSteal, STEAL);
+      gl.uniform1ui(u.uFrame, R.frame++);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      R.flip = 1 - R.flip; R.flood = false;
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, R.field[R.flip].tex);
+    gl.useProgram(P.show.prog);
+    gl.uniform1i(P.show.uniforms.uField, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);     // everything is premultiplied
+
+    const bonds = buildBonds(sim);
+    if (bonds) {
+      gl.useProgram(P.line.prog);
+      gl.bindVertexArray(R.lineVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.lineBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, R.lines.subarray(0, bonds * 6), gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, bonds);
+    }
+
+    const verts = buildQuads(sim);
+    if (verts) {
+      const u = P.flake.uniforms;
+      gl.useProgram(P.flake.prog);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
+      gl.uniform1i(u.uLayers, 0);
+      gl.uniform3fv(u.uLight, lightAt(seconds));
+      gl.uniform3fv(u.uInk, Chem.LAYERS.flatMap(name => RGB[name].map(c => c / 255)));
+      gl.bindVertexArray(R.quadVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.quadBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, R.quads.subarray(0, verts * 9), gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, verts);
+    }
+    gl.bindVertexArray(null);
   }
 
   // screen px -> vessel coordinates, in spacings
@@ -478,7 +616,7 @@ const Render = (() => {
       const [x, y] = spot(s.id);
       g.fillStyle = 'rgba(3,3,6,1)';
       g.beginPath(); g.arc(x, y, node * 0.5, 0, 2 * Math.PI); g.fill();
-      for (const name of s.layers) g.drawImage(R.sprites[name][2], x - node / 2, y - node / 2, node, node);
+      for (const name of s.layers) g.drawImage(R.thumbs[R.style][name], x - node / 2, y - node / 2, node, node);
       g.font = `${font}px ${mono}`; g.textAlign = 'center';
       g.fillStyle = '#ecebf4';
       g.fillText(s.name, x, y + node / 2 + font * 0.9);
@@ -511,5 +649,5 @@ const Render = (() => {
     return y;
   }
 
-  return { loadImages, layout, bind, flood, stepField, drawField, drawFlakes, drawMap, toVessel, R };
+  return { loadImages, init, layout, bind, flood, draw, drawMap, setStyle, toVessel, lightAt, R };
 })();

@@ -8,8 +8,7 @@
   const SPARK_AFTER = 1.5;   // seconds between the last particle appearing and the spark
   const TICK = 1 / 60;
 
-  const field = document.getElementById('field');
-  const flakes = document.getElementById('flakes');
+  const stage = document.getElementById('stage');
   const map = document.getElementById('map');
   const status = document.getElementById('status');
   const mapButton = document.getElementById('map-button');
@@ -20,7 +19,7 @@
   let fps = 60;
 
   function build() {
-    const vessel = Render.layout(field, flakes, density);
+    const vessel = Render.layout(density);
     sim = Sim.create(vessel.width, vessel.height, seed++);
     Render.bind(sim);
     readyAt = -1; owed = 0;
@@ -28,7 +27,7 @@
 
   function restart() {
     Sim.sow(sim);
-    Render.flood(sim);
+    Render.flood();
     readyAt = -1; owed = 0;
   }
 
@@ -49,7 +48,6 @@
         sim.bursting = true;
       }
     }
-    Render.stepField(sim);
   }
 
   function frame(now) {
@@ -57,8 +55,7 @@
     fps = fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
     if (sim) {
       if (!paused) advance(dt);
-      Render.drawField();
-      Render.drawFlakes(sim, seconds);
+      Render.draw(sim, seconds, !paused);
       if (!map.hidden) Render.drawMap(map, sim);
     }
     requestAnimationFrame(frame);
@@ -71,8 +68,10 @@
     const p = Sim.population(sim);
     const phase = paused ? 'paused' : sim.emerging ? `${sim.origin.name} appearing`
       : !sim.bursting ? 'waiting for the spark' : 'reacting';
+    let members = 0;
+    for (let i = 0; i < sim.cap; i++) if (!sim.absent[i] && sim.crystal[i] > 0.5) members++;
     status.textContent = `${phase}  ·  ${p.alive} snowflakes  ·  ${p.meanLayers.toFixed(1)} layers each  ·  ` +
-      `${p.busy} changing  ·  heat ${heat.toFixed(0)} q  ·  ${Math.round(fps)} fps`;
+      `${members} crystallised  ·  ${p.busy} changing  ·  heat ${heat.toFixed(0)} q  ·  ${Math.round(fps)} fps`;
   }
 
   function toggleMap() {
@@ -82,7 +81,7 @@
     document.body.classList.toggle('mapping', !map.hidden);
   }
 
-  flakes.addEventListener('pointerdown', e => { if (map.hidden) sparkAt(e.clientX, e.clientY); });
+  stage.addEventListener('pointerdown', e => { if (map.hidden) sparkAt(e.clientX, e.clientY); });
   map.addEventListener('pointerdown', toggleMap);
   mapButton.addEventListener('click', toggleMap);
   restartButton.addEventListener('click', restart);
@@ -94,6 +93,7 @@
     else if (k === 'escape' && !map.hidden) toggleMap();
     else if (k === 'r') restart();
     else if (k === 'h') document.body.classList.toggle('bare');
+    else if (k === 'd') Render.setStyle(Render.R.style === 'drawn' ? 'stylised' : 'drawn');
     else if (k === '=' || k === '+') { density = Math.min(12, density + 0.8); build(); }
     else if (k === '-') { density = Math.max(3.4, density - 0.8); build(); }
   });
@@ -102,6 +102,7 @@
   addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(build, 160); });
 
   Render.loadImages().then(() => {
+    Render.init(stage);
     build();
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) paused = true;
     setInterval(describe, 250); describe();

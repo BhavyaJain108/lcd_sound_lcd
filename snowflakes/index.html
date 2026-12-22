@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <title>Snowflake chain reaction</title>
-<meta name="claude:search" content="A full-screen generative animation of hand-drawn metallic snowflakes scattered over buzzing pixel static. It starts as one colour, snowflakes appear, and energy makes them grow layers, shed them and throw off new snowflakes in chain reactions that never settle. Click anywhere to send in energy, and open the state map to see every state with the energy it stores and its activation energies. Colours are green, purple, lilac and yellow.">
+<meta name="claude:search" content="A full-screen generative animation of stylised metallic snowflakes scattered over fine pixel static. It starts as one colour, small snowflakes appear, and energy makes them grow layers, shed them and throw off new snowflakes in chain reactions that never settle, while crowded patches crystallise and pulse. Click anywhere to send in energy, and open the state map to see every state with the energy it stores. One light swings slowly overhead; colours run from green, purple and yellow through pastels to white.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  /* One dark world, by choice: two stacked full-bleed canvases, a quiet mono HUD in the corners. */
+  /* One world, by choice: a full-bleed canvas, a quiet mono HUD in the corners. */
   :root {
     color-scheme: dark;
     --void: #020203;
-    --panel: rgba(8, 8, 12, 0.62);
+    --panel: rgba(8, 8, 12, 0.72);
     --text: #8d8c9b;
     --text-strong: #ecebf4;
     --line: rgba(200, 200, 215, 0.22);
@@ -19,17 +19,17 @@
   }
   html, body { margin: 0; height: 100%; background: var(--void); overflow: hidden; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-  #field { image-rendering: pixelated; }
-  #flakes { cursor: crosshair; touch-action: none; }
+  #stage { cursor: crosshair; touch-action: none; }
   #map { cursor: pointer; }
   #map[hidden] { display: none; }
 
-  .hud { position: fixed; font: 11px/1.7 var(--font-ui); letter-spacing: 0.06em; color: var(--text); }
-  #status { left: 16px; bottom: 12px; right: 16px; pointer-events: none; user-select: none;
-            text-shadow: 0 0 6px var(--void), 0 0 2px var(--void); }
+  .hud { position: fixed; font: 11px/1.7 var(--font-ui); letter-spacing: 0.06em; color: var(--text-strong); }
+  /* the static runs from deep colour to white, so text sits on its own dark chip */
+  #status, #hint { pointer-events: none; user-select: none; background: var(--panel);
+                   padding: 2px 9px; border-radius: 6px; }
+  #status { left: 16px; bottom: 12px; max-width: calc(100% - 50px); }
+  #hint { left: 16px; top: 14px; }
   #controls { right: 16px; top: 14px; display: flex; gap: 8px; align-items: center; }
-  #hint { left: 16px; top: 14px; pointer-events: none; user-select: none;
-          text-shadow: 0 0 6px var(--void), 0 0 2px var(--void); }
   button { font: inherit; letter-spacing: inherit; color: var(--text-strong); background: var(--panel);
            border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; cursor: pointer; }
   button:hover { border-color: var(--text); }
@@ -38,8 +38,7 @@
 </style>
 </head>
 <body>
-<canvas id="field"></canvas>
-<canvas id="flakes" aria-label="Snowflake chain reaction. Click to send energy in."></canvas>
+<canvas id="stage" aria-label="Snowflake chain reaction. Click to send energy in."></canvas>
 <canvas id="map" hidden aria-label="Map of every state and transition"></canvas>
 <div id="hint" class="hud">Click anywhere to send energy in</div>
 <div id="controls" class="hud">
@@ -48,6 +47,7 @@
 </div>
 <div id="status" class="hud" role="status"></div>
 <script src="layers.js"></script>
+<script src="shapes.js"></script>
 <script src="chemistry.js"></script>
 <script src="sim.js"></script>
 <script src="render.js"></script>

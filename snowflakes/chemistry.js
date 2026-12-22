@@ -74,7 +74,7 @@ const Chem = (() => {
   // Kinetics.
   const MIN_FULL_SECONDS = 3;                    // simplest -> full can never be faster
   const LAYER_SECONDS = MIN_FULL_SECONDS / (LAYERS.length - 1);  // one layer in or out
-  const ATTEMPT_HZ = 1.2;                          // how often a ready state tries the hill
+  const ATTEMPT_HZ = 0.9;                          // how often a ready state tries the hill
   const HEAT_CAPACITY = 1.5;                     // q of heat per unit of temperature
   const EFFICIENCY = 0.85;                       // share of stored energy a shed layer gives back
   const DECAY_HZ = 0.05;                         // how often a full snowflake sheds unprompted

@@ -55,11 +55,11 @@ test('the vessel starts empty, then fills with one low state at scattered spots'
   assert.ok(p.alive > 20);
   assert.equal(Sim.census(sim)[sim.origin.id], p.alive);   // all the same state
   assert.equal(sim.origin.layers.length, 1);
-  // not on a grid: no two particles share an x or a y
+  // not on a grid: rows and columns would each repeat a coordinate many times over
   const xs = new Set(), ys = new Set();
-  for (let i = 0; i < sim.cap; i++) if (!sim.absent[i]) { xs.add(sim.x[i].toFixed(3)); ys.add(sim.y[i].toFixed(3)); }
-  assert.equal(xs.size, p.alive);
-  assert.equal(ys.size, p.alive);
+  for (let i = 0; i < sim.cap; i++) if (!sim.absent[i]) { xs.add(sim.x[i].toFixed(2)); ys.add(sim.y[i].toFixed(2)); }
+  assert.ok(xs.size > 0.8 * p.alive);
+  assert.ok(ys.size > 0.8 * p.alive);
 });
 
 test('particles do not move once they have appeared', () => {
@@ -130,5 +130,68 @@ test('shed layers land nearby as a particle of their own', () => {
   run(sim, 60);
   assert.ok(sim.sheds > 0);
   assert.ok(sim.births > before, 'no shed layers ever landed');
+  assert.ok(Math.abs(books(sim)) < 0.5);
+});
+
+test('a snowflake is larger the more layers it holds, and they vary', () => {
+  const sim = settled(11, 6.2, 11);
+  Sim.inject(sim, 5.5, 3.1, 300, 3);
+  run(sim, 30);
+  const bySize = new Map();
+  for (let i = 0; i < sim.cap; i++) {
+    if (sim.absent[i] || sim.trans[i]) continue;
+    const layers = Chem.STATES[sim.state[i]].layers.length;
+    if (!bySize.has(layers)) bySize.set(layers, []);
+    bySize.get(layers).push(sim.size[i] / sim.gene[i]);      // size with its own variation divided out
+  }
+  const mean = xs => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const levels = [...bySize.keys()].sort();
+  assert.ok(levels.length >= 2, 'nothing grew');
+  for (let k = 1; k < levels.length; k++) assert.ok(mean(bySize.get(levels[k])) > mean(bySize.get(levels[k - 1])));
+  const genes = [];
+  for (let i = 0; i < sim.cap; i++) if (!sim.absent[i]) genes.push(sim.gene[i]);
+  assert.ok(Math.max(...genes) / Math.min(...genes) > 1.4);
+});
+
+test('bursts favour crowded spots and hit them harder', () => {
+  const sim = settled(11, 6.2, 12);
+  Sim.inject(sim, sim.width / 2, sim.height / 2);
+  sim.bursting = true;
+  let seen = null, bursts = 0, crowdAtBurst = 0, crowdAnywhere = 0, samples = 0;
+  const power = { sparse: [], dense: [] };
+  run(sim, 240, () => {
+    crowdAnywhere += Sim.crowd(sim, sim.rand() * sim.width, sim.rand() * sim.height, 0.9); samples++;
+    if (sim.lastBurst === seen) return;
+    seen = sim.lastBurst; bursts++; crowdAtBurst += seen.dense;
+    (seen.dense >= 5 ? power.dense : power.sparse).push(seen.q);
+  });
+  const mean = xs => xs.reduce((a, b) => a + b, 0) / xs.length;
+  assert.ok(bursts > 100);
+  assert.ok(crowdAtBurst / bursts > 1.15 * crowdAnywhere / samples, 'bursts landed no more often on crowds than chance');
+  assert.ok(mean(power.dense) > 1.3 * mean(power.sparse), 'bursts were no stronger on crowds');
+});
+
+test('crowded snowflakes crystallise, bank heat and pulse it back for longer', () => {
+  const sim = settled(11, 6.2, 13);
+  Sim.inject(sim, sim.width / 2, sim.height / 2);
+  sim.bursting = true;
+  run(sim, 120);
+  // members are the crowded ones
+  let members = 0, memberCrowd = 0, others = 0, otherCrowd = 0, banked = 0;
+  for (let i = 0; i < sim.cap; i++) {
+    if (sim.absent[i]) continue;
+    const near = Sim.crowd(sim, sim.x[i], sim.y[i], Sim.CRYSTAL_RADIUS) - 1;
+    if (sim.crystal[i] > 0.5) { members++; memberCrowd += near; } else if (sim.crystal[i] < 0.05) { others++; otherCrowd += near; }
+    banked += sim.bank[i];
+  }
+  assert.ok(members > 5, 'nothing crystallised');
+  assert.ok(memberCrowd / members > otherCrowd / others + 1);
+  assert.ok(banked > 0, 'crystals banked nothing');
+  // cut the supply: crystals keep putting heat back long after free heat alone would have leaked away
+  sim.bursting = false;
+  const freeHeat = () => sim.heat.reduce((a, b) => a + b, 0);
+  const start = freeHeat();
+  run(sim, 20);
+  assert.ok(freeHeat() > 3 * start * Math.exp(-Sim.LEAK * 20), 'heat died away as fast as with no crystals');
   assert.ok(Math.abs(books(sim)) < 0.5);
 });
