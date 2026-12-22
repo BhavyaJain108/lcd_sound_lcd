@@ -133,8 +133,13 @@ complex without being fed.
   runs there were three to eight at a time, the largest between about 25 and 150
   snowflakes depending on the run, with roughly 40% of the vessel within reach of a
   snowflake and never more than 54%.
-- **Size.** A snowflake's size is its own variation (0.7 to 1.3) times
-  `0.4 + 0.15` per layer, so a single layer is about half the size of a full one.
+- **Hardening.** A snowflake at rest sets harder the more solid it is: fully in a
+  crystal, or holding many layers, it takes about 30 s. The harder set, the less
+  it reacts. Fully set it is rock: for 15 to 45 s it does not grow, shed,
+  evaporate or kindle, and its grain stops buzzing. Then it crumbles back to an
+  ordinary snowflake and is slow to set again. About a fifth are rock at a time.
+- **Size.** A snowflake's size is its own scale times `0.4 + 0.15` per layer. Most
+  scales are near 0.7 to 1; about one in ten is over 2, and the largest are 2.6.
 - One layer takes 0.75 s to come in or go out, so the shortest route from any single
   layer to the full snowflake (four layers) takes exactly 3 s.
 
@@ -189,22 +194,23 @@ empty ground). Seeds run from a deepened version of the layer's colour through
 lighter pastels to white, never darker, and paler where the heat is, so energy can
 be seen moving.
 
-The snowflakes are made of the same grain as the static rather than drawn over it
-(the brief's metallic finish was dropped in favour of this). Before a drawing is
-used it is weathered: the strokes are blurred into a soft body well under full
-strength, that body is eaten into by clumpy and gritty noise, and a wide halo around
-it is sown with loose specks that thin outwards. Each snowflake then breaks that
-into its own triangular facets. Every screen pixel inside one is a grain of its
-layer's colour, deeper than the static's, re-rolled every few frames. What shows is
-a small, jagged, rock-like clump forming out of the static and dissolving back.
+The snowflakes are the static's own grain, lifted out of the haze (the brief's
+metallic finish was dropped in favour of this). Their grains come from the same
+range as the background's: the colour, pastels, white. What changes across a
+snowflake is only how many grains are there and how solid they are. Along the centre
+of a stroke, furthest from any edge, every pixel is a grain and every grain is the
+solid colour; towards the edge they thin out and pale until they are the background
+again. Before a drawing is used it is also weathered (blurred, eaten into by noise,
+a thin scatter of specks around it), and each snowflake breaks that into its own
+triangular facets. A snowflake tints only the ground directly under its centre, so
+there is no pool of its colour around it.
 
-The light is sunlight through rippling water. The surface is six slow plane waves;
-where it bends neighbouring rays together, bright threads form and drift across.
-They show only where they cross a snowflake; the bare static does not catch them.
-The same ripple tilts the direction the light comes from, so the paler side of each
-clump shifts gently rather than sweeping. Layers
-come and go through a soft edge that travels outwards or inwards. Crystals are not
-outlined; they show only as the static around them pulsing paler.
+The light is not laid over the picture. Each layer's opacity is treated as a height
+map, and a slope that faces the light catches a faint glint; flat ground and the
+bare static catch nothing. The light comes through rippling water (six slow plane
+waves tilt its direction from place to place), so the glints wander rather than
+sweep. Layers come and go through a soft edge that travels outwards or inwards.
+Crystals are not outlined; they show only as the static around them pulsing paler.
 
 ## Files
 

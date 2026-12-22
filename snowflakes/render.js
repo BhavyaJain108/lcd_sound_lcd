@@ -24,10 +24,11 @@ const Render = (() => {
   const FLAKE_SIZE = 1.08;    // sprite width in spacings, for a particle of size 1
   const HOT_T = 4.5;          // temperature that reads as white-hot
   const SOFT = 0.16;          // softness of a layer's growing edge, in sprite half-sizes
-  const BLUR = 1.2;           // extra softening of the weathered outline when it is drawn
+  const CORE = [0.3, 0.62];   // stroke depth where a snowflake starts to lift out of the haze, and where it is solid
+  const HAZE = 0.3;           // how much of the weathered scatter around the strokes is kept
+  const SHINE = 0.5;          // how far the strongest glint off a slope pales a grain
   const WATER_PX = 85;        // screen px per unit of the water's wave pattern
   const FACETS = 4.5;         // facets across half a sprite
-  const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
   const RGB = Shapes.RGB;
   // Each ink, deepened: the colour the static's grains start from before they pale.
   const DEEP = Object.fromEntries(Object.entries(RGB).map(([name, rgb]) => {
@@ -143,29 +144,32 @@ const Render = (() => {
   // travelled, and how much it glows.
   const FLAKE_VERT = `#version 300 es
     in vec2 aPos, aLocal, aTurn;
-    in float aLayer, aEdge, aGlow, aSeed;
+    in float aLayer, aEdge, aGlow, aSeed, aHard;
     out vec2 vLocal, vTurn;
-    out float vLayer, vEdge, vGlow, vSeed;
+    out float vLayer, vEdge, vGlow, vSeed, vHard;
     void main() {
-      vLocal = aLocal; vTurn = aTurn; vLayer = aLayer; vEdge = aEdge; vGlow = aGlow; vSeed = aSeed;
+      vLocal = aLocal; vTurn = aTurn; vLayer = aLayer; vEdge = aEdge; vGlow = aGlow; vSeed = aSeed; vHard = aHard;
       gl_Position = vec4(aPos, 0.0, 1.0);
     }`;
 
-  // A snowflake is made of the same grain as the static: every screen pixel
-  // inside it is one grain of the layer's colour, re-rolled every few frames.
-  // Its outline arrives already faded, texturised and dispersed (see
-  // buildLayers), and is broken further into triangular facets, each denser
-  // or thinner and paler or deeper than the next, so what shows is a jagged,
-  // rock-like clump forming out of the static rather than a drawing. Grains are deeper than the static's so the clump reads, and
-  // paler on the side facing the light.
+  // A snowflake is the static's own grain, lifted out of the haze. Its grains
+  // come from the same range as the background's — the colour, pastels, white
+  // — and what changes across it is only how many are there and how solid
+  // they are: at the centre of a stroke, furthest from any edge, every pixel
+  // is a grain and every grain is the solid colour; towards the edge they
+  // thin out and pale until they are the background again.
+  // The light is not laid over it. It reflects off the relief: a slope that
+  // faces the light catches it, flat ground and the bare static catch nothing,
+  // and because the light comes through rippling water the glints wander.
+  // A snowflake that has set hard stops buzzing: rock holds its grain still.
   const FLAKE_FRAG = `#version 300 es
     precision highp float; precision highp int; precision highp sampler2DArray;
-    uniform sampler2DArray uLayers;   // rg: surface normal, b: shade, a: opacity
-    uniform vec3 uDeep[5];            // each layer's grain colour before it pales
+    uniform sampler2DArray uLayers;   // rg: surface normal, b: depth into the stroke, a: weathered outline
+    uniform vec3 uDeep[5];            // each layer's colour, the same one its static starts from
     uniform uint uFrame;
     ${WATER}
     in vec2 vLocal, vTurn;
-    in float vLayer, vEdge, vGlow, vSeed;
+    in float vLayer, vEdge, vGlow, vSeed, vHard;
     out vec4 colour;
     uvec3 pcg(uvec3 v) {
       v = v * 1664525u + 1013904223u;
@@ -177,30 +181,34 @@ const Render = (() => {
     void main() {
       vec3 at = vec3(vLocal * 0.5 + 0.5, vLayer);
       vec4 t = texture(uLayers, at);
-      float blurred = texture(uLayers, at, ${BLUR.toFixed(1)}).a;      // the weathered outline, softened a little more
+      float core = smoothstep(${CORE[0].toFixed(2)}, ${CORE[1].toFixed(2)}, t.b);   // 0 at the edge of a stroke, 1 along its centre
       // triangular facets, different for every snowflake
       vec2 q = vLocal * ${FACETS.toFixed(1)} + 40.0 + vSeed * 9.0;
       vec2 f = fract(q);
       uvec3 facet = pcg(uvec3(uvec2(floor(q)) * 2u + uint(step(1.0, f.x + f.y)), uint(vSeed * 4096.0)));
-      float chunk = float(facet.x) / 4294967296.0, face = float(facet.y) / 4294967296.0;
-      float cover = mix(blurred, t.a, 0.3) * 1.9 * mix(0.3, 1.4, chunk)
+      float chunk = float(facet.x) / 4294967296.0;
+      // how much of it is there: all of it at the centre of a stroke, a thin weathered scatter around it
+      float haze = t.a * ${HAZE.toFixed(2)} * mix(0.3, 1.4, chunk);
+      float cover = max(core * mix(mix(0.55, 1.0, chunk), 1.0, vHard), haze)
                   * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
-      // each pixel re-rolls every fourth frame, on its own beat, so the whole shape buzzes
+      // each pixel re-rolls every fourth frame, on its own beat, so the shape buzzes like the static; rock holds still
       uvec2 p = uvec2(gl_FragCoord.xy);
       uint beat = pcg(uvec3(p, 7u)).x & 3u;
-      uvec3 h = pcg(uvec3(p, (uFrame + beat) / 4u * 8u + uint(vLayer + 0.5)));
-      if (float(h.x) / 4294967296.0 >= cover) discard;   // grains thin out towards the edge
-      // the sprite is turned, so turn its normals with it: the light stays put
+      uint tick = vHard > 0.99 ? 0u : (uFrame + beat) / 4u;
+      uvec3 h = pcg(uvec3(p, tick * 8u + uint(vLayer + 0.5)));
+      if (float(h.x) / 4294967296.0 >= cover) discard;
+      // the same grains as the static, but the deeper into the stroke, the fewer pale ones
+      float pale = float[8](0.0, 0.0, 0.0, 0.18, 0.18, 0.42, 0.68, 0.94)[h.y & 7u] * (1.0 - core);
+      // light off the relief: turn the normals with the sprite, lean the light with the ripple overhead
       vec2 slope = t.rg * 2.0 - 1.0;
       vec2 turned = vec2(slope.x * vTurn.x - slope.y * vTurn.y, slope.x * vTurn.y + slope.y * vTurn.x);
       vec3 n = normalize(vec3(turned, sqrt(max(0.05, 1.0 - dot(slope, slope)))));
-      // the light comes down through the water: its direction leans with the ripple above this spot
       vec3 water = ripple(gl_FragCoord.xy);
-      vec3 light = normalize(vec3(-0.3 - 0.9 * water.y, -0.45 + 0.9 * water.z, 0.75));
-      float lit = max(dot(n, light), 0.0);
-      float pale = float[4](0.0, 0.0, 0.14, 0.34)[h.y & 3u];
-      pale += (1.0 - pale) * clamp(0.4 * lit * lit + 0.7 * glimmer(water.x) + 0.6 * vGlow + 0.3 * (face - 0.4), 0.0, 1.0);   // each facet catches the light its own way
-      colour = vec4(mix(uDeep[int(vLayer + 0.5)] * (0.75 + 0.25 * t.b), vec3(1.0), pale), 1.0);
+      vec3 light = normalize(vec3(-0.3 - 1.1 * water.y, -0.45 + 1.1 * water.z, 0.75));
+      float glint = pow(max(dot(n, normalize(light + vec3(0.0, 0.0, 1.0))), 0.0), 18.0)
+                  * smoothstep(0.06, 0.35, length(slope));          // only where there is a slope to catch it
+      pale += (1.0 - pale) * clamp(${SHINE.toFixed(2)} * glint + 0.5 * vGlow, 0.0, 1.0);
+      colour = vec4(mix(uDeep[int(vLayer + 0.5)], vec3(1.0), pale), 1.0);
     }`;
 
   function program(gl, vert, frag) {
@@ -247,7 +255,7 @@ const Render = (() => {
       flake: program(gl, FLAKE_VERT, FLAKE_FRAG),
     };
     R.blank = gl.createVertexArray();
-    const q = stream(gl, R.programs.flake.prog, [['aPos', 2], ['aLocal', 2], ['aTurn', 2], ['aLayer', 1], ['aEdge', 1], ['aGlow', 1], ['aSeed', 1]]);
+    const q = stream(gl, R.programs.flake.prog, [['aPos', 2], ['aLocal', 2], ['aTurn', 2], ['aLayer', 1], ['aEdge', 1], ['aGlow', 1], ['aSeed', 1], ['aHard', 1]]);
     R.quadVao = q.vao; R.quadBuffer = q.buffer;
     R.cellsTex = gl.createTexture();
     buildLayers('stylised');
@@ -337,9 +345,9 @@ const Render = (() => {
           data[base + q] = 127.5 + 127.5 * nx; data[base + q + 1] = 127.5 + 127.5 * ny;
           const clump = vnoise(x / 30, y / 30, layer * 7 + 1), grit = vnoise(x / 8, y / 8, layer * 7 + 2);
           const body = (0.3 * tight[j] + 0.7 * wide[j]) * (0.2 + 1.5 * clump * clump) * (0.5 + 0.7 * grit);
-          const speck = hash2(x, y, layer * 7 + 3) < halo[j] * (0.5 + 1.1 * grit) ? 0.5 + 0.5 * clump : 0;
+          const speck = hash2(x, y, layer * 7 + 3) < halo[j] * (0.15 + 0.4 * grit) ? 0.5 + 0.5 * clump : 0;
           const weathered = Math.min(1, body * 1.3 + speck * Math.max(0, 1 - body * 2.5));
-          data[base + q + 2] = 255 * shade; data[base + q + 3] = 255 * weathered;
+          data[base + q + 2] = 255 * Math.min(1, 0.75 * tight[j] + 0.25 * alpha[j]); data[base + q + 3] = 255 * weathered;
           if (alpha[j] > 0.16) {
             const rr = Math.hypot(x + 0.5 - half, y + 0.5 - half) / half;
             if (rr < rIn) rIn = rr;
@@ -449,9 +457,9 @@ const Render = (() => {
       const t = sim.trans[i];
       if (sim.absent[i] && !t) continue;
       const coming = t && t.from === Sim.VOID, going = t && t.to === Sim.VOID;
-      // its colour reaches as far as it does, growing in and shrinking out with it
+      // its colour reaches only the ground it stands on, growing in and shrinking out with it
       const there = coming ? ease(sim.progress[i]) : going ? 1 - ease(sim.progress[i]) : 1;
-      const reach = 0.6 * sim.size[i] * there;
+      const reach = 0.12 * sim.size[i] * there;
       const x0 = Math.max(0, Math.floor((sim.x[i] - reach) / cell)), x1 = Math.min(gw - 1, Math.floor((sim.x[i] + reach) / cell));
       const y0 = Math.max(0, Math.floor((sim.y[i] - reach) / cell)), y1 = Math.min(gh - 1, Math.floor((sim.y[i] + reach) / cell));
       for (let gy = y0; gy <= y1; gy++) {
@@ -483,7 +491,7 @@ const Render = (() => {
   // One quad per layer per particle, bottom layer first.
   function buildQuads(sim) {
     const radii = R.radii[R.style];
-    R.quads = grow(R.quads, sim.cap * Chem.LAYERS.length * 60);
+    R.quads = grow(R.quads, sim.cap * Chem.LAYERS.length * 66);
     const v = R.quads, sx = 2 * R.unit / R.W, sy = 2 * R.unit / R.H;
     let n = 0;
     for (let i = 0; i < sim.cap; i++) {
@@ -493,6 +501,7 @@ const Render = (() => {
       const half = FLAKE_SIZE * sim.size[i] / 2;
       const glow = sim.crystal[i] * Sim.pulse(sim, i) * Math.min(1, sim.bank[i]);
       const seed = (sim.gene[i] * 53.7 + sim.turn[i] * 7.3) % 1;      // its own facets, fixed for its life
+      const hard = sim.rock[i] > 0 ? 1 : Math.max(0, sim.hard[i]) * 0.9;
       const mask = t ? t.from.mask | t.to.mask : Chem.STATES[sim.state[i]].mask;
       const moving = t ? t.from.mask ^ t.to.mask : 0;
       const edge = t ? waveRadius(t, sim.progress[i]) : 9;
@@ -503,11 +512,11 @@ const Render = (() => {
           const px = sim.x[i] + half * (lx * cos - ly * sin), py = sim.y[i] + half * (lx * sin + ly * cos);
           v[n++] = px * sx - 1; v[n++] = 1 - py * sy;
           v[n++] = lx; v[n++] = ly; v[n++] = cos; v[n++] = sin;
-          v[n++] = layer; v[n++] = e; v[n++] = glow; v[n++] = seed;
+          v[n++] = layer; v[n++] = e; v[n++] = glow; v[n++] = seed; v[n++] = hard;
         }
       }
     }
-    return n / 10;
+    return n / 11;
   }
 
   // Step the static, then draw it and the snowflakes.
@@ -529,7 +538,7 @@ const Render = (() => {
       gl.uniform2i(u.uSize, R.fw, R.fh); gl.uniform2i(u.uGrid, sim.gw, sim.gh);
       gl.uniform1f(u.uCellPx, Sim.CELL * R.unit * R.dpr);
       gl.uniform1f(u.uStealRadius, Math.max(3, 0.16 * R.unit * R.dpr));
-      gl.uniform1f(u.uSmear, 0.2 * R.unit * R.dpr);
+      gl.uniform1f(u.uSmear, 0.1 * R.unit * R.dpr);
       gl.uniform1f(u.uReseed, R.flood ? 1 : RESEED); gl.uniform1f(u.uSteal, STEAL);
       gl.uniform1ui(u.uFrame, R.frame++);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -552,10 +561,10 @@ const Render = (() => {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
       gl.uniform1i(u.uLayers, 0);
       gl.uniform1f(u.uTime, seconds); gl.uniform1f(u.uWaterScale, 1 / (WATER_PX * R.dpr));
-      gl.uniform3fv(u.uDeep, Chem.LAYERS.flatMap(name => DEEP[name].map(c => c / 255 * GRAIN_DEPTH)));
+      gl.uniform3fv(u.uDeep, Chem.LAYERS.flatMap(name => DEEP[name].map(c => c / 255)));
       gl.uniform1ui(u.uFrame, R.frame);
       gl.bindVertexArray(R.quadVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.quadBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, R.quads.subarray(0, verts * 10), gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, R.quads.subarray(0, verts * 11), gl.DYNAMIC_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, verts);
     }
     gl.bindVertexArray(null);

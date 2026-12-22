@@ -257,3 +257,32 @@ test('two close snowflakes kindle a third beside them, and spend their potential
   // and it is one of the layers its parents carry
   assert.ok(['star', 'web'].includes(Chem.STATES[sim.state[third]].id));
 });
+
+test('solid snowflakes harden into rock that does not change for a while, then crumble', () => {
+  const sim = settled(20, 11, 13);
+  Sim.inject(sim, sim.width / 2, sim.height / 2);
+  sim.bursting = true;
+  // watch every rock from the moment it sets until it crumbles
+  const watching = new Map();
+  let finished = 0, shortest = Infinity, anyRock = 0;
+  run(sim, 420, () => {
+    for (let i = 0; i < sim.cap; i++) {
+      if (sim.rock[i] > 0) {
+        anyRock++;
+        if (!watching.has(i)) watching.set(i, { state: sim.state[i], since: sim.time });
+        assert.equal(sim.absent[i], 0, 'a rock vanished');
+        assert.equal(sim.trans[i], null, 'a rock started to change');
+        assert.equal(sim.state[i], watching.get(i).state, 'a rock changed state');
+      } else if (watching.has(i)) {
+        shortest = Math.min(shortest, sim.time - watching.get(i).since); finished++;
+        watching.delete(i);
+        assert.ok(sim.hard[i] <= 0, 'a crumbled rock was still set');
+      }
+    }
+  });
+  assert.ok(finished > 10, `only ${finished} rocks ran their course`);
+  assert.ok(shortest >= 14.9, `a rock lasted only ${shortest.toFixed(1)}s`);
+  // rock is part of the scene, not all of it
+  const share = anyRock / (420 / DT) / Sim.population(sim).alive;
+  assert.ok(share > 0.03 && share < 0.6, `on average ${(share * 100).toFixed(0)}% were rock`);
+});
