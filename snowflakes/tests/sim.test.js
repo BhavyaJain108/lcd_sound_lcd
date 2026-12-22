@@ -88,9 +88,9 @@ test('energy makes particles grow, and once it stops they fall back', () => {
   const sim = settled(11, 6, 6);
   Sim.inject(sim, 5.5, 3, 400, 3);
   run(sim, 15);
-  assert.ok(Sim.population(sim).meanLayers > 1.4, 'the energy was not taken up');
+  assert.ok(sim.grows > 5 && Sim.population(sim).meanLayers > 1.1, 'the energy was not taken up');
   run(sim, 600);                                            // no bursts: starved
-  assert.ok(Sim.population(sim).meanLayers < 1.1, `still at ${Sim.population(sim).meanLayers} layers each`);
+  assert.ok(Sim.population(sim).meanLayers < 1.05, `still at ${Sim.population(sim).meanLayers} layers each`);
   assert.ok(Math.abs(books(sim)) < 0.5);
 });
 
@@ -227,4 +227,33 @@ test('a crystal that is no longer fed breaks up', () => {
   // drain the vessel every tick, so no crystal is fed however many bursts land
   for (let f = 0; f < 240 / DT; f++) { sim.heat.fill(0); sim.bank.fill(0); Sim.step(sim, DT); }
   assert.ok(count() < 0.35 * before, `${count()} of ${before} members survived with no energy`);
+});
+
+test('two close snowflakes kindle a third beside them, and spend their potential doing it', () => {
+  const sim = settled(12, 8, 21);
+  // clear the vessel and put down one close pair
+  sim.absent.fill(1); sim.trans.fill(null); sim.wait.fill(0);
+  const a = Sim.appear(sim, 6, 4, Chem.byId.star, 0.2, true), b = Sim.appear(sim, 6.5, 4, Chem.byId.web, 0.2, true);
+  run(sim, 0.5);
+  assert.equal(Sim.population(sim).alive, 2);
+  assert.equal(sim.potential[a], 1);
+  sim.bursting = true;                                       // kindling begins with the reaction
+  let third = -1;
+  for (let f = 0; f < 8 / DT && third < 0; f++) {
+    sim.heat.fill(0);                                        // keep energy out of it
+    Sim.step(sim, DT);
+    for (let i = 0; i < sim.cap; i++) {
+      if (i !== a && i !== b && sim.trans[i] && Math.hypot(sim.x[i] - 6.25, sim.y[i] - 4) < 0.6) third = i;
+    }
+  }
+  assert.ok(third >= 0, 'no third appeared beside the pair');
+  // a tight triangle
+  assert.ok(Math.abs(Math.hypot(sim.x[third] - sim.x[a], sim.y[third] - sim.y[a]) - 0.44) < 0.01);
+  assert.ok(Math.abs(Math.hypot(sim.x[third] - sim.x[b], sim.y[third] - sim.y[b]) - 0.44) < 0.01);
+  // the pair is mostly spent, the newcomer starts below where they were, and the three together hold less than the two did
+  assert.ok(sim.potential[a] < 0.5 && sim.potential[b] < 0.5);
+  assert.ok(sim.potential[third] < 0.7 && sim.potential[third] > 0.5);
+  assert.ok(sim.potential[a] + sim.potential[b] + sim.potential[third] < 2);
+  // and it is one of the layers its parents carry
+  assert.ok(['star', 'web'].includes(Chem.STATES[sim.state[third]].id));
 });

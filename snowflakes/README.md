@@ -108,20 +108,31 @@ complex without being fed.
   free heat leaks, and stored energy decays. The only way in is from outside.
 - **Endings.** Once the first spark has landed, a single layer evaporates after
   about 10 s unless it belongs to a crystal that still has energy.
-- **Crystals.** A snowflake with three or more others within 0.8 spacings starts
-  to crystallise, and with six it is fully locked. Between pulses each member banks
+- **Kindling.** Two snowflakes within 0.62 spacings can kindle a third, which lands
+  0.44 from each of them, a tight triangle. A pair at full potential does this about
+  once a second. Afterwards each parent keeps 45% of its potential, and the
+  newcomer starts with 62% of their average, so the three together hold less than
+  the two did. Potential comes back at 0.2% a second. A structure therefore packs
+  tightly, keeps spawning at its edge, and spreads more slowly the larger it gets.
+- **Newcomers.** About one snowflake a second simply appears, on ground at least
+  1.6 spacings from anything else. Alone it evaporates; when two land close
+  together they kindle, and a new structure starts.
+- **Crystals.** A snowflake with two or more others within 0.8 spacings starts to
+  crystallise, and with five it is fully locked. Between pulses each member banks
   half the heat around it per second; on the pulse, which sweeps across the vessel
-  every 2.4 s, it gives the bank back. Banked heat does not leak or spread, so a
-  crystal stays active long after it was hit. A crystal only protects its members
-  while it is fed: with nothing banked and no heat around, they evaporate like any
-  other single layer and the crystal breaks up.
+  every 2.4 s, it gives the bank back. Banked heat does not spread, but a tenth of
+  it drains away each second, so a crystal has to keep being fed. With nothing
+  banked and no heat around, its members evaporate like any other single layer and
+  the crystal breaks up.
 - **Bursts.** A burst picks among fourteen random spots, weighted by the cube of
-  how many snowflakes are within 0.9 spacings, and is up to three times stronger on
-  a crowd. So energy gathers on a few small groups, and those groups are what
-  survive. A burst on empty ground is rare, and is how a new group begins.
-- **Portions, not the whole screen.** Fast leak, clustered bursts and crystals that
-  starve together keep the reaction to separate patches. In a 20-minute run about
-  30% of the vessel was within reach of a snowflake, and never more than 43%.
+  how many snowflakes are within 0.9 spacings (counting no more than three), and is
+  up to three times stronger on a crowd. So energy lands on structures rather than
+  open ground, and a small structure draws it as readily as a large one.
+- **Portions, not the whole screen.** Fast leak, clustered bursts, spent potential
+  and crystals that starve keep the reaction to separate structures. In 15-minute
+  runs there were three to eight at a time, the largest between about 25 and 150
+  snowflakes depending on the run, with roughly 40% of the vessel within reach of a
+  snowflake and never more than 54%.
 - **Size.** A snowflake's size is its own variation (0.7 to 1.3) times
   `0.4 + 0.15` per layer, so a single layer is about half the size of a full one.
 - One layer takes 0.75 s to come in or go out, so the shortest route from any single
@@ -162,11 +173,12 @@ Named series of progression:
    spots, each at its own size and angle. There is no grid and they may overlap.
    Once placed, a snowflake does not move.
 3. A spark of 90 q lands in the centre. From then on bursts of 4 to 48 q keep
-   landing, mostly on whatever groups already exist.
-4. The opening scatter thins out: snowflakes that get no energy evaporate. What is
-   left is a few separate groups where snowflakes grow, shed, throw off new ones,
-   crystallise and pulse. Groups starve and break up, and new ones begin elsewhere.
-   All eleven states turn up and the mix keeps shifting.
+   landing, mostly on whatever structures already exist.
+4. The opening scatter thins out: snowflakes that get no energy evaporate. Where
+   two sit close they kindle a third, then more, into small tightly packed
+   structures that crystallise and pulse. Each spreads more slowly as it grows;
+   structures starve and break up, and new ones begin elsewhere. All eleven states
+   turn up and the mix keeps shifting.
 
 Everything is drawn in WebGL2.
 
@@ -187,9 +199,10 @@ layer's colour, deeper than the static's, re-rolled every few frames. What shows
 a small, jagged, rock-like clump forming out of the static and dissolving back.
 
 The light is sunlight through rippling water. The surface is six slow plane waves;
-where it bends neighbouring rays together, bright threads form and drift across
-everything, static included. The same ripple tilts the direction the light comes
-from, so the paler side of each clump shifts gently rather than sweeping. Layers
+where it bends neighbouring rays together, bright threads form and drift across.
+They show only where they cross a snowflake; the bare static does not catch them.
+The same ripple tilts the direction the light comes from, so the paler side of each
+clump shifts gently rather than sweeping. Layers
 come and go through a soft edge that travels outwards or inwards. Crystals are not
 outlined; they show only as the static around them pulsing paler.
 
@@ -201,7 +214,7 @@ outlined; they show only as the static around them pulsing paler.
 | `shapes.js` | The five layers as exact geometry |
 | `sheet.html` | The nine figures of the sheet, formalised |
 | `chemistry.js` | States, energies, transitions, rates |
-| `sim.js` | The vessel: heat, growing, shedding, births, crystals, bursts |
+| `sim.js` | The vessel: heat, growing, shedding, kindling, crystals, bursts |
 | `render.js` | WebGL2: static and the snowflakes made of it; and the state map |
 | `main.js` | Timeline and input |
 | `layers.js`, `layers/` | The five hand-drawn cut-outs (generated) |

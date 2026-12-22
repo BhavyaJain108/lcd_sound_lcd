@@ -13,6 +13,11 @@
 //     that leave do not vanish, they come down nearby as a particle of their
 //     own. Most of the stored energy returns as heat, which can tip the
 //     neighbours into shedding too.
+//   - KINDLING: where two particles sit close together a third is very likely
+//     to appear beside them, completing a tight triangle. Doing so spends
+//     most of the pair's potential to kindle again, and the newcomer inherits
+//     a little less than they had. So a structure packs tightly, keeps
+//     spawning at its edge, and spreads more slowly the larger it gets.
 //   - A lone single layer eventually EVAPORATES, which is how particles end.
 //   - Where particles are crowded they CRYSTALLISE: members no longer
 //     evaporate, they bank some of the heat that reaches them, and give it
@@ -39,23 +44,34 @@ const Sim = (() => {
   const BURST_HZ = 0.008;       // random bursts per second, per spacing² of vessel
   const BURST_Q = [4, 16];     // q in one random burst on empty ground, smallest to largest
   const BURST_PULL = 0.5;      // a spot's odds of being hit grow with the cube of the crowd there, times this
+  const BURST_FULL = 3;        // ...up to this many: past that, every crowd counts the same
   const BURST_POWER = 0.22;    // and this much stronger (up to 3 times)
+  const OPEN_GROUND = 1.6;     // a newcomer from outside needs this much clear space: it starts something new
+  const BANK_LEAK = 0.1;      // share of a crystal's banked heat lost per second: a crystal has to keep being fed
+  const APPEAR_HZ = 0.012;    // snowflakes that simply appear, per second per spacing² of vessel
   const BURST_RADIUS = 0.45;   // spacings
   const EMERGE_SECONDS = 5;    // the first particles appear over about this long
-  const START_CROWD = 0.9;     // particles per spacing² at the start
+  const START_CROWD = 0.5;     // particles per spacing² at the start
   const MAX_CROWD = 2.4;       // and the most the vessel will hold
   const REACH = 1;             // a particle feels the heat cells within this many cells of it
-  const THROW = [0.45, 1.0];   // how far shed layers land from their parent, spacings
+  const THROW = [0.42, 0.6];   // how far shed layers land from their parent, spacings
   const ELBOW_ROOM = 0.5;      // shed layers need this much clear space to land
   const EVAPORATE_HZ = 0.1;    // how often a single layer evaporates, unless it is in a crystal that is being fed
   const SIZE = [0.4, 0.15];    // relative size: this much, plus this much per layer
   const CRYSTAL_RADIUS = 0.8;  // particles this close count as neighbours
-  const CRYSTAL_NEEDS = [3, 6]; // neighbours where crystallising begins, and is complete
+  const CRYSTAL_NEEDS = [2, 5]; // neighbours where crystallising begins, and is complete
   const CRYSTAL_SOAK = 0.5;    // share of nearby heat a crystal member banks per second, between pulses
   const PULSE_SECONDS = 2.4;   // one pulse
   const PULSE_GIVE = 2.5;     // share of its bank a member gives back per second at the peak
   const GREED = 3;             // growing is up to this many times likelier in dense heat
   const FED = [0.25, 0.4];     // a crystal member counts as fed with this much banked, or at this temperature
+  const KINDLE_RADIUS = 0.62;  // two snowflakes this close can kindle a third
+  const KINDLE_HZ = 1.2;       // how often a pair at full potential does
+  const KINDLE_PACK = 0.44;    // the third lands this far from each of them: a tight triangle
+  const KINDLE_ROOM = 0.36;    // and needs this much clear space from everything else
+  const KINDLE_SPENT = 0.45;    // what is left of each parent's potential afterwards
+  const KINDLE_INHERIT = 0.62;  // the newcomer's potential, as a share of its parents' average
+  const KINDLE_RECOVER = 0.002; // potential regained per second, up to what it was born with
 
   // An empty spot: no layers. Not a state on the map.
   const VOID = { id: 'void', index: -1, name: 'Empty', layers: [], mask: 0, E: 0, out: [] };
@@ -89,6 +105,8 @@ const Sim = (() => {
       crystal: new Float32Array(cap),    // 0..1, how locked into a crystal it is
       bank: new Float32Array(cap),       // q of heat a crystal member is holding
       near: new Uint8Array(cap),         // how many neighbours it had at the last count
+      potential: new Float32Array(cap),  // 0..1, how ready it is to kindle a neighbour
+      born: new Float32Array(cap),       // the potential it started with
       tick: 0,
       state: new Uint8Array(cap),        // index into Chem.STATES
       absent: new Uint8Array(cap).fill(1),
@@ -99,7 +117,7 @@ const Sim = (() => {
       bursting: false,                   // true once random bursts are arriving
       injected: 0, leaked: 0, lost: 0,   // energy in, and the two ways out
       lastBurst: null,
-      grows: 0, sheds: 0, births: 0, deaths: 0,
+      grows: 0, sheds: 0, births: 0, deaths: 0, kindled: 0,
     };
     sow(sim);
     return sim;
@@ -128,8 +146,9 @@ const Sim = (() => {
     sim.emerging = true; sim.bursting = false;
   }
 
-  function place(sim, i, x, y, state) {
+  function place(sim, i, x, y, state, potential = 1) {
     sim.x[i] = x; sim.y[i] = y;
+    sim.potential[i] = sim.born[i] = potential;
     sim.turn[i] = sim.rand() * 6.283;
     sim.gene[i] = 0.7 + sim.rand() * 0.6;
     sim.size[i] = sim.gene[i] * (SIZE[0] + SIZE[1] * state.layers.length);
@@ -158,10 +177,10 @@ const Sim = (() => {
 
   // A particle appears at (x, y), growing from its centre. `fromOutside` says
   // whether the energy it holds is new to the vessel.
-  function appear(sim, x, y, state, seconds, fromOutside) {
+  function appear(sim, x, y, state, seconds, fromOutside, potential = 1) {
     const i = freeSlot(sim);
     if (i < 0) return -1;
-    place(sim, i, x, y, state);
+    place(sim, i, x, y, state, potential);
     sim.trans[i] = { from: VOID, to: state, sign: +1, barrier: 0, stored: 0, heat: 0, seconds, fromOutside };
     sim.births++;
     return i;
@@ -245,7 +264,7 @@ const Sim = (() => {
       const room = clearance(sim, px, py, i);
       if (room > best) { best = room; bx = px; by = py; }
     }
-    const lands = best >= ELBOW_ROOM && appear(sim, bx, by, child, t.seconds, false) >= 0;
+    const lands = best >= ELBOW_ROOM && appear(sim, bx, by, child, t.seconds, false, 0.5 * sim.potential[i]) >= 0;
     const heat = t.heat - (lands ? child.E : 0);
     sim.trans[i] = { ...t, heat, lost: -t.stored - t.heat };
     sim.progress[i] = 0; sim.sheds++;
@@ -255,6 +274,50 @@ const Sim = (() => {
     const from = C.STATES[sim.state[i]];
     sim.trans[i] = { from, to: VOID, sign: -1, barrier: 0, stored: -from.E, heat: 0, lost: from.E, seconds: C.LAYER_SECONDS * 1.6 };
     sim.progress[i] = 0; sim.deaths++;
+  }
+
+  // ---- kindling
+
+  // Every pair of close neighbours may kindle a third snowflake beside them.
+  function kindle(sim, dt) {
+    const { cap, x, y, absent, potential, born, rand } = sim;
+    for (let i = 0; i < cap; i++) {
+      if (absent[i]) continue;
+      potential[i] = Math.min(born[i], potential[i] + KINDLE_RECOVER * dt);
+      if (potential[i] < 0.02) continue;
+      // its ready neighbours (each pair is tried from its lower-numbered member)
+      let total = 0;
+      for (let j = i + 1; j < cap; j++) {
+        if (!absent[j] && (x[i] - x[j]) ** 2 + (y[i] - y[j]) ** 2 < KINDLE_RADIUS * KINDLE_RADIUS) total += potential[j];
+      }
+      if (total <= 0 || rand() >= 1 - Math.exp(-KINDLE_HZ * potential[i] * total * dt)) continue;
+      let pick = rand() * total, j = i + 1;
+      for (; j < cap; j++) {
+        if (!absent[j] && (x[i] - x[j]) ** 2 + (y[i] - y[j]) ** 2 < KINDLE_RADIUS * KINDLE_RADIUS && (pick -= potential[j]) <= 0) break;
+      }
+      if (j >= cap) continue;
+      // the two spots that make a tight triangle with the pair; take the roomier
+      const mx = (x[i] + x[j]) / 2, my = (y[i] + y[j]) / 2, dx = x[j] - x[i], dy = y[j] - y[i];
+      const d = Math.hypot(dx, dy) || 1e-6, out = Math.sqrt(Math.max(0.01, KINDLE_PACK * KINDLE_PACK - d * d / 4));
+      let bx = 0, by = 0, best = -1;
+      for (const side of [-1, 1]) {
+        const px = mx - dy / d * out * side, py = my + dx / d * out * side;
+        if (px < 0 || py < 0 || px > sim.width || py > sim.height) continue;
+        let room = Infinity;
+        for (let k = 0; k < cap; k++) {
+          if (k === i || k === j || !taken(sim, k)) continue;
+          room = Math.min(room, (px - x[k]) ** 2 + (py - y[k]) ** 2);
+        }
+        if (room > best) { best = room; bx = px; by = py; }
+      }
+      if (best < KINDLE_ROOM * KINDLE_ROOM) continue;       // no room: the pair keeps its potential
+      const parent = rand() < 0.5 ? i : j, layers = C.STATES[sim.state[parent]].layers;
+      const kind = C.byId[layers[(rand() * layers.length) | 0]];   // a single layer one of them carries
+      const share = KINDLE_INHERIT * (potential[i] + potential[j]) / 2;
+      if (appear(sim, bx, by, kind, C.LAYER_SECONDS * 1.6, true, share) < 0) continue;
+      potential[i] *= KINDLE_SPENT; potential[j] *= KINDLE_SPENT;
+      sim.kindled++;
+    }
   }
 
   // ---- crystals
@@ -285,6 +348,8 @@ const Sim = (() => {
         if (take > 0) { exchange(sim, i, -take); bank[i] += take; }
       }
       if (bank[i] > 0) {
+        const drip = bank[i] * (1 - Math.exp(-BANK_LEAK * dt));
+        bank[i] -= drip; sim.lost += drip;
         const give = Math.min(bank[i], bank[i] * (PULSE_GIVE * beat * crystal[i] + 1.2 * (1 - crystal[i])) * dt);
         bank[i] -= give;
         if (absent[i] && !trans[i]) sim.lost += give; else exchange(sim, i, give);
@@ -362,7 +427,9 @@ const Sim = (() => {
       if (chosen.sign > 0) grow(sim, i, chosen); else shed(sim, i, chosen);
     }
 
-    // 4. Crystals bank and pulse; everyone settles towards the size its layers give it.
+    // 4. Pairs kindle thirds (checked twenty times a second); crystals bank
+    //    and pulse; everyone settles towards the size its layers give it.
+    if (sim.bursting && sim.tick % 3 === 0) kindle(sim, dt * 3);
     crystallise(sim, dt);
     for (let i = 0; i < cap; i++) {
       const s = trans[i] && trans[i].to !== VOID ? trans[i].to : C.STATES[state[i]];
@@ -378,15 +445,24 @@ const Sim = (() => {
       let bx = 0, by = 0, dense = 0, total = 0;
       for (let k = 0; k < 14; k++) {
         const px = rand() * sim.width, py = rand() * sim.height, here = crowd(sim, px, py, 0.9);
-        const weight = 1 + BURST_PULL * here * here * here;
+        const weight = 1 + BURST_PULL * Math.min(here, BURST_FULL) ** 3;
         total += weight;
         if (rand() < weight / total) { bx = px; by = py; dense = here; }   // weighted pick, one pass
       }
       const q = (BURST_Q[0] + (BURST_Q[1] - BURST_Q[0]) * rand() ** 2) * Math.min(3, 1 + BURST_POWER * dense);
       inject(sim, bx, by, q, BURST_RADIUS);
       sim.lastBurst = { x: bx, y: by, q, dense, at: sim.time };
-      if (clearance(sim, bx, by) > 0.4) {
+      if (clearance(sim, bx, by) > OPEN_GROUND) {
         appear(sim, bx, by, C.LOW_STATES[(rand() * C.LOW_STATES.length) | 0], C.LAYER_SECONDS * 1.6, true);
+      }
+    }
+
+    // 5b. Now and then a low snowflake simply appears on open ground. Alone it
+    //     will evaporate; if two happen to land close together they kindle.
+    if (sim.bursting && rand() < 1 - Math.exp(-APPEAR_HZ * sim.width * sim.height * dt)) {
+      const ax = rand() * sim.width, ay = rand() * sim.height;
+      if (clearance(sim, ax, ay) > OPEN_GROUND) {
+        appear(sim, ax, ay, C.LOW_STATES[(rand() * C.LOW_STATES.length) | 0], C.LAYER_SECONDS * 1.6, true);
       }
     }
 
@@ -444,7 +520,7 @@ const Sim = (() => {
     return { alive, busy, meanLayers: alive ? layers / alive : 0 };
   }
 
-  return { create, sow, inject, step, temperature, totalEnergy, stored, census, population, pulse, crowd, VOID,
+  return { create, sow, inject, appear, step, temperature, totalEnergy, stored, census, population, pulse, crowd, VOID,
            CELL, CRYSTAL_RADIUS, DIFFUSION, LEAK, SPARK, SPARK_RADIUS, BURST_HZ, BURST_Q, EMERGE_SECONDS };
 })();
 

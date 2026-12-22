@@ -10,8 +10,8 @@
 //      per grain, in deeper colour so the shapes read, with fuzzy edges. Each
 //      layer's opacity becomes a height map and that a normal map, so ONE
 //      light can pale the grains on the side facing it. The light is sunlight
-//      through rippling water: bright threads drift across everything, static
-//      included, and its direction leans with the ripples.
+//      through rippling water: bright threads drift across, but they show only
+//      where they cross a snowflake — the bare static does not catch them.
 //   3. the STATE MAP — every state, the energy it stores, every transition.
 //
 // The layers come from shapes.js (the formalised drawings) or, on request,
@@ -25,7 +25,6 @@ const Render = (() => {
   const HOT_T = 4.5;          // temperature that reads as white-hot
   const SOFT = 0.16;          // softness of a layer's growing edge, in sprite half-sizes
   const BLUR = 1.2;           // extra softening of the weathered outline when it is drawn
-  const STATIC_GLIMMER = 0.28;// how far the brightest ripple of light pales the static
   const WATER_PX = 85;        // screen px per unit of the water's wave pattern
   const FACETS = 4.5;         // facets across half a sprite
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
@@ -57,7 +56,8 @@ const Render = (() => {
 
   // ------------------------------------------------------------------ shaders
 
-  // Light through rippling water. The surface is a sum of slow plane waves.
+  // Light through rippling water, as it falls on the snowflakes (the bare
+  // static does not catch it). The surface is a sum of slow plane waves.
   // Light bends at it, so some patches of the floor gather light into bright
   // moving threads and others are left a little dimmer: where neighbouring
   // rays converge is where the map from surface to floor folds, and that is
@@ -135,12 +135,8 @@ const Render = (() => {
   const STATIC_SHOW = `#version 300 es
     precision highp float;
     uniform sampler2D uField;
-    ${WATER}
     out vec4 colour;
-    void main() {
-      colour = texelFetch(uField, ivec2(gl_FragCoord.xy), 0);
-      colour.rgb = mix(colour.rgb, vec3(1.0), ${STATIC_GLIMMER.toFixed(2)} * glimmer(ripple(gl_FragCoord.xy).x));
-    }`;
+    void main() { colour = texelFetch(uField, ivec2(gl_FragCoord.xy), 0); }`;
 
   // Snowflake layers. Each vertex carries where it is on its sprite, which
   // layer, how the sprite is turned, how far the layer's soft edge has
@@ -203,7 +199,7 @@ const Render = (() => {
       vec3 light = normalize(vec3(-0.3 - 0.9 * water.y, -0.45 + 0.9 * water.z, 0.75));
       float lit = max(dot(n, light), 0.0);
       float pale = float[4](0.0, 0.0, 0.14, 0.34)[h.y & 3u];
-      pale += (1.0 - pale) * clamp(0.4 * lit * lit + 0.45 * glimmer(water.x) + 0.6 * vGlow + 0.3 * (face - 0.4), 0.0, 1.0);   // each facet catches the light its own way
+      pale += (1.0 - pale) * clamp(0.4 * lit * lit + 0.7 * glimmer(water.x) + 0.6 * vGlow + 0.3 * (face - 0.4), 0.0, 1.0);   // each facet catches the light its own way
       colour = vec4(mix(uDeep[int(vLayer + 0.5)] * (0.75 + 0.25 * t.b), vec3(1.0), pale), 1.0);
     }`;
 
@@ -544,7 +540,6 @@ const Render = (() => {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, R.field[R.flip].tex);
     gl.useProgram(P.show.prog);
     gl.uniform1i(P.show.uniforms.uField, 0);
-    gl.uniform1f(P.show.uniforms.uTime, seconds); gl.uniform1f(P.show.uniforms.uWaterScale, 1 / (WATER_PX * R.dpr));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.enable(gl.BLEND);
