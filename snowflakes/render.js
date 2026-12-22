@@ -1,17 +1,17 @@
 'use strict';
-// Drawing, in WebGL2. Four things live here:
+// Drawing, in WebGL2. Three things live here:
 //
 //   1. the STATIC — the voter-model churn from the interplanetary repo, run on
 //      the GPU so every screen pixel is its own grain. Each frame a pixel may
 //      steal the colour of a random pixel nearby, or be re-seeded from the
 //      particle nearest to it. Seeds run from the layer's colour through
 //      lighter pastels to white — never darker — and whiter where it is hot.
-//   2. the METAL — each layer's opacity becomes a height map, the height map a
-//      normal map, and every snowflake is lit live by ONE light shared by the
-//      whole screen. The light swings slowly along a parabola overhead.
-//   3. the CRYSTALS — faint bonds between the members of a crystal, brightening
-//      on each pulse.
-//   4. the STATE MAP — every state, the energy it stores, every transition.
+//   2. the SNOWFLAKES — made of the same grain as the static, one screen pixel
+//      per grain, in deeper colour so the shapes read, with fuzzy edges. Each
+//      layer's opacity becomes a height map and that a normal map, so ONE
+//      light shared by the whole screen can pale the grains on the side facing
+//      it. The light swings slowly along a parabola overhead.
+//   3. the STATE MAP — every state, the energy it stores, every transition.
 //
 // The layers come from shapes.js (the formalised drawings) or, on request,
 // from the hand-drawn cut-outs in layers.js.
@@ -23,7 +23,10 @@ const Render = (() => {
   const FLAKE_SIZE = 1.08;    // sprite width in spacings, for a particle of size 1
   const HOT_T = 4.5;          // temperature that reads as white-hot
   const SOFT = 0.16;          // softness of a layer's growing edge, in sprite half-sizes
+  const BLUR = 2.4;           // how many times the outline is halved in sharpness before use
+  const FACETS = 4.5;         // facets across half a sprite
   const LIGHT_SECONDS = 50;   // the light's swing along its arc, there and back
+  const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
   const RGB = Shapes.RGB;
   // Each ink, deepened: the colour the static's grains start from before they pale.
   const DEEP = Object.fromEntries(Object.entries(RGB).map(([name, rgb]) => {
@@ -38,7 +41,6 @@ const Render = (() => {
     cellsTex: null, cells: null, owner: null, ownerDist: null,
     style: 'stylised', layerTex: {}, radii: {}, thumbs: {},
     quads: new Float32Array(0), quadBuffer: null, quadVao: null,
-    lines: new Float32Array(0), lineBuffer: null, lineVao: null,
     images: null,
   };
 
@@ -110,47 +112,62 @@ const Render = (() => {
   // travelled, and how much it glows.
   const FLAKE_VERT = `#version 300 es
     in vec2 aPos, aLocal, aTurn;
-    in float aLayer, aEdge, aGlow;
+    in float aLayer, aEdge, aGlow, aSeed;
     out vec2 vLocal, vTurn;
-    out float vLayer, vEdge, vGlow;
+    out float vLayer, vEdge, vGlow, vSeed;
     void main() {
-      vLocal = aLocal; vTurn = aTurn; vLayer = aLayer; vEdge = aEdge; vGlow = aGlow;
+      vLocal = aLocal; vTurn = aTurn; vLayer = aLayer; vEdge = aEdge; vGlow = aGlow; vSeed = aSeed;
       gl_Position = vec4(aPos, 0.0, 1.0);
     }`;
 
+  // A snowflake is made of the same grain as the static: every screen pixel
+  // inside it is one grain of the layer's colour, re-rolled every few frames.
+  // Its outline is heavily blurred and then broken into triangular facets,
+  // each denser or thinner and paler or deeper than the next, so what shows
+  // is a jagged, rock-like clump forming out of the static rather than a
+  // drawing. Grains are deeper than the static's so the clump reads, and
+  // paler on the side facing the light.
   const FLAKE_FRAG = `#version 300 es
-    precision highp float; precision highp sampler2DArray;
+    precision highp float; precision highp int; precision highp sampler2DArray;
     uniform sampler2DArray uLayers;   // rg: surface normal, b: shade, a: opacity
     uniform vec3 uLight;              // the one light, in screen space (y down, z towards the eye)
-    uniform vec3 uInk[5];
+    uniform vec3 uDeep[5];            // each layer's grain colour before it pales
+    uniform uint uFrame;
     in vec2 vLocal, vTurn;
-    in float vLayer, vEdge, vGlow;
+    in float vLayer, vEdge, vGlow, vSeed;
     out vec4 colour;
+    uvec3 pcg(uvec3 v) {
+      v = v * 1664525u + 1013904223u;
+      v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+      v ^= v >> 16u;
+      v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+      return v;
+    }
     void main() {
-      vec4 t = texture(uLayers, vec3(vLocal * 0.5 + 0.5, vLayer));
-      float a = t.a * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
-      if (a < 0.004) discard;
+      vec3 at = vec3(vLocal * 0.5 + 0.5, vLayer);
+      vec4 t = texture(uLayers, at);
+      float blurred = texture(uLayers, at, ${BLUR.toFixed(1)}).a;      // the outline, blurred until the strokes run together
+      // triangular facets, different for every snowflake
+      vec2 q = vLocal * ${FACETS.toFixed(1)} + 40.0 + vSeed * 9.0;
+      vec2 f = fract(q);
+      uvec3 facet = pcg(uvec3(uvec2(floor(q)) * 2u + uint(step(1.0, f.x + f.y)), uint(vSeed * 4096.0)));
+      float chunk = float(facet.x) / 4294967296.0, face = float(facet.y) / 4294967296.0;
+      float cover = mix(blurred, t.a, 0.15) * 2.2 * mix(0.15, 1.5, chunk)
+                  * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
+      // each pixel re-rolls every fourth frame, on its own beat, so the whole shape buzzes
+      uvec2 p = uvec2(gl_FragCoord.xy);
+      uint beat = pcg(uvec3(p, 7u)).x & 3u;
+      uvec3 h = pcg(uvec3(p, (uFrame + beat) / 4u * 8u + uint(vLayer + 0.5)));
+      if (float(h.x) / 4294967296.0 >= cover) discard;   // grains thin out towards the edge
       // the sprite is turned, so turn its normals with it: the light stays put
       vec2 slope = t.rg * 2.0 - 1.0;
       vec2 turned = vec2(slope.x * vTurn.x - slope.y * vTurn.y, slope.x * vTurn.y + slope.y * vTurn.x);
       vec3 n = normalize(vec3(turned, sqrt(max(0.05, 1.0 - dot(slope, slope)))));
       float lit = max(dot(n, uLight), 0.0);
-      float shine = pow(max(dot(n, normalize(uLight + vec3(0.0, 0.0, 1.0))), 0.0), 40.0);
-      vec3 ink = uInk[int(vLayer + 0.5)] * (0.7 + 0.3 * t.b);
-      vec3 metal = ink * (0.34 + 0.86 * lit) + mix(ink, vec3(1.0), 0.85) * shine;
-      metal *= mix(0.42, 1.0, smoothstep(0.2, 0.8, t.a));   // a dark rim, so it reads on static of its own colour
-      metal = mix(metal, vec3(1.0), vGlow * 0.55);
-      colour = vec4(metal * a, a);
+      float pale = float[4](0.0, 0.0, 0.14, 0.34)[h.y & 3u];
+      pale += (1.0 - pale) * clamp(0.45 * lit * lit + 0.6 * vGlow + 0.3 * (face - 0.4), 0.0, 1.0);   // each facet catches the light its own way
+      colour = vec4(mix(uDeep[int(vLayer + 0.5)] * (0.75 + 0.25 * t.b), vec3(1.0), pale), 1.0);
     }`;
-
-  const LINE_VERT = `#version 300 es
-    in vec2 aPos; in vec4 aColour;
-    out vec4 vColour;
-    void main() { vColour = aColour; gl_Position = vec4(aPos, 0.0, 1.0); }`;
-  const LINE_FRAG = `#version 300 es
-    precision highp float;
-    in vec4 vColour; out vec4 colour;
-    void main() { colour = vColour; }`;
 
   function program(gl, vert, frag) {
     const prog = gl.createProgram();
@@ -194,13 +211,10 @@ const Render = (() => {
       step: program(gl, FULLSCREEN, STATIC_STEP),
       show: program(gl, FULLSCREEN, STATIC_SHOW),
       flake: program(gl, FLAKE_VERT, FLAKE_FRAG),
-      line: program(gl, LINE_VERT, LINE_FRAG),
     };
     R.blank = gl.createVertexArray();
-    const q = stream(gl, R.programs.flake.prog, [['aPos', 2], ['aLocal', 2], ['aTurn', 2], ['aLayer', 1], ['aEdge', 1], ['aGlow', 1]]);
+    const q = stream(gl, R.programs.flake.prog, [['aPos', 2], ['aLocal', 2], ['aTurn', 2], ['aLayer', 1], ['aEdge', 1], ['aGlow', 1], ['aSeed', 1]]);
     R.quadVao = q.vao; R.quadBuffer = q.buffer;
-    const l = stream(gl, R.programs.line.prog, [['aPos', 2], ['aColour', 4]]);
-    R.lineVao = l.vao; R.lineBuffer = l.buffer;
     R.cellsTex = gl.createTexture();
     buildLayers('stylised');
   }
@@ -274,14 +288,8 @@ const Render = (() => {
             if (rr < rIn) rIn = rr;
             if (rr > rOut) rOut = rr;
           }
-          // the same lighting as the shader, once, under a fixed light, for the state map
-          const lit = Math.max(0, nx * -0.42 + ny * -0.55 + nz * 0.72);
-          const shine = Math.pow(Math.max(0, nx * -0.226 + ny * -0.297 + nz * 0.928), 40);
-          for (let c = 0; c < 3; c++) {
-            const k = ink[c] / 255 * (0.7 + 0.3 * shade);
-            const rim = 0.42 + 0.58 * ease(Math.min(1, Math.max(0, (alpha[j] - 0.2) / 0.6)));
-            thumb.data[q + c] = Math.min(255, 255 * rim * (k * (0.34 + 0.86 * lit) + (k + (1 - k) * 0.85) * shine));
-          }
+          // a flat copy in the layer's ink, for the state map
+          for (let c = 0; c < 3; c++) thumb.data[q + c] = ink[c] * (0.75 + 0.25 * shade);
           thumb.data[q + 3] = 255 * alpha[j];
         }
       }
@@ -317,7 +325,7 @@ const Render = (() => {
     const gl = R.gl;
     R.W = innerWidth; R.H = innerHeight;
     R.dpr = Math.min(2, window.devicePixelRatio || 1);
-    R.unit = Math.max(64, Math.min(R.W, R.H) / density);
+    R.unit = Math.max(40, Math.min(R.W, R.H) / density);
     R.fw = R.stage.width = Math.round(R.W * R.dpr);
     R.fh = R.stage.height = Math.round(R.H * R.dpr);
 
@@ -428,7 +436,7 @@ const Render = (() => {
   // One quad per layer per particle, bottom layer first.
   function buildQuads(sim) {
     const radii = R.radii[R.style];
-    R.quads = grow(R.quads, sim.cap * Chem.LAYERS.length * 54);
+    R.quads = grow(R.quads, sim.cap * Chem.LAYERS.length * 60);
     const v = R.quads, sx = 2 * R.unit / R.W, sy = 2 * R.unit / R.H;
     let n = 0;
     for (let i = 0; i < sim.cap; i++) {
@@ -437,6 +445,7 @@ const Render = (() => {
       const cos = Math.cos(sim.turn[i]), sin = Math.sin(sim.turn[i]);
       const half = FLAKE_SIZE * sim.size[i] / 2;
       const glow = sim.crystal[i] * Sim.pulse(sim, i) * Math.min(1, sim.bank[i]);
+      const seed = (sim.gene[i] * 53.7 + sim.turn[i] * 7.3) % 1;      // its own facets, fixed for its life
       const mask = t ? t.from.mask | t.to.mask : Chem.STATES[sim.state[i]].mask;
       const moving = t ? t.from.mask ^ t.to.mask : 0;
       const edge = t ? waveRadius(t, sim.progress[i]) : 9;
@@ -447,43 +456,14 @@ const Render = (() => {
           const px = sim.x[i] + half * (lx * cos - ly * sin), py = sim.y[i] + half * (lx * sin + ly * cos);
           v[n++] = px * sx - 1; v[n++] = 1 - py * sy;
           v[n++] = lx; v[n++] = ly; v[n++] = cos; v[n++] = sin;
-          v[n++] = layer; v[n++] = e; v[n++] = glow;
+          v[n++] = layer; v[n++] = e; v[n++] = glow; v[n++] = seed;
         }
       }
     }
-    return n / 9;
+    return n / 10;
   }
 
-  // A thin bond between every two crystal members close enough to count as
-  // neighbours: deep indigo at rest, flashing white as their pulse passes.
-  function buildBonds(sim) {
-    const reach = Sim.CRYSTAL_RADIUS, sx = 2 * R.unit / R.W, sy = 2 * R.unit / R.H;
-    const thin = 0.9 / R.unit;                        // half a line's width at rest, in spacings
-    let n = 0;
-    const members = [];
-    for (let i = 0; i < sim.cap; i++) if (!sim.absent[i] && sim.crystal[i] > 0.05) members.push(i);
-    R.lines = grow(R.lines, members.length * 8 * 36);
-    const v = R.lines;
-    for (let a = 0; a < members.length; a++) {
-      for (let b = a + 1; b < members.length; b++) {
-        const i = members[a], j = members[b];
-        const dx = sim.x[j] - sim.x[i], dy = sim.y[j] - sim.y[i], d = Math.hypot(dx, dy);
-        if (d > reach || d < 1e-6 || n + 36 > v.length) continue;
-        const beat = Math.max(Sim.pulse(sim, i), Sim.pulse(sim, j)) * Math.min(1, sim.bank[i] + sim.bank[j]);
-        const alpha = Math.min(sim.crystal[i], sim.crystal[j]) * (0.62 + 0.3 * beat);
-        const wide = thin * (1 + 1.2 * beat);
-        const ox = -dy / d * wide, oy = dx / d * wide;
-        const red = (0.16 + 0.84 * beat) * alpha, green = (0.1 + 0.9 * beat) * alpha, blue = (0.34 + 0.66 * beat) * alpha;
-        for (const [end, side] of [[0, -1], [1, -1], [1, 1], [0, -1], [1, 1], [0, 1]]) {
-          v[n++] = (sim.x[i] + dx * end + ox * side) * sx - 1; v[n++] = 1 - (sim.y[i] + dy * end + oy * side) * sy;
-          v[n++] = red; v[n++] = green; v[n++] = blue; v[n++] = alpha;   // premultiplied
-        }
-      }
-    }
-    return n / 6;
-  }
-
-  // Step the static, then draw it, the bonds and the snowflakes.
+  // Step the static, then draw it and the snowflakes.
   function draw(sim, seconds, stepping) {
     const gl = R.gl, P = R.programs;
     gl.viewport(0, 0, R.fw, R.fh);
@@ -518,14 +498,6 @@ const Render = (() => {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);     // everything is premultiplied
 
-    const bonds = buildBonds(sim);
-    if (bonds) {
-      gl.useProgram(P.line.prog);
-      gl.bindVertexArray(R.lineVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.lineBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, R.lines.subarray(0, bonds * 6), gl.DYNAMIC_DRAW);
-      gl.drawArrays(gl.TRIANGLES, 0, bonds);
-    }
-
     const verts = buildQuads(sim);
     if (verts) {
       const u = P.flake.uniforms;
@@ -533,9 +505,10 @@ const Render = (() => {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
       gl.uniform1i(u.uLayers, 0);
       gl.uniform3fv(u.uLight, lightAt(seconds));
-      gl.uniform3fv(u.uInk, Chem.LAYERS.flatMap(name => RGB[name].map(c => c / 255)));
+      gl.uniform3fv(u.uDeep, Chem.LAYERS.flatMap(name => DEEP[name].map(c => c / 255 * GRAIN_DEPTH)));
+      gl.uniform1ui(u.uFrame, R.frame);
       gl.bindVertexArray(R.quadVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.quadBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, R.quads.subarray(0, verts * 9), gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, R.quads.subarray(0, verts * 10), gl.DYNAMIC_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, verts);
     }
     gl.bindVertexArray(null);

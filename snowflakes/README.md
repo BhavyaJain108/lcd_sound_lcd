@@ -1,6 +1,6 @@
 # Snowflakes
 
-Hand-drawn snowflakes that react with each other. A snowflake is a stack of drawn
+Snowflakes, from a hand-drawn sheet, that react with each other. A snowflake is a stack of drawn
 layers. Energy makes it grow layers; when it sheds them, the shed layers land nearby
 as a new snowflake and most of the energy comes back as heat, which can set the
 neighbours off. Energy only ever drains, so small random bursts keep feeding it and
@@ -14,7 +14,7 @@ Open `index.html` in a browser. Nothing to install or build.
 | `M` or **State map** | Show every state, the energy it stores, and every transition |
 | `R` or **Restart** | Empty the vessel and start again in a new colour |
 | `Space` | Pause |
-| `+` / `-` | More, smaller snowflakes / fewer, larger ones |
+| `+` / `-` | Smaller, more numerous snowflakes / larger, fewer ones |
 | `D` | Switch between the formalised drawings and the hand-drawn originals |
 | `H` | Hide the text |
 
@@ -171,12 +171,19 @@ empty ground). Seeds run from a deepened version of the layer's colour through
 lighter pastels to white, never darker, and paler where the heat is, so energy can
 be seen moving.
 
-The metal has one light for the whole screen. Each layer's opacity becomes a height
-map and the height map a normal map; every snowflake is lit live from that one
-direction whatever angle it sits at. The light swings side to side along a parabola
+The snowflakes are made of the same grain as the static rather than drawn over it
+(the brief's metallic finish was dropped in favour of this). Every screen pixel
+inside one is a grain of its layer's colour, re-rolled every few frames. The outline
+is heavily blurred and broken into triangular facets, each denser or thinner than
+the next, so what shows is a small, jagged, rock-like clump forming out of the static
+and dissolving back into it. Grains are deeper than the static's so the clump reads.
+
+There is one light for the whole screen. Each layer's opacity becomes a height map
+and that a normal map, and grains on the side facing the light are paler, whatever
+angle the snowflake sits at. The light swings side to side along a parabola
 overhead, highest in the middle, over 50 seconds. Layers come and go through a soft
-edge that travels outwards or inwards. Crystal members are joined by thin bonds that
-flash on each pulse.
+edge that travels outwards or inwards. Crystals are not outlined; they show only as
+the static around them pulsing paler.
 
 ## Files
 
@@ -187,7 +194,7 @@ flash on each pulse.
 | `sheet.html` | The nine figures of the sheet, formalised |
 | `chemistry.js` | States, energies, transitions, rates |
 | `sim.js` | The vessel: heat, growing, shedding, births, crystals, bursts |
-| `render.js` | WebGL2: static, lit metal, crystal bonds; and the state map |
+| `render.js` | WebGL2: static and the snowflakes made of it; and the state map |
 | `main.js` | Timeline and input |
 | `layers.js`, `layers/` | The five hand-drawn cut-outs (generated) |
 | `tools/extract_layers.py` | Regenerates the layers from the sheet |
