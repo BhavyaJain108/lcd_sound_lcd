@@ -88,8 +88,8 @@ energy the snowflake took out of its surroundings and now holds. Nothing stays
 complex without being fed.
 
 - **Rest energy E** is what a state stores, in arbitrary units (q).
-- **Heat** is free energy in the vessel. It spreads, and a tenth of it leaks away
-  every second. Temperature is local heat density over `HEAT_CAPACITY`.
+- **Heat** is free energy in the vessel. It spreads, and 28% of it leaks away
+  every second, so energy stays close to where it landed. Temperature is local heat density over `HEAT_CAPACITY`.
 - **Activation energy Ea** is the hill between two neighbouring states. A resting
   snowflake gets over it at the Arrhenius rate `ATTEMPT_HZ * exp(-Ea / temperature)`.
 - **Growing** (positive, centre outwards) must also find the energy the step stores
@@ -106,15 +106,22 @@ complex without being fed.
   snowflake.
 - **Why energy only drains.** Each grow-and-shed cycle returns 85% of what it took,
   free heat leaks, and stored energy decays. The only way in is from outside.
-- **Endings.** A single layer outside a crystal evaporates after about 10 s.
+- **Endings.** Once the first spark has landed, a single layer evaporates after
+  about 10 s unless it belongs to a crystal that still has energy.
 - **Crystals.** A snowflake with three or more others within 0.8 spacings starts
-  to crystallise, and with six it is fully locked. Members do not evaporate.
-  Between pulses each banks half the heat around it per second; on the pulse,
-  which sweeps across the vessel every 2.4 s, it gives the bank back. Banked heat
-  does not leak or spread, so a crystal stays active long after it was hit.
-- **Bursts.** A burst picks the best of eight random spots, weighted by the square
-  of how many snowflakes are within 0.9 spacings, and is up to three times
-  stronger on a crowd. Crowded places are hit more often and harder.
+  to crystallise, and with six it is fully locked. Between pulses each member banks
+  half the heat around it per second; on the pulse, which sweeps across the vessel
+  every 2.4 s, it gives the bank back. Banked heat does not leak or spread, so a
+  crystal stays active long after it was hit. A crystal only protects its members
+  while it is fed: with nothing banked and no heat around, they evaporate like any
+  other single layer and the crystal breaks up.
+- **Bursts.** A burst picks among fourteen random spots, weighted by the cube of
+  how many snowflakes are within 0.9 spacings, and is up to three times stronger on
+  a crowd. So energy gathers on a few small groups, and those groups are what
+  survive. A burst on empty ground is rare, and is how a new group begins.
+- **Portions, not the whole screen.** Fast leak, clustered bursts and crystals that
+  starve together keep the reaction to separate patches. In a 20-minute run about
+  30% of the vessel was within reach of a snowflake, and never more than 43%.
 - **Size.** A snowflake's size is its own variation (0.7 to 1.3) times
   `0.4 + 0.15` per layer, so a single layer is about half the size of a full one.
 - One layer takes 0.75 s to come in or go out, so the shortest route from any single
@@ -154,13 +161,12 @@ Named series of progression:
 2. Over about five seconds small snowflakes of that one state appear at scattered
    spots, each at its own size and angle. There is no grid and they may overlap.
    Once placed, a snowflake does not move.
-3. A spark of 90 q lands in the centre. From then on a burst of 4 to 48 q lands
-   somewhere about once a second, favouring crowds. A burst on empty ground leaves
-   a new single-layer snowflake behind.
-4. Snowflakes near energy grow. Charged ones shed, throwing off new snowflakes and
-   heat that sets others off. Crowded patches crystallise and keep pulsing. All
-   eleven states turn up, the mix keeps shifting, and in testing fewer than half
-   were ever full at once.
+3. A spark of 90 q lands in the centre. From then on bursts of 4 to 48 q keep
+   landing, mostly on whatever groups already exist.
+4. The opening scatter thins out: snowflakes that get no energy evaporate. What is
+   left is a few separate groups where snowflakes grow, shed, throw off new ones,
+   crystallise and pulse. Groups starve and break up, and new ones begin elsewhere.
+   All eleven states turn up and the mix keeps shifting.
 
 Everything is drawn in WebGL2.
 
@@ -172,18 +178,20 @@ lighter pastels to white, never darker, and paler where the heat is, so energy c
 be seen moving.
 
 The snowflakes are made of the same grain as the static rather than drawn over it
-(the brief's metallic finish was dropped in favour of this). Every screen pixel
-inside one is a grain of its layer's colour, re-rolled every few frames. The outline
-is heavily blurred and broken into triangular facets, each denser or thinner than
-the next, so what shows is a small, jagged, rock-like clump forming out of the static
-and dissolving back into it. Grains are deeper than the static's so the clump reads.
+(the brief's metallic finish was dropped in favour of this). Before a drawing is
+used it is weathered: the strokes are blurred into a soft body well under full
+strength, that body is eaten into by clumpy and gritty noise, and a wide halo around
+it is sown with loose specks that thin outwards. Each snowflake then breaks that
+into its own triangular facets. Every screen pixel inside one is a grain of its
+layer's colour, deeper than the static's, re-rolled every few frames. What shows is
+a small, jagged, rock-like clump forming out of the static and dissolving back.
 
-There is one light for the whole screen. Each layer's opacity becomes a height map
-and that a normal map, and grains on the side facing the light are paler, whatever
-angle the snowflake sits at. The light swings side to side along a parabola
-overhead, highest in the middle, over 50 seconds. Layers come and go through a soft
-edge that travels outwards or inwards. Crystals are not outlined; they show only as
-the static around them pulsing paler.
+The light is sunlight through rippling water. The surface is six slow plane waves;
+where it bends neighbouring rays together, bright threads form and drift across
+everything, static included. The same ripple tilts the direction the light comes
+from, so the paler side of each clump shifts gently rather than sweeping. Layers
+come and go through a soft edge that travels outwards or inwards. Crystals are not
+outlined; they show only as the static around them pulsing paler.
 
 ## Files
 

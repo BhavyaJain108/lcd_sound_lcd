@@ -14,7 +14,7 @@
   const mapButton = document.getElementById('map-button');
   const restartButton = document.getElementById('restart-button');
 
-  let sim = null, density = 10.5, seed = (Date.now() % 100000) | 1;
+  let sim = null, density = 14, seed = (Date.now() % 100000) | 1;
   let seconds = 0, owed = 0, last = 0, readyAt = -1, paused = false;
   let fps = 60;
 
@@ -94,7 +94,7 @@
     else if (k === 'r') restart();
     else if (k === 'h') document.body.classList.toggle('bare');
     else if (k === 'd') Render.setStyle(Render.R.style === 'drawn' ? 'stylised' : 'drawn');
-    else if (k === '=' || k === '+') { density = Math.min(16, density + 1); build(); }
+    else if (k === '=' || k === '+') { density = Math.min(20, density + 1); build(); }
     else if (k === '-') { density = Math.max(3.5, density - 1); build(); }
   });
 

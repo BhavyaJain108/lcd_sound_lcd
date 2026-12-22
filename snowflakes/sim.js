@@ -33,21 +33,21 @@ const Sim = (() => {
 
   const CELL = 0.5;            // heat grid cell, in spacings
   const DIFFUSION = 1.1;       // how fast heat spreads, spacings² per second
-  const LEAK = 0.10;           // fraction of heat lost per second
+  const LEAK = 0.28;           // fraction of heat lost per second
   const SPARK = 90;            // q poured in by the opening spark
   const SPARK_RADIUS = 1.4;    // spacings
-  const BURST_HZ = 0.02;       // random bursts per second, per spacing² of vessel
+  const BURST_HZ = 0.008;       // random bursts per second, per spacing² of vessel
   const BURST_Q = [4, 16];     // q in one random burst on empty ground, smallest to largest
-  const BURST_PULL = 0.5;      // a spot's odds of being hit grow with the square of the crowd there, times this
+  const BURST_PULL = 0.5;      // a spot's odds of being hit grow with the cube of the crowd there, times this
   const BURST_POWER = 0.22;    // and this much stronger (up to 3 times)
-  const BURST_RADIUS = 0.6;    // spacings
+  const BURST_RADIUS = 0.45;   // spacings
   const EMERGE_SECONDS = 5;    // the first particles appear over about this long
-  const START_CROWD = 1.3;     // particles per spacing² at the start
+  const START_CROWD = 0.9;     // particles per spacing² at the start
   const MAX_CROWD = 2.4;       // and the most the vessel will hold
   const REACH = 1;             // a particle feels the heat cells within this many cells of it
   const THROW = [0.45, 1.0];   // how far shed layers land from their parent, spacings
   const ELBOW_ROOM = 0.5;      // shed layers need this much clear space to land
-  const EVAPORATE_HZ = 0.1;  // how often a single layer outside a crystal evaporates
+  const EVAPORATE_HZ = 0.1;    // how often a single layer evaporates, unless it is in a crystal that is being fed
   const SIZE = [0.4, 0.15];    // relative size: this much, plus this much per layer
   const CRYSTAL_RADIUS = 0.8;  // particles this close count as neighbours
   const CRYSTAL_NEEDS = [3, 6]; // neighbours where crystallising begins, and is complete
@@ -55,6 +55,7 @@ const Sim = (() => {
   const PULSE_SECONDS = 2.4;   // one pulse
   const PULSE_GIVE = 2.5;     // share of its bank a member gives back per second at the peak
   const GREED = 3;             // growing is up to this many times likelier in dense heat
+  const FED = [0.25, 0.4];     // a crystal member counts as fed with this much banked, or at this temperature
 
   // An empty spot: no layers. Not a state on the map.
   const VOID = { id: 'void', index: -1, name: 'Empty', layers: [], mask: 0, E: 0, out: [] };
@@ -87,6 +88,8 @@ const Sim = (() => {
       size: new Float32Array(cap),       // relative size right now
       crystal: new Float32Array(cap),    // 0..1, how locked into a crystal it is
       bank: new Float32Array(cap),       // q of heat a crystal member is holding
+      near: new Uint8Array(cap),         // how many neighbours it had at the last count
+      tick: 0,
       state: new Uint8Array(cap),        // index into Chem.STATES
       absent: new Uint8Array(cap).fill(1),
       trans: new Array(cap).fill(null),  // transition under way, or null
@@ -264,11 +267,12 @@ const Sim = (() => {
 
   function crystallise(sim, dt) {
     const { cap, x, y, absent, trans, crystal, bank } = sim;
+    const recount = sim.tick % 6 === 0;                // neighbours change slowly; count them ten times a second
     for (let i = 0; i < cap; i++) {
       let want = 0;
       if (!absent[i]) {
-        const near = crowd(sim, x[i], y[i], CRYSTAL_RADIUS) - 1;   // not counting itself
-        want = Math.min(1, Math.max(0, (near - CRYSTAL_NEEDS[0]) / (CRYSTAL_NEEDS[1] - CRYSTAL_NEEDS[0])));
+        if (recount) sim.near[i] = crowd(sim, x[i], y[i], CRYSTAL_RADIUS) - 1;   // not counting itself
+        want = Math.min(1, Math.max(0, (sim.near[i] - CRYSTAL_NEEDS[0]) / (CRYSTAL_NEEDS[1] - CRYSTAL_NEEDS[0])));
       }
       crystal[i] += (want - crystal[i]) * (1 - Math.exp(-(want > crystal[i] ? 0.8 : 1.5) * dt));
       if (absent[i] && !trans[i]) crystal[i] = 0;
@@ -301,7 +305,7 @@ const Sim = (() => {
 
   function step(sim, dt) {
     const { cap, gw, gh, heat, scratch, state, trans, progress, absent, rand } = sim;
-    sim.time += dt;
+    sim.time += dt; sim.tick++;
 
     // 1. Transitions under way.
     for (let i = 0; i < cap; i++) {
@@ -340,7 +344,10 @@ const Sim = (() => {
       const T = temperature(sim, i);
       let total = 0;
       for (const t of here.out) total += odds(t, T, near);
-      const fade = here.layers.length === 1 ? EVAPORATE_HZ * (1 - sim.crystal[i]) : 0;
+      // a single layer evaporates unless it is in a crystal that still has energy.
+      // (Nothing evaporates before the first spark.)
+      const fed = Math.min(1, sim.bank[i] / FED[0] + T / FED[1]);
+      const fade = here.layers.length === 1 && sim.bursting ? EVAPORATE_HZ * (1 - sim.crystal[i] * fed) : 0;
       total += fade;
       if (total <= 0 || rand() >= 1 - Math.exp(-total * dt)) continue;
       let pick = rand() * total - fade;
@@ -364,13 +371,14 @@ const Sim = (() => {
     }
 
     // 5. Random bursts of energy from outside. Of a handful of random spots,
-    //    the crowded ones are likelier to be hit, and are hit harder. On empty
-    //    ground a burst leaves a new low particle behind.
+    //    the crowded ones are far likelier to be hit, and are hit harder, so
+    //    energy gathers in a few small groups. On empty ground a burst leaves
+    //    a new low particle behind, which is how a new group can begin.
     if (sim.bursting && rand() < 1 - Math.exp(-BURST_HZ * sim.width * sim.height * dt)) {
       let bx = 0, by = 0, dense = 0, total = 0;
-      for (let k = 0; k < 8; k++) {
+      for (let k = 0; k < 14; k++) {
         const px = rand() * sim.width, py = rand() * sim.height, here = crowd(sim, px, py, 0.9);
-        const weight = 1 + BURST_PULL * here * here;
+        const weight = 1 + BURST_PULL * here * here * here;
         total += weight;
         if (rand() < weight / total) { bx = px; by = py; dense = here; }   // weighted pick, one pass
       }

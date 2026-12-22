@@ -87,21 +87,34 @@ test('without energy nothing grows', () => {
 test('energy makes particles grow, and once it stops they fall back', () => {
   const sim = settled(11, 6, 6);
   Sim.inject(sim, 5.5, 3, 400, 3);
-  const held = () => { let e = 0; for (let i = 0; i < sim.cap; i++) e += Sim.stored(sim, i); return e; };
   run(sim, 15);
-  const fed = held();
   assert.ok(Sim.population(sim).meanLayers > 1.4, 'the energy was not taken up');
   run(sim, 600);                                            // no bursts: starved
-  assert.ok(held() < 0.05 * fed, `still holding ${held().toFixed(1)} of ${fed.toFixed(1)} q`);
+  assert.ok(Sim.population(sim).meanLayers < 1.1, `still at ${Sim.population(sim).meanLayers} layers each`);
   assert.ok(Math.abs(books(sim)) < 0.5);
 });
 
-test('with random bursts the reaction keeps going and never fills up', () => {
+// share of the vessel within 0.7 spacings of a snowflake
+function covered(sim) {
+  const seen = new Uint8Array(sim.gw * sim.gh);
+  let n = 0;
+  for (let i = 0; i < sim.cap; i++) {
+    if (sim.absent[i]) continue;
+    for (let gy = Math.max(0, Math.floor((sim.y[i] - 0.7) / Sim.CELL)); gy <= Math.min(sim.gh - 1, Math.floor((sim.y[i] + 0.7) / Sim.CELL)); gy++) {
+      for (let gx = Math.max(0, Math.floor((sim.x[i] - 0.7) / Sim.CELL)); gx <= Math.min(sim.gw - 1, Math.floor((sim.x[i] + 0.7) / Sim.CELL)); gx++) {
+        if (!seen[gy * sim.gw + gx]) { seen[gy * sim.gw + gx] = 1; n++; }
+      }
+    }
+  }
+  return n / seen.length;
+}
+
+test('with random bursts the reaction keeps going, in portions of the vessel, and never fills up', () => {
   for (const seed of [1, 2, 3]) {
-    const sim = settled(11, 6.2, seed);
+    const sim = settled(20, 11, seed);
     Sim.inject(sim, sim.width / 2, sim.height / 2);
     sim.bursting = true;
-    let mostFull = 0, worstBooks = 0, seen = new Set();
+    let mostFull = 0, mostCovered = 0, mostCrystal = 0, worstBooks = 0, seen = new Set();
     const marks = [];
     run(sim, 300, () => {
       if (Math.round(sim.time / DT) % 60) return;           // once a second
@@ -109,16 +122,23 @@ test('with random bursts the reaction keeps going and never fills up', () => {
       mostFull = Math.max(mostFull, c.full / p.alive);
       worstBooks = Math.max(worstBooks, Math.abs(books(sim)));
       for (const id in c) if (c[id]) seen.add(id);
+      if (sim.time > 70) {                                  // once the opening scatter has thinned out
+        mostCovered = Math.max(mostCovered, covered(sim));
+        let members = 0;
+        for (let i = 0; i < sim.cap; i++) if (!sim.absent[i] && sim.crystal[i] > 0.5) members++;
+        mostCrystal = Math.max(mostCrystal, members / sim.cap);
+      }
       if (Math.round(sim.time) % 60 === 0) marks.push([sim.grows, sim.sheds, sim.births]);
     });
     assert.ok(mostFull < 0.5, `seed ${seed}: ${Math.round(mostFull * 100)}% were full at once`);
+    assert.ok(mostCovered < 0.6, `seed ${seed}: snowflakes reached ${Math.round(mostCovered * 100)}% of the vessel`);
+    assert.ok(mostCrystal < 0.3, `seed ${seed}: crystals filled ${Math.round(mostCrystal * 100)}% of the room there is`);
     assert.equal(seen.size, Chem.STATES.length, `seed ${seed}: some states never appeared`);
     assert.ok(worstBooks < 0.5, `seed ${seed}: energy books off by ${worstBooks}`);
     // still growing, shedding and giving birth in every one of the five minutes
     for (let k = 1; k < marks.length; k++) {
       for (let m = 0; m < 3; m++) assert.ok(marks[k][m] > marks[k - 1][m], `seed ${seed}: went quiet in minute ${k}`);
     }
-    // what came out as heat is always less than what went in to storage
     assert.ok(sim.lost > 0);
   }
 });
@@ -153,29 +173,29 @@ test('a snowflake is larger the more layers it holds, and they vary', () => {
   assert.ok(Math.max(...genes) / Math.min(...genes) > 1.4);
 });
 
-test('bursts favour crowded spots and hit them harder', () => {
-  const sim = settled(11, 6.2, 12);
+test('bursts gather on crowded spots and hit them harder', () => {
+  const sim = settled(20, 11, 12);
   Sim.inject(sim, sim.width / 2, sim.height / 2);
   sim.bursting = true;
   let seen = null, bursts = 0, crowdAtBurst = 0, crowdAnywhere = 0, samples = 0;
   const power = { sparse: [], dense: [] };
-  run(sim, 240, () => {
+  run(sim, 300, () => {
     crowdAnywhere += Sim.crowd(sim, sim.rand() * sim.width, sim.rand() * sim.height, 0.9); samples++;
     if (sim.lastBurst === seen) return;
     seen = sim.lastBurst; bursts++; crowdAtBurst += seen.dense;
-    (seen.dense >= 5 ? power.dense : power.sparse).push(seen.q);
+    if (seen.dense >= 3) power.dense.push(seen.q); else if (seen.dense <= 1) power.sparse.push(seen.q);
   });
   const mean = xs => xs.reduce((a, b) => a + b, 0) / xs.length;
-  assert.ok(bursts > 100);
-  assert.ok(crowdAtBurst / bursts > 1.15 * crowdAnywhere / samples, 'bursts landed no more often on crowds than chance');
+  assert.ok(bursts > 200 && power.dense.length > 20 && power.sparse.length > 5);
+  assert.ok(crowdAtBurst / bursts > 2 * crowdAnywhere / samples, 'bursts did not gather on crowds');
   assert.ok(mean(power.dense) > 1.3 * mean(power.sparse), 'bursts were no stronger on crowds');
 });
 
 test('crowded snowflakes crystallise, bank heat and pulse it back for longer', () => {
-  const sim = settled(11, 6.2, 13);
+  const sim = settled(20, 11, 13);
   Sim.inject(sim, sim.width / 2, sim.height / 2);
   sim.bursting = true;
-  run(sim, 120);
+  run(sim, 240);
   // members are the crowded ones
   let members = 0, memberCrowd = 0, others = 0, otherCrowd = 0, banked = 0;
   for (let i = 0; i < sim.cap; i++) {
@@ -194,4 +214,17 @@ test('crowded snowflakes crystallise, bank heat and pulse it back for longer', (
   run(sim, 20);
   assert.ok(freeHeat() > 3 * start * Math.exp(-Sim.LEAK * 20), 'heat died away as fast as with no crystals');
   assert.ok(Math.abs(books(sim)) < 0.5);
+});
+
+test('a crystal that is no longer fed breaks up', () => {
+  const sim = settled(20, 11, 13);
+  Sim.inject(sim, sim.width / 2, sim.height / 2);
+  sim.bursting = true;
+  run(sim, 240);
+  const count = () => { let n = 0; for (let i = 0; i < sim.cap; i++) if (!sim.absent[i] && sim.crystal[i] > 0.5) n++; return n; };
+  const before = count();
+  assert.ok(before > 5);
+  // drain the vessel every tick, so no crystal is fed however many bursts land
+  for (let f = 0; f < 240 / DT; f++) { sim.heat.fill(0); sim.bank.fill(0); Sim.step(sim, DT); }
+  assert.ok(count() < 0.35 * before, `${count()} of ${before} members survived with no energy`);
 });

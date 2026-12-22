@@ -9,8 +9,9 @@
 //   2. the SNOWFLAKES — made of the same grain as the static, one screen pixel
 //      per grain, in deeper colour so the shapes read, with fuzzy edges. Each
 //      layer's opacity becomes a height map and that a normal map, so ONE
-//      light shared by the whole screen can pale the grains on the side facing
-//      it. The light swings slowly along a parabola overhead.
+//      light can pale the grains on the side facing it. The light is sunlight
+//      through rippling water: bright threads drift across everything, static
+//      included, and its direction leans with the ripples.
 //   3. the STATE MAP — every state, the energy it stores, every transition.
 //
 // The layers come from shapes.js (the formalised drawings) or, on request,
@@ -23,9 +24,10 @@ const Render = (() => {
   const FLAKE_SIZE = 1.08;    // sprite width in spacings, for a particle of size 1
   const HOT_T = 4.5;          // temperature that reads as white-hot
   const SOFT = 0.16;          // softness of a layer's growing edge, in sprite half-sizes
-  const BLUR = 2.4;           // how many times the outline is halved in sharpness before use
+  const BLUR = 1.2;           // extra softening of the weathered outline when it is drawn
+  const STATIC_GLIMMER = 0.28;// how far the brightest ripple of light pales the static
+  const WATER_PX = 85;        // screen px per unit of the water's wave pattern
   const FACETS = 4.5;         // facets across half a sprite
-  const LIGHT_SECONDS = 50;   // the light's swing along its arc, there and back
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
   const RGB = Shapes.RGB;
   // Each ink, deepened: the colour the static's grains start from before they pale.
@@ -54,6 +56,35 @@ const Render = (() => {
   }
 
   // ------------------------------------------------------------------ shaders
+
+  // Light through rippling water. The surface is a sum of slow plane waves.
+  // Light bends at it, so some patches of the floor gather light into bright
+  // moving threads and others are left a little dimmer: where neighbouring
+  // rays converge is where the map from surface to floor folds, and that is
+  // one over the determinant of (identity + depth x the surface's curvature).
+  // ripple() returns that brightness (1 = undisturbed) and the surface's slope.
+  const WATER = `
+    uniform float uTime, uWaterScale;
+    vec3 ripple(vec2 fragCoord) {
+      vec2 p = fragCoord * uWaterScale;
+      vec2 slope = vec2(0.0);
+      float xx = 0.0, yy = 0.0, xy = 0.0;
+      const vec4 WAVES[6] = vec4[6](        // direction x, direction y, height, speed
+        vec4( 1.00,  0.35, 0.30,  0.42), vec4(-0.55,  1.10, 0.26, -0.37), vec4( 0.30, -1.45, 0.17,  0.55),
+        vec4( 1.90,  0.80, 0.09, -0.70), vec4(-1.50, -1.70, 0.07,  0.83), vec4( 2.60, -0.90, 0.045, 1.05));
+      for (int k = 0; k < 6; k++) {
+        vec2 dir = WAVES[k].xy;
+        float phase = dot(dir, p) + WAVES[k].w * uTime + float(k) * 1.7;
+        float c = WAVES[k].z * cos(phase), s = WAVES[k].z * sin(phase);
+        slope += c * dir;
+        xx -= s * dir.x * dir.x; yy -= s * dir.y * dir.y; xy -= s * dir.x * dir.y;
+      }
+      const float DEPTH = 1.75;
+      float fold = (1.0 + DEPTH * xx) * (1.0 + DEPTH * yy) - DEPTH * DEPTH * xy * xy;
+      return vec3(min(1.0 / (abs(fold) + 0.22), 4.0), slope);
+    }
+    // how much paler the light makes this spot, 0..1
+    float glimmer(float bright) { return smoothstep(1.15, 3.6, bright); }`;
 
   const FULLSCREEN = `#version 300 es
     void main() {
@@ -104,8 +135,12 @@ const Render = (() => {
   const STATIC_SHOW = `#version 300 es
     precision highp float;
     uniform sampler2D uField;
+    ${WATER}
     out vec4 colour;
-    void main() { colour = texelFetch(uField, ivec2(gl_FragCoord.xy), 0); }`;
+    void main() {
+      colour = texelFetch(uField, ivec2(gl_FragCoord.xy), 0);
+      colour.rgb = mix(colour.rgb, vec3(1.0), ${STATIC_GLIMMER.toFixed(2)} * glimmer(ripple(gl_FragCoord.xy).x));
+    }`;
 
   // Snowflake layers. Each vertex carries where it is on its sprite, which
   // layer, how the sprite is turned, how far the layer's soft edge has
@@ -122,17 +157,17 @@ const Render = (() => {
 
   // A snowflake is made of the same grain as the static: every screen pixel
   // inside it is one grain of the layer's colour, re-rolled every few frames.
-  // Its outline is heavily blurred and then broken into triangular facets,
-  // each denser or thinner and paler or deeper than the next, so what shows
-  // is a jagged, rock-like clump forming out of the static rather than a
-  // drawing. Grains are deeper than the static's so the clump reads, and
+  // Its outline arrives already faded, texturised and dispersed (see
+  // buildLayers), and is broken further into triangular facets, each denser
+  // or thinner and paler or deeper than the next, so what shows is a jagged,
+  // rock-like clump forming out of the static rather than a drawing. Grains are deeper than the static's so the clump reads, and
   // paler on the side facing the light.
   const FLAKE_FRAG = `#version 300 es
     precision highp float; precision highp int; precision highp sampler2DArray;
     uniform sampler2DArray uLayers;   // rg: surface normal, b: shade, a: opacity
-    uniform vec3 uLight;              // the one light, in screen space (y down, z towards the eye)
     uniform vec3 uDeep[5];            // each layer's grain colour before it pales
     uniform uint uFrame;
+    ${WATER}
     in vec2 vLocal, vTurn;
     in float vLayer, vEdge, vGlow, vSeed;
     out vec4 colour;
@@ -146,13 +181,13 @@ const Render = (() => {
     void main() {
       vec3 at = vec3(vLocal * 0.5 + 0.5, vLayer);
       vec4 t = texture(uLayers, at);
-      float blurred = texture(uLayers, at, ${BLUR.toFixed(1)}).a;      // the outline, blurred until the strokes run together
+      float blurred = texture(uLayers, at, ${BLUR.toFixed(1)}).a;      // the weathered outline, softened a little more
       // triangular facets, different for every snowflake
       vec2 q = vLocal * ${FACETS.toFixed(1)} + 40.0 + vSeed * 9.0;
       vec2 f = fract(q);
       uvec3 facet = pcg(uvec3(uvec2(floor(q)) * 2u + uint(step(1.0, f.x + f.y)), uint(vSeed * 4096.0)));
       float chunk = float(facet.x) / 4294967296.0, face = float(facet.y) / 4294967296.0;
-      float cover = mix(blurred, t.a, 0.15) * 2.2 * mix(0.15, 1.5, chunk)
+      float cover = mix(blurred, t.a, 0.3) * 1.9 * mix(0.3, 1.4, chunk)
                   * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
       // each pixel re-rolls every fourth frame, on its own beat, so the whole shape buzzes
       uvec2 p = uvec2(gl_FragCoord.xy);
@@ -163,9 +198,12 @@ const Render = (() => {
       vec2 slope = t.rg * 2.0 - 1.0;
       vec2 turned = vec2(slope.x * vTurn.x - slope.y * vTurn.y, slope.x * vTurn.y + slope.y * vTurn.x);
       vec3 n = normalize(vec3(turned, sqrt(max(0.05, 1.0 - dot(slope, slope)))));
-      float lit = max(dot(n, uLight), 0.0);
+      // the light comes down through the water: its direction leans with the ripple above this spot
+      vec3 water = ripple(gl_FragCoord.xy);
+      vec3 light = normalize(vec3(-0.3 - 0.9 * water.y, -0.45 + 0.9 * water.z, 0.75));
+      float lit = max(dot(n, light), 0.0);
       float pale = float[4](0.0, 0.0, 0.14, 0.34)[h.y & 3u];
-      pale += (1.0 - pale) * clamp(0.45 * lit * lit + 0.6 * vGlow + 0.3 * (face - 0.4), 0.0, 1.0);   // each facet catches the light its own way
+      pale += (1.0 - pale) * clamp(0.4 * lit * lit + 0.45 * glimmer(water.x) + 0.6 * vGlow + 0.3 * (face - 0.4), 0.0, 1.0);   // each facet catches the light its own way
       colour = vec4(mix(uDeep[int(vLayer + 0.5)] * (0.75 + 0.25 * t.b), vec3(1.0), pale), 1.0);
     }`;
 
@@ -242,9 +280,27 @@ const Render = (() => {
     return out;
   }
 
-  // Turn the five drawings of a style into one texture: opacity becomes a
-  // height map (a tight blur for the bevel, a wide one for the body), and the
-  // height map's slope becomes the surface normal the light plays on.
+  function hash2(x, y, s) {
+    let h = (x * 374761393 + y * 668265263 + s * 1442695041) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+
+  // smooth noise, 0..1, one cell per unit
+  function vnoise(x, y, s) {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const a = hash2(xi, yi, s), b = hash2(xi + 1, yi, s), c = hash2(xi, yi + 1, s), d = hash2(xi + 1, yi + 1, s);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  }
+
+  // Turn the five drawings of a style into one texture. The drawing is not
+  // used as it stands. It is weathered first:
+  //   faded      — the strokes are blurred into a soft body well under full strength;
+  //   texturised — that body is eaten into by clumpy and gritty noise;
+  //   dispersed  — a wide halo around it is sown with loose specks, thinning outwards.
+  // The clean opacity still becomes a height map, whose slope is the surface
+  // normal the light plays on.
   function buildLayers(style) {
     const gl = R.gl, px = TEX, half = px / 2;
     const drawn = style === 'drawn';
@@ -267,6 +323,7 @@ const Render = (() => {
       const r1 = Math.max(1, Math.round(px / 150));
       const tight = boxBlur(boxBlur(alpha, px, px, r1), px, px, r1);
       const wide = boxBlur(boxBlur(alpha, px, px, r1 * 3), px, px, r1 * 3);
+      const halo = boxBlur(boxBlur(alpha, px, px, r1 * 7), px, px, r1 * 7);
       const strength = px / 26, mix = drawn ? 0.35 : 0.2;
       const thumb = sg.createImageData(px, px), base = layer * px * px * 4;
       let rIn = 1, rOut = 0;
@@ -282,7 +339,11 @@ const Render = (() => {
           const lum = 0.299 * src[q] + 0.587 * src[q + 1] + 0.114 * src[q + 2];
           const shade = drawn && src[q + 3] > 8 ? Math.min(1, Math.max(0, lum / inkLum - 0.2)) : 1;
           data[base + q] = 127.5 + 127.5 * nx; data[base + q + 1] = 127.5 + 127.5 * ny;
-          data[base + q + 2] = 255 * shade; data[base + q + 3] = 255 * alpha[j];
+          const clump = vnoise(x / 30, y / 30, layer * 7 + 1), grit = vnoise(x / 8, y / 8, layer * 7 + 2);
+          const body = (0.3 * tight[j] + 0.7 * wide[j]) * (0.2 + 1.5 * clump * clump) * (0.5 + 0.7 * grit);
+          const speck = hash2(x, y, layer * 7 + 3) < halo[j] * (0.5 + 1.1 * grit) ? 0.5 + 0.5 * clump : 0;
+          const weathered = Math.min(1, body * 1.3 + speck * Math.max(0, 1 - body * 2.5));
+          data[base + q + 2] = 255 * shade; data[base + q + 3] = 255 * weathered;
           if (alpha[j] > 0.16) {
             const rr = Math.hypot(x + 0.5 - half, y + 0.5 - half) / half;
             if (rr < rIn) rIn = rr;
@@ -293,7 +354,7 @@ const Render = (() => {
           thumb.data[q + 3] = 255 * alpha[j];
         }
       }
-      R.radii[style][name] = { rIn: Math.max(0, rIn - 0.03), rOut: Math.min(1, rOut + 0.03) };
+      R.radii[style][name] = { rIn: Math.max(0, rIn - 0.1), rOut: Math.min(1, rOut + 0.12) };   // room for the halo
       const c = document.createElement('canvas');
       c.width = c.height = px;
       c.getContext('2d').putImageData(thumb, 0, 0);
@@ -367,16 +428,6 @@ const Render = (() => {
   // ---------------------------------------------------------------- per frame
 
   const ease = p => p * p * (3 - 2 * p);
-
-  // The one light. It swings from one side to the other and back along a
-  // parabola overhead — highest in the middle, lowest at the ends — easing at
-  // each end, the way a pendulum does.
-  function lightAt(seconds) {
-    const u = Math.sin(6.2831853 * seconds / LIGHT_SECONDS);     // -1 .. 1 along the arc
-    const x = 0.7 * u, y = -(0.12 + 0.55 * (1 - u * u)), z = 0.62;
-    const len = Math.hypot(x, y, z);
-    return [x / len, y / len, z / len];
-  }
 
   // Where the soft edge of a transition is, as a fraction of the sprite's
   // half-size. Positive: centre -> out. Negative: out -> in.
@@ -493,6 +544,7 @@ const Render = (() => {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, R.field[R.flip].tex);
     gl.useProgram(P.show.prog);
     gl.uniform1i(P.show.uniforms.uField, 0);
+    gl.uniform1f(P.show.uniforms.uTime, seconds); gl.uniform1f(P.show.uniforms.uWaterScale, 1 / (WATER_PX * R.dpr));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.enable(gl.BLEND);
@@ -504,7 +556,7 @@ const Render = (() => {
       gl.useProgram(P.flake.prog);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
       gl.uniform1i(u.uLayers, 0);
-      gl.uniform3fv(u.uLight, lightAt(seconds));
+      gl.uniform1f(u.uTime, seconds); gl.uniform1f(u.uWaterScale, 1 / (WATER_PX * R.dpr));
       gl.uniform3fv(u.uDeep, Chem.LAYERS.flatMap(name => DEEP[name].map(c => c / 255 * GRAIN_DEPTH)));
       gl.uniform1ui(u.uFrame, R.frame);
       gl.bindVertexArray(R.quadVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.quadBuffer);
@@ -622,5 +674,5 @@ const Render = (() => {
     return y;
   }
 
-  return { loadImages, init, layout, bind, flood, draw, drawMap, setStyle, toVessel, lightAt, R };
+  return { loadImages, init, layout, bind, flood, draw, drawMap, setStyle, toVessel, R };
 })();
