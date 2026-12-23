@@ -141,7 +141,9 @@ and one that is on is bright static.
   - each screen is a lamp (`lamp()` in the final pass, `uLamp`, `uLampFace`). Its light on the ground
     depends on how far off it is and how squarely it faces the spot; `glow` in `SCREENS` sets how much
     reaches the figure's feet. Only the figure stands in a lamp's way, so each lamp throws one shadow of
-    it, and the shadows fan out, darker where they cross;
+    it (`LAMP.shadow` sets how dark), and the shadows fan out, darker where they cross. The figure's
+    one shadow from the sun fades out as they come on;
+  - the screens themselves throw no shadows, on or off: the sun's shadows are of the figure and the pole only;
   - the planet is so small that its ground soon turns away from a lamp; `LAMP.wrap` lets the light a
     good way round the curve anyway, or the pool would be only a patch at the figure's feet.
 - Still to come: agreeing how this lighting should look, then putting the screens into the piece.

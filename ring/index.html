@@ -124,8 +124,9 @@
       hang, their cables coming out of the blur just above them, each
       upright to the planet and turned to face the figure.
   18. Switched on, their faces are bright static, the day dims a little
-      (the sky stays light), and each throws its own light on the ground
-      and its own shadow of the figure (LAMP). `?screens` shows
+      (the sky stays light), and each throws its own light on the ground.
+      The figure's one shadow from the sun gives way to several, one from
+      each screen. The screens themselves never throw shadows (LAMP). `?screens` shows
       them: the whole placement, then each on its own (see SCREENS, STUDY).
 
   The words that used to come through in the sky over the flag are kept in
@@ -657,7 +658,9 @@ const SCREENS = {
 // down), so it holds wherever the stage is put.
 const AIM = [0, 170, 0];                     // what they face: the middle of the figure
 // 18 — the screens switched on. Their faces become bright static, the day
-// dims a little (the sky stays light), and each throws
+// dims a little (the sky stays light), and the figure's one shadow from the
+// sun gives way to one from every screen. The screens themselves throw no
+// shadows at any time. Each throws
 // its own light on the ground and so its own shadow of the figure.
 const LAMP = { soft: 420 * 420,              // keeps a lamp's light from running away close to it (its size, squared)
                wrap: 0.85,                   // the planet is so small its ground soon turns away from a lamp: how far the light
@@ -665,6 +668,7 @@ const LAMP = { soft: 420 * 420,              // keeps a lamp's light from runnin
                dusk: 0.50,                   // how much of the day's light on the ground goes as they come on
                sky: 0.20,                    // how much the sky dims then: a little; it stays light
                edge: 9,                      // how sharp the shadows they throw are (the sun's is 14)
+               shadow: 2.4,                  // how dark: a screen's shadow of the figure takes this times its `glow` off the ground there
                wait: 1.5, rise: 1.8 };       // looking them over: seconds before they come on, and seconds it takes
 for (const sc of Object.values(SCREENS)) {
   const fi = sc.x / GLOBE.r, th = -sc.z / GLOBE.r;
@@ -1094,10 +1098,10 @@ float scene(vec3 p) {
 
 // The stretch of a line that could meet anything at all: the pole's corner of
 // the world, or wherever the body is. False if it passes both by.
-bool reach(vec3 ro, vec3 rd, out float from, out float to) {
+bool reach(vec3 ro, vec3 rd, out float from, out float to, bool screensToo) {
   from = 1e9; to = -1.0;
   for (int k = 0; k < 3; k++) {
-    if (k == 2 && uScreens < 0.5) break;
+    if (k == 2 && (!screensToo || uScreens < 0.5)) break;
     vec3 c = k == 0 ? vec3(uPole.x, 160.0, 0.0) : k == 1 ? uJ[2] : uStageAt + 250.0 * vec3(uStage[0].y, uStage[1].y, uStage[2].y);   // the last: all the screens and what they hang from
     float r = k == 0 ? 235.0 : k == 1 ? 215.0 : 860.0;
     vec3 oc = ro - c;
@@ -1126,7 +1130,7 @@ void main() {
   gVeil = float(pcg3d(uvec3(uvec2(gl_FragCoord.xy), 977u)).x) / 4294967296.0;   // 17 — what hangs the screens comes out of the blur, grain by grain
 
   float t, tEnd;                                         // nothing to find anywhere else
-  if (!reach(ro, rd, t, tEnd)) discard;
+  if (!reach(ro, rd, t, tEnd, true)) discard;
 
   float near = 1e5, tNear = t;
   bool hit = false;
@@ -1197,50 +1201,48 @@ uniform float uClouds;                                 // how dark the sky's dar
 uniform float uPower;                                  // 18: how far the screens are switched on
 uniform vec4 uLamp[5];                                 //     each screen as a lamp: where its middle is, and how strong (0 = not there)
 uniform vec3 uLampFace[5];                             //     and the way it faces
-uniform vec3 uDusk;                                    //     how much of the day's light goes, how much the sky dims, how sharp the lamps' shadows
+uniform vec4 uDusk;                                    //     how much of the day's light goes, how much the sky dims, how sharp the lamps' shadows, how dark
 uniform vec3 uBurst;                                   // the burst zoom: its middle (pixels) and how far in
 out vec4 o;
 ${HASH}
 ${RIG_SDF}
-// How much light reaches a point on the globe past the figure and the pole:
+// How much of the sun's light reaches a point on the globe past the figure and the pole:
 // 1 in the open, 0 in full shadow, soft toward the edge and softer further off.
 float sunlight(vec3 from) {
   float first, end;
-  if (!reach(from, uSun, first, end)) return 1.0;                         // nothing between here and the light
+  if (!reach(from, uSun, first, end, false)) return 1.0;                  // nothing between here and the light
   float open = 1.0, t = max(first, 5.0);
   for (int i = 0; i < 44; i++) {
-    gNear = max(14.0, t / 11.0);
-    float d = scene(from + uSun * t);
+    float d = min(body(from + uSun * t), pole(from + uSun * t));            // the screens throw no shadows
     open = min(open, 14.0 * d / t);
     if (open < 0.02 || t > end) break;
     t += clamp(d, 3.0, 70.0);
   }
-  gNear = 14.0;
   return clamp(open, 0.0, 1.0);
 }
 
-// 18 — the light of one switched-on screen on a point of the ground. Only the
-// figure stands in its way, so each lamp throws one shadow of the figure.
-float lamp(vec3 on, vec3 n, vec4 at, vec3 face) {
-  if (at.w <= 0.0) return 0.0;
+// 18 — one switched-on screen as it bears on a point of the ground: how much
+// light it sends there, and how much of that gets past the figure (1 = all).
+// Only the figure stands in a screen's light, so each throws one shadow of it.
+vec2 lamp(vec3 on, vec3 n, vec4 at, vec3 face) {
+  if (at.w <= 0.0) return vec2(0.0, 1.0);
   vec3 L = at.xyz - on;
   float d = length(L);
   vec3 l = L / d;
   float g = max((dot(n, l) + ${LAMP.wrap.toFixed(2)}) / ${(1 + LAMP.wrap).toFixed(2)}, 0.0) * max(dot(face, -l), 0.0) * at.w / (d * d + ${LAMP.soft.toFixed(1)});
-  if (g < 0.003) return 0.0;
+  if (g < 0.003) return vec2(0.0, 1.0);
   vec3 oc = on - uJ[2];
-  float b = dot(oc, l), h = b * b - dot(oc, oc) + 215.0 * 215.0;            // does the line to it pass near the figure at all
+  float b = dot(oc, l), h = b * b - dot(oc, oc) + 215.0 * 215.0, open = 1.0;  // does the line to it pass near the figure at all
   if (h > 0.0 && sqrt(h) - b > 0.0) {
-    float t = max(-b - sqrt(h), 4.0), end = min(sqrt(h) - b, d), open = 1.0;
+    float t = max(-b - sqrt(h), 4.0), end = min(sqrt(h) - b, d);
     for (int i = 0; i < 30; i++) {
       float dd = body(on + l * t);
       open = min(open, uDusk.z * dd / t);
       if (open < 0.02 || t > end) break;
       t += clamp(dd, 3.0, 60.0);
     }
-    g *= clamp(open, 0.0, 1.0);
   }
-  return g;
+  return vec2(g, clamp(open, 0.0, 1.0));
 }
 
 // Where the camera's line through a pixel meets the globe (false if it misses).
@@ -1276,12 +1278,17 @@ void main() {
   float lit = 0.60 + 0.62 * max(dot(round, uSunSeen), 0.0);
   vec3 on;
   if ((uShadow > 0.0 || uPower > 0.0) && inside > 0.0 && onGlobe(gl_FragCoord.xy, on)) {
-    if (uShadow > 0.0) lit *= 1.0 - uShadow * (1.0 - sunlight(on));       // where the figure and the pole stand in the sun's light
+    // where the figure and the pole stand in the sun's light; with the screens on, that one shadow gives way to theirs
+    if (uShadow > 0.0 && uPower < 1.0) lit *= 1.0 - uShadow * (1.0 - uPower) * (1.0 - sunlight(on));
     if (uPower > 0.0) {                                                   // 18 — dusk, and the screens' own light
       vec3 n = normalize(on - uBall.xyz);
-      float glow = 0.0;
-      for (int k = 0; k < 5; k++) glow += lamp(on, n, uLamp[k], uLampFace[k]);
-      lit = lit * (1.0 - uDusk.x * uPower) + uPower * glow;
+      float glow = 0.0, shade = 1.0;
+      for (int k = 0; k < 5; k++) {
+        vec2 g = lamp(on, n, uLamp[k], uLampFace[k]);
+        glow += g.x;
+        shade *= 1.0 - min(g.x * uDusk.w, 0.8) * (1.0 - g.y);             // its shadow of the figure: darker the more light it sends there
+      }
+      lit = (lit * (1.0 - uDusk.x * uPower) + uPower * glow) * mix(1.0, shade, uPower);
     }
   }
   field *= mix(1.0, lit, uGlobe.w);
@@ -1840,7 +1847,7 @@ function render(t) {
   gl.uniform1f(SHOW.uPower, look ? look.power : 0);
   gl.uniform4fv(SHOW.uLamp, lamps);
   gl.uniform3fv(SHOW.uLampFace, faces);
-  gl.uniform3f(SHOW.uDusk, LAMP.dusk, LAMP.sky, LAMP.edge);
+  gl.uniform4f(SHOW.uDusk, LAMP.dusk, LAMP.sky, LAMP.edge, LAMP.shadow);
   gl.uniform1f(SHOW.uShadow, shadow);
   if (shadow > 0 || look) rigUniforms(SHOW);
 
