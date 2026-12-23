@@ -10,10 +10,15 @@
 // meet larger and smaller structures.
 
 (() => {
-  const TICK = 1 / 60;
-  const HEAD_START = 300;    // seconds the reaction has already been running when we jump in
-  const WORLD = 4;           // the surface is this many screens across, and this many down
-  const DRIFT = 0.5;         // how fast we float over it, spacings per second
+  const TICK = 1 / 30;
+  const HEAD_START = 20;     // seconds the reaction has already been running when we jump in
+  const WORLD = 2;           // the surface is this many screens across, and this many down
+  const DRIFT = 2;           // how fast we float over it, spacings per second
+  // The surface: three quarters open water, the rest rock — fertile ground
+  // packed solid with snowflakes from the start, in masses tens of spacings
+  // across with ragged edges, that hold together even where no energy reaches.
+  const SURFACE = { patch: 34, water: 0.75, shore: 0.03, rough: 0.3, region: 40, scale: [1.2, 2.1], skew: 1.5,
+                    lively: 4, packed: true, hold: 1 };
   const SWAY = [[0.45, 19], [0.2, 7.3]];   // the course wanders: radians either way, every so many seconds
 
   const stage = document.getElementById('stage');
@@ -22,7 +27,7 @@
   const mapButton = document.getElementById('map-button');
   const restartButton = document.getElementById('restart-button');
 
-  let sim = null, density = 14, seed = (Date.now() % 100000) | 1;
+  let sim = null, density = 56, seed = (Date.now() % 100000) | 1;
   let seconds = 0, owed = 0, last = 0, paused = false;
   let fps = 60;
   // the camera: its top-left corner on the surface, the way it is heading and
@@ -31,7 +36,7 @@
 
   function build() {
     view = Render.layout(density);
-    sim = Sim.create(Math.round(view.width * WORLD), Math.round(view.height * WORLD), seed++, true);
+    sim = Sim.create(Math.round(view.width * WORLD), Math.round(view.height * WORLD), seed++, SURFACE);
     Render.bind(sim);
     dive();
   }
@@ -46,7 +51,7 @@
       const x = Math.random() * sim.width, y = Math.random() * sim.height, crowd = Sim.crowd(sim, x, y, reach);
       if (crowd > best) { best = crowd; cam.x = x - view.width / 2; cam.y = y - view.height / 2; }
     }
-    Sim.inject(sim, cam.x + view.width / 2, cam.y + view.height / 2);
+    Sim.inject(sim, cam.x + view.width / 2, cam.y + view.height / 2, Sim.SPARK * 6, 5);
     Render.look(cam.x, cam.y);
     Render.flood();
     owed = 0;
@@ -70,12 +75,13 @@
 
   function sparkAt(x, y) {
     const [vx, vy] = Render.toVessel(x, y);
-    Sim.inject(sim, vx, vy, Sim.SPARK * 0.4, 0.9);
+    Sim.inject(sim, vx, vy, Sim.SPARK * 3, 3);
   }
 
   function advance(dt) {
     seconds += dt; owed += dt;
     float(dt);
+    owed = Math.min(owed, 2 * TICK);          // on a slow machine, fall behind rather than pile up
     while (owed >= TICK) { owed -= TICK; Sim.step(sim, TICK); }
   }
 
@@ -127,8 +133,8 @@
       afloat = true; e.preventDefault();
     }
     else if (k === 'd') Render.setStyle(Render.R.style === 'drawn' ? 'stylised' : 'drawn');
-    else if (k === '=' || k === '+') { density = Math.min(20, density + 1); build(); }
-    else if (k === '-') { density = Math.max(3.5, density - 1); build(); }
+    else if (k === '=' || k === '+') { density = Math.min(80, density + 6); build(); }
+    else if (k === '-') { density = Math.max(20, density - 6); build(); }
   });
 
   let resizeTimer = 0;

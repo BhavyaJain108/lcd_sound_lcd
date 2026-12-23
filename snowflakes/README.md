@@ -6,10 +6,11 @@ as a new snowflake and most of the energy comes back as heat, which can set the
 neighbours off. Energy only ever drains, so small random bursts keep feeding it and
 it never repeats or settles.
 
-The surface is sixteen screens in size, and the screen is a camera floating slowly
-over it. Parts of it are fertile and parts are open green water, and in some regions
-everything runs larger, so as you float you pass structures of very different sizes.
-You jump in with the reaction already five minutes old, over a structure.
+The view is zoomed far out: a snowflake is a speck a few pixels across, and there are
+thousands on screen. A quarter of the surface is rock, large ragged masses packed
+solid with snowflakes, with the reaction running through them; the rest is open
+green water. The surface is four screens in size and wraps round, and the screen is
+a camera floating slowly over it. You jump in with it all already there.
 
 Open `index.html` in a browser. Nothing to install or build.
 
@@ -21,7 +22,7 @@ Open `index.html` in a browser. Nothing to install or build.
 | `M` or **State map** | Show every state, the energy it stores, and every transition |
 | `R` or **Restart** | Start again: a fresh reaction, already under way, somewhere else |
 | `Space` | Pause |
-| `+` / `-` | Smaller, more numerous snowflakes / larger, fewer ones |
+| `+` / `-` | Zoom out / zoom in (a new surface each time) |
 | `D` | Switch between the formalised drawings and the hand-drawn originals |
 | `H` | Hide the text |
 
@@ -144,8 +145,9 @@ complex without being fed.
 - **No edges.** The vessel wraps round, left onto right and top onto bottom.
   Neighbours, heat, shed layers and kindling all reach across the seam, so a camera
   can float over it for ever.
-- **Terrain.** The page's vessel is four screens across and four down, and uneven
-  (`Sim.create(width, height, seed, true)`). Two smooth noise fields that wrap with
+- **Terrain.** A vessel can be made uneven
+  (`Sim.create(width, height, seed, true)`, or an object overriding any of
+  `Sim.TERRAIN`). By default: Two smooth noise fields that wrap with
   the vessel decide it. *Fertility*: a little over half the surface is fertile and
   the rest is open water, where the opening scatter does not land, nothing appears
   on its own and bursts are about 25 times less likely to fall; structures can still
@@ -157,13 +159,32 @@ complex without being fed.
   (`LIVELY`). In 25-minute runs at burst levels just below and just above that, the
   surface levelled off at about 1,600 and 2,000 snowflakes, in twenty or so
   structures of three to a few hundred.
+- **Rock.** The page's terrain is different again (`SURFACE` in `main.js`): three
+  quarters open water, patches about 34 spacings wide with ragged edges, scale from
+  1.2 to 2.1 spread more evenly, and two more settings. `packed`: there is no
+  opening; the fertile ground starts solid with snowflakes of every state, as close
+  as kindling packs them (0.44 spacings times the scale), crystallised, each with a
+  little heat, most of their potential to kindle already spent. States come in
+  patches, because a snowflake usually copies one already beside it. `hold`: on
+  fertile ground a crystal keeps its members even when starved, so rock does not
+  wear away; off it the usual rule applies, so what grows out into the water still
+  needs feeding. Fertile ground gets four times the bursts (`lively`). In a
+  ten-minute run of a surface that size the rock went from 6,900 snowflakes to
+  11,300 and was levelling off, about a tenth of them changing at any moment;
+  without `hold` and at the earlier burst level a packed surface lost three quarters
+  of its snowflakes in five minutes.
+- **One at a time.** Each snowflake looks at what it might do about ten times a
+  second, a different share of them every tick, and counts its neighbours every 0.4
+  seconds; kindling asks first whether it would happen even with every neighbour
+  ready, and only then looks the neighbours up. With 9,000 snowflakes one step of
+  the page's vessel took 2.6 ms where it was measured, thirty times a second.
 - **Skipping ahead.** `Sim.warm(sim, seconds)` runs the opening and then that many
-  seconds of reaction in quarter-second steps instead of sixtieths. Several bursts
+  seconds of reaction in fifth-of-a-second steps instead of sixtieths. Several bursts
   can land in one step and heat spreads in several passes, so a long step stays
   close to the real thing, though it lags it: across twelve one-screen runs, four
-  minutes skipped left 45 snowflakes on average against 72 watched, with 1.4 layers
-  each against 1.6. The page skips 300 seconds before its first frame, which took
-  1.7 seconds where it was measured.
+  minutes skipped in fifth-of-a-second steps left 43 to 52 snowflakes on average
+  against about 61 watched. The page skips only 20 seconds, to let the packed rock
+  settle.
 - **Size.** A snowflake's size is its own variation (0.7 to 1.3) times
   `0.4 + 0.15` per layer, so a single layer is about half the size of a full one.
 - One layer takes 0.75 s to come in or go out, so the shortest route from any single
@@ -198,28 +219,22 @@ Named series of progression:
 
 ## What you see
 
-1. You jump in. The surface has been skipped five minutes ahead (`HEAD_START` in
-   `main.js`), so structures are already there, and the camera starts over the most
-   crowded of a dozen random stretches, with a spark of 90 q under it. The water is
-   green static: the colour of the Burst, the low state everything began as
-   (`ORIGIN` in `sim.js`).
-2. The camera floats, at half a spacing a second (`DRIFT` in `main.js`), on a course
+1. You jump in over the most crowded of a dozen random stretches, with a large
+   spark under the camera. One spacing is about a fifty-sixth of the screen's
+   shorter side, so the screen shows about 100 by 56 spacings and several thousand
+   snowflakes, the largest about 40 px across on a 810 px-high screen and most
+   under 15.
+2. Rock: masses from a few snowflakes to most of a screen across, mottled in
+   patches of the layers' colours, with ragged edges and islets off them. The water
+   between is green static: the colour of the Burst (`ORIGIN` in `sim.js`).
+3. The reaction runs through the rock: bursts of 4 to 48 q keep landing on it,
+   snowflakes grow layers and shed them, patches change colour, crystals pulse paler
+   in sweeps, and the light through the water plays over it. At its edges
+   snowflakes are kindled out into the water and evaporate back.
+4. The camera floats at two spacings a second (`DRIFT` in `main.js`) on a course
    that sways gently either side of its heading. A snowflake does not move on the
-   surface; it crosses the screen only because the camera floats. There is no grid,
-   each snowflake has its own size and angle, and they may overlap.
-3. Bursts of 4 to 48 q keep landing, mostly on whatever structures already exist.
-   (Unseen, before the jump: the surface was green and empty, single Bursts appeared
-   on the fertile ground, and sparks landed all over it.)
-4. Snowflakes that get no energy evaporate. Where
-   two sit close they kindle a third, then more, into small tightly packed
-   structures that crystallise and pulse. Each spreads more slowly as it grows;
-   structures starve and break up, and new ones begin elsewhere. All eleven states
-   turn up and the mix keeps shifting.
-
-5. Floating on, you cross open water with nothing but green static, loose single
-   snowflakes, and structures small and large; where the scale is high the
-   snowflakes themselves are two or three times the usual size. The surface wraps
-   round, so sooner or later you pass the same places again, changed.
+   surface; it crosses the screen only because the camera floats. The surface wraps
+   round, so sooner or later you pass the same rock again, changed.
 
 Everything is drawn in WebGL2. The static is kept per screen pixel, so each frame it
 is slid by however many whole pixels the surface moved under the camera, and the

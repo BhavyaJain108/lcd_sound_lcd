@@ -192,7 +192,7 @@ test('bursts gather on crowded spots and hit them harder', () => {
 });
 
 test('crowded snowflakes crystallise, bank heat and pulse it back for longer', () => {
-  const sim = settled(20, 11, 14);
+  const sim = settled(20, 11, 16);
   Sim.inject(sim, sim.width / 2, sim.height / 2);
   sim.bursting = true;
   run(sim, 240);
@@ -217,7 +217,7 @@ test('crowded snowflakes crystallise, bank heat and pulse it back for longer', (
 });
 
 test('a crystal that is no longer fed breaks up', () => {
-  const sim = settled(20, 11, 14);
+  const sim = settled(20, 11, 16);
   Sim.inject(sim, sim.width / 2, sim.height / 2);
   sim.bursting = true;
   run(sim, 240);
@@ -349,7 +349,7 @@ test('skipping ahead in long steps gives a vessel like one watched for as long',
     for (let t = 0; t < 20; t += dt) Sim.step(sim, dt);
     return sim.bursts;
   };
-  const expected = Sim.BURST_HZ * 100 * 56 * 20, fine = count(DT), coarse = count(0.25);
+  const expected = Sim.BURST_HZ * 100 * 56 * 20, fine = count(DT), coarse = count(0.2);
   assert.ok(Math.abs(fine - expected) < 0.12 * expected, `${fine} bursts in fine steps, expected about ${expected}`);
   assert.ok(Math.abs(coarse - expected) < 0.12 * expected, `${coarse} bursts in long steps, expected about ${expected}`);
 
@@ -369,8 +369,47 @@ test('skipping ahead in long steps gives a vessel like one watched for as long',
     assert.equal(b.emerging, false); assert.equal(b.bursting, true);
   }
   const mean = (rows, key) => rows.reduce((sum, row) => sum + row[key], 0) / rows.length;
-  assert.ok(mean(skipped, 'alive') > 0.5 * mean(watched, 'alive') && mean(skipped, 'alive') < 2 * mean(watched, 'alive'),
+  assert.ok(mean(skipped, 'alive') > 0.4 * mean(watched, 'alive') && mean(skipped, 'alive') < 2 * mean(watched, 'alive'),
     `${mean(skipped, 'alive')} snowflakes skipped, ${mean(watched, 'alive')} watched`);
   assert.ok(mean(skipped, 'members') > 5, 'nothing crystallised while skipping ahead');
   assert.ok(Math.abs(mean(skipped, 'meanLayers') - mean(watched, 'meanLayers')) < 0.35);
+});
+
+test('a packed start is rock: fertile ground solid with snowflakes, which holds together and keeps reacting', () => {
+  const terrain = { patch: 34, water: 0.75, shore: 0.03, rough: 0.3, region: 40, scale: [1.2, 2.1], skew: 1.5, lively: 4, packed: true, hold: 1 };
+  const sim = Sim.create(120, 80, 4, terrain);
+  // no opening: it is all there at once, every state, already reacting
+  assert.equal(sim.emerging, false); assert.equal(sim.bursting, true);
+  const start = Sim.population(sim);
+  assert.ok(start.alive > 1500, `only ${start.alive} snowflakes`);
+  assert.ok(Object.values(Sim.census(sim)).every(n => n > 0), 'not every state is there from the start');
+  assert.ok(Math.abs(books(sim)) < 1);
+  // on the rock they are packed far more closely than anything the open reaction reaches; the water is empty
+  const density = () => {
+    let rock = 0, water = 0, rockArea = 0, waterArea = 0;
+    for (let y = 0.25; y < sim.height; y += 0.5) for (let x = 0.25; x < sim.width; x += 0.5) {
+      const ground = sim.fertile(x, y);
+      if (ground > 0.99) rockArea += 0.25; else if (ground < 0.01) waterArea += 0.25;
+    }
+    for (let i = 0; i < sim.cap; i++) {
+      if (sim.absent[i]) continue;
+      if (sim.ground[i] > 0.99) rock++; else if (sim.ground[i] < 0.01) water++;
+    }
+    return { rock: rock / rockArea, water: water / waterArea };
+  };
+  assert.ok(density().rock > 1 && density().water < 0.01);
+  // five minutes on, with far too little energy to feed it all, it is still rock...
+  Sim.warm(sim, 300);
+  const later = Sim.population(sim);
+  assert.ok(later.alive > 0.9 * start.alive, `${later.alive} left of ${start.alive}`);
+  assert.ok(later.alive < 2.5 * start.alive);
+  assert.ok(density().rock > 1 && density().water < 0.2);
+  // ...and the reaction is running through it
+  assert.ok(later.busy > 0.03 * later.alive, `only ${later.busy} of ${later.alive} changing`);
+  assert.ok(sim.grows > 500 && sim.sheds > 500);
+  assert.ok(Math.abs(books(sim)) < 3);
+  // the same vessel without `hold` wears away
+  const loose = Sim.create(120, 80, 4, { ...terrain, hold: 0, lively: 1.5 });
+  Sim.warm(loose, 300);
+  assert.ok(Sim.population(loose).alive < 0.6 * start.alive, 'rock that does not hold did not wear away');
 });

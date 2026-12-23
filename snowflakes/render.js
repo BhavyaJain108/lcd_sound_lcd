@@ -397,7 +397,7 @@ const Render = (() => {
     const gl = R.gl;
     R.W = innerWidth; R.H = innerHeight;
     R.dpr = Math.min(2, window.devicePixelRatio || 1);
-    R.unit = Math.max(40, Math.min(R.W, R.H) / density);
+    R.unit = Math.max(6, Math.min(R.W, R.H) / density);
     R.fw = R.stage.width = Math.round(R.W * R.dpr);
     R.fh = R.stage.height = Math.round(R.H * R.dpr);
 

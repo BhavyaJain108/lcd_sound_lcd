@@ -82,12 +82,25 @@ const Sim = (() => {
   const KINDLE_SPENT = 0.45;    // what is left of each parent's potential afterwards
   const KINDLE_INHERIT = 0.62;  // the newcomer's potential, as a share of its parents' average
   const KINDLE_RECOVER = 0.002; // potential regained per second, up to what it was born with
+  const KINDLE_MOST = 6;       // the most ready neighbours a snowflake is taken to have
+  const UNHURRIED = 1 / 10;    // a particle looks at what it might do about this often, seconds
+  const RECOUNT = 0.4;         // ...and counts its neighbours about this often
   const BUCKET = 1.2;          // neighbours are looked up in cells about this wide, spacings
-  const PATCH = 11;            // terrain: a fertile patch or a stretch of open water is about this wide
-  const BARREN = 0.04;         // ...and open water still catches this much of the energy a fertile patch would
-  const LIVELY = 1.5;          // terrain: fertile ground gets this many times the bursts an even vessel would
-  const REGION = 19;           // terrain: a region where everything runs larger or smaller is about this wide
-  const SCALE = [0.75, 2.1];   // ...by this much, smallest to largest; most of the surface sits near 1
+  // Uneven terrain, as create() makes it unless told otherwise.
+  const TERRAIN = {
+    patch: 11,          // a fertile patch or a stretch of open water is about this wide
+    water: 0.47,        // this share of the surface is open water
+    shore: 0.07,        // how gradually fertile ground gives way to it (as a share of the surface, either side)
+    rough: 0,           // how ragged the edge of a patch is, 0..1
+    region: 19,         // a region where everything runs larger or smaller is about this wide
+    scale: [0.75, 2.1], // ...by this much, smallest to largest
+    skew: 3,            // how much of the surface sits near the smallest: 1 is an even spread, 3 puts half in the lowest eighth
+    lively: 1.5,        // fertile ground gets this many times the bursts an even vessel would
+    packed: false,      // start with the fertile ground already packed solid with snowflakes: rock
+    hold: 0,            // how far a crystal on fertile ground keeps its members when it is starved, 0..1
+  };
+  const BARREN = 0.04;         // open water still catches this much of the energy a fertile patch would
+  const PACK_HEAT = 0.35;      // q of heat each snowflake of a packed start brings with it
   const NEIGHBOURHOOD = [24, 14]; // a burst picks its spot from an area this wide and tall, spacings
 
   // An empty spot: no layers. Not a state on the map.
@@ -131,8 +144,8 @@ const Sim = (() => {
   // Two layers of noise mixed, then replaced by their rank over the whole
   // vessel: 0 at the lowest spot, 1 at the highest, and evenly spread between,
   // so every vessel gets the same share of high and low ground.
-  function ranked(sim, coarse, fine, mix) {
-    const raw = (x, y) => (1 - mix) * coarse(x, y) + mix * fine(x, y);
+  function ranked(sim, coarse, fine, mix, finest = null, rough = 0) {
+    const raw = (x, y) => (1 - mix) * coarse(x, y) + mix * fine(x, y) + (finest ? rough * finest(x, y) : 0);
     const all = new Float32Array(sim.gw * sim.gh);
     for (let gy = 0, c = 0; gy < sim.gh; gy++) for (let gx = 0; gx < sim.gw; gx++) all[c++] = raw((gx + 0.5) * CELL, (gy + 0.5) * CELL);
     all.sort();
@@ -144,8 +157,9 @@ const Sim = (() => {
     };
   }
 
-  // `terrain`: make the surface uneven (see the top of the file). Without it
-  // every spot is as fertile as every other and everything is one scale.
+  // `terrain`: make the surface uneven (see the top of the file): true, or an
+  // object that overrides any of TERRAIN. Without it every spot is as fertile
+  // as every other and everything is one scale.
   function create(width, height, seed = 1, terrain = false) {
     const gw = Math.max(3, Math.round(width / CELL)), gh = Math.max(3, Math.round(height / CELL));
     width = gw * CELL; height = gh * CELL;         // a whole number of heat cells, so it wraps cleanly
@@ -157,6 +171,7 @@ const Sim = (() => {
       fertile: () => 1,                  // 0..1, how readily things start at (x, y)
       scaleAt: () => 1,                  // how large everything runs at (x, y)
       richness: 1,                       // the vessel's average fertility
+      terrain: terrain ? { ...TERRAIN, ...(terrain === true ? {} : terrain) } : null,
       // every particle is filed under the cell it sits in, to find neighbours quickly
       bw, bh, bsx: width / bw, bsy: height / bh,
       buckets: Array.from({ length: bw * bh }, () => []),
@@ -164,6 +179,8 @@ const Sim = (() => {
       free: new Int32Array(cap), nfree: 0,   // the unused slots
       high: 0,                               // one past the highest slot ever used; the loops stop here
       scale: new Float32Array(cap).fill(1),  // how large things run where it sits
+      ground: new Float32Array(cap).fill(1), // how fertile it is there
+      phase: new Float32Array(cap),          // where in the crystals' sweep it sits, in pulses
       time: 0,
       origin: null,                      // the one low state everything starts as
       heat: new Float32Array(gw * gh),   // q per grid cell
@@ -190,13 +207,13 @@ const Sim = (() => {
       lastBurst: null,
       grows: 0, sheds: 0, births: 0, deaths: 0, kindled: 0, bursts: 0,
     };
-    if (terrain) {
-      // a little over half the surface is fertile; half of it runs at about
-      // the usual scale or below, and a tenth at well over one and a half times
-      const patches = ranked(sim, noise(rand, width, height, PATCH), noise(rand, width, height, PATCH / 2.3), 0.3);
-      const regions = ranked(sim, noise(rand, width, height, REGION), noise(rand, width, height, REGION / 2.1), 0.25);
-      sim.fertile = (x, y) => smooth(0.4, 0.54, patches(x, y));
-      sim.scaleAt = (x, y) => SCALE[0] + (SCALE[1] - SCALE[0]) * regions(x, y) ** 3;
+    if (sim.terrain) {
+      const T = sim.terrain;
+      const patches = ranked(sim, noise(rand, width, height, T.patch), noise(rand, width, height, T.patch / 2.3), 0.3,
+        T.rough ? noise(rand, width, height, T.patch / 7) : null, T.rough);
+      const regions = ranked(sim, noise(rand, width, height, T.region), noise(rand, width, height, T.region / 2.1), 0.25);
+      sim.fertile = (x, y) => smooth(T.water - T.shore, T.water + T.shore, patches(x, y));
+      sim.scaleAt = (x, y) => T.scale[0] + (T.scale[1] - T.scale[0]) * regions(x, y) ** T.skew;
       let sum = 0;
       for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) sum += sim.fertile((gx + 0.5) * CELL, (gy + 0.5) * CELL);
       sim.richness = Math.max(0.05, sum / (gw * gh));
@@ -216,11 +233,44 @@ const Sim = (() => {
     sim.injected = sim.leaked = sim.lost = 0;
   }
 
+  // A packed start: no opening at all. The fertile ground is already solid
+  // with snowflakes of every state, as close together as kindling packs them,
+  // crystallised, warm, and with most of their potential to kindle spent —
+  // rock, with the reaction running through it. States come in patches: a
+  // snowflake usually takes the state of one already beside it.
+  function pack(sim) {
+    const { rand, width, height } = sim;
+    const mix = [[1, 0.52], [2, 0.26], [3, 0.12], [4, 0.05], [5, 0.05]];   // layers a state has, and its share
+    const pickState = () => {
+      let u = rand(), layers = 5;
+      for (const [n, share] of mix) { if ((u -= share) < 0) { layers = n; break; } }
+      const of = C.STATES.filter(st => st.layers.length === layers);
+      return of[(rand() * of.length) | 0];
+    };
+    for (let tries = Math.round(width * height * sim.richness * 40); tries > 0 && sim.nfree > 0; tries--) {
+      const px = rand() * width, py = rand() * height;
+      if (rand() >= sim.fertile(px, py)) continue;
+      const gap = KINDLE_PACK * sim.scaleAt(px, py);
+      if (clearance(sim, px, py, gap) < gap) continue;
+      const beside = gather(sim, px, py, 1.6 * gap);
+      const state = beside.length && rand() < 0.75 ? C.STATES[sim.state[beside[(rand() * beside.length) | 0]]] : pickState();
+      const i = freeSlot(sim);
+      place(sim, i, px, py, state, 1);
+      sim.potential[i] = rand() * rand() * 0.6;
+      sim.absent[i] = 0; sim.crystal[i] = 1; sim.near[i] = CRYSTAL_NEEDS[1];
+      sim.injected += state.E; sim.births++;
+      exchange(sim, i, PACK_HEAT); sim.injected += PACK_HEAT;
+    }
+    sim.emerging = false; sim.bursting = true;
+  }
+
   // Empty the vessel and schedule the first particles, all one low state.
+  // (Or, on packed terrain, fill it: see pack.)
   function sow(sim) {
     const { rand, width, height } = sim;
     sim.origin = C.byId[ORIGIN];
     empty(sim);
+    if (sim.terrain && sim.terrain.packed) return pack(sim);
     const n = Math.min(sim.cap, Math.round(width * height * START_CROWD * sim.richness));
     for (let k = 0; k < n; k++) {
       // scattered, not gridded: each new spot is the roomiest of a few random
@@ -252,9 +302,12 @@ const Sim = (() => {
     sim.turn[i] = sim.rand() * 6.283;
     sim.gene[i] = 0.7 + sim.rand() * 0.6;
     sim.scale[i] = sim.scaleAt(x, y);
+    sim.ground[i] = sim.fertile(x, y);
+    // a whole number of waves each way, so the sweep wraps round with the vessel
+    sim.phase[i] = Math.round(sim.width * 0.11) * x / sim.width + Math.round(sim.height * 0.11) * y / sim.height;
     sim.size[i] = sim.gene[i] * sim.scale[i] * (SIZE[0] + SIZE[1] * state.layers.length);
     sim.lost += sim.bank[i];               // anything a vanished crystal member still held is gone
-    sim.crystal[i] = 0; sim.bank[i] = 0;
+    sim.crystal[i] = 0; sim.bank[i] = 0; sim.near[i] = 0;
     sim.state[i] = state.index;
     sim.absent[i] = 1; sim.trans[i] = null; sim.progress[i] = 0; sim.wait[i] = 0;
   }
@@ -347,7 +400,7 @@ const Sim = (() => {
 
   const BLOCK = (2 * REACH + 1) ** 2;
 
-  // The heat in the block around particle i, and how many cells that is.
+  // The heat in the block of cells around particle i.
   function heatNear(sim, i) {
     const { gw, gh, heat } = sim;
     const gx = Math.floor(sim.x[i] / CELL), gy = Math.floor(sim.y[i] / CELL);
@@ -356,21 +409,19 @@ const Sim = (() => {
       const row = wrapI(gy + dy, gh) * gw;
       for (let dx = -REACH; dx <= REACH; dx++) sum += heat[row + wrapI(gx + dx, gw)];
     }
-    return [sum, BLOCK];
+    return sum;
   }
 
-  // Temperature at particle i: heat per spacing², over heat capacity.
-  function temperature(sim, i) {
-    const [sum, cells] = heatNear(sim, i);
-    return sum / (cells * CELL * CELL) / C.HEAT_CAPACITY;
-  }
+  // Temperature for that much heat in a block: heat per spacing², over heat capacity.
+  const hotness = near => near / (BLOCK * CELL * CELL) / C.HEAT_CAPACITY;
+  const temperature = (sim, i) => hotness(heatNear(sim, i));
 
   // Move q into (positive) or out of (negative) the block around particle i.
   function exchange(sim, i, q) {
     const { gw, gh, heat } = sim;
     const gx = Math.floor(sim.x[i] / CELL), gy = Math.floor(sim.y[i] / CELL);
     // in: shared evenly. out: drawn from each cell in proportion
-    const each = q >= 0 ? q / BLOCK : 0, keep = q >= 0 ? 1 : Math.max(0, 1 + q / heatNear(sim, i)[0]);
+    const each = q >= 0 ? q / BLOCK : 0, keep = q >= 0 ? 1 : Math.max(0, 1 + q / heatNear(sim, i));
     for (let dy = -REACH; dy <= REACH; dy++) {
       const row = wrapI(gy + dy, gh) * gw;
       for (let dx = -REACH; dx <= REACH; dx++) {
@@ -423,82 +474,81 @@ const Sim = (() => {
 
   // ---- kindling
 
-  // Every pair of close neighbours may kindle a third snowflake beside them.
-  function kindle(sim, dt) {
-    const { x, y, width, height, absent, potential, born, scale, rand, pals } = sim, cap = sim.high;
-    for (let i = 0; i < cap; i++) {
-      if (absent[i]) continue;
-      potential[i] = Math.min(born[i], potential[i] + KINDLE_RECOVER * dt);
-      if (potential[i] < 0.02) continue;
-      // its ready neighbours (each pair is tried from its lower-numbered member)
-      gather(sim, x[i], y[i], KINDLE_RADIUS * scale[i], pals);
-      let total = 0;
-      for (let k = 0; k < pals.length; k++) if (pals[k] > i && !absent[pals[k]]) total += potential[pals[k]];
-      if (total <= 0 || rand() >= 1 - Math.exp(-KINDLE_HZ * potential[i] * total * dt)) continue;
-      let pick = rand() * total, j = -1;
-      for (let k = 0; k < pals.length && j < 0; k++) {
-        if (pals[k] > i && !absent[pals[k]] && (pick -= potential[pals[k]]) <= 0) j = pals[k];
-      }
-      if (j < 0) continue;
-      // the two spots that make a tight triangle with the pair; take the roomier
-      const size = (scale[i] + scale[j]) / 2, pack = KINDLE_PACK * size, room = KINDLE_ROOM * size;
-      let dx = x[j] - x[i], dy = y[j] - y[i];
-      if (dx > width / 2) dx -= width; else if (dx < -width / 2) dx += width;
-      if (dy > height / 2) dy -= height; else if (dy < -height / 2) dy += height;
-      const mx = x[i] + dx / 2, my = y[i] + dy / 2;
-      const d = Math.hypot(dx, dy) || 1e-6, out = Math.sqrt(Math.max(0.01 * size * size, pack * pack - d * d / 4));
-      let bx = 0, by = 0, best = -1;
-      for (const side of [-1, 1]) {
-        const px = wrapF(mx - dy / d * out * side, width), py = wrapF(my + dx / d * out * side, height);
-        const clear = clearance(sim, px, py, 2 * room, i, j);
-        if (clear > best) { best = clear; bx = px; by = py; }
-      }
-      if (best < room) continue;                             // no room: the pair keeps its potential
-      const parent = rand() < 0.5 ? i : j, layers = C.STATES[sim.state[parent]].layers;
-      const kind = C.byId[layers[(rand() * layers.length) | 0]];   // a single layer one of them carries
-      const share = KINDLE_INHERIT * (potential[i] + potential[j]) / 2;
-      if (appear(sim, bx, by, kind, C.LAYER_SECONDS * 1.6, true, share) < 0) continue;
-      potential[i] *= KINDLE_SPENT; potential[j] *= KINDLE_SPENT;
-      sim.kindled++;
+  // Particle i and one of its close neighbours may kindle a third snowflake
+  // beside them. (Each pair is tried from its lower-numbered member.)
+  function kindle(sim, i, dt) {
+    const { x, y, width, height, absent, potential, born, scale, rand, pals } = sim;
+    potential[i] = Math.min(born[i], potential[i] + KINDLE_RECOVER * dt);
+    if (potential[i] < 0.02) return;
+    // Looking up neighbours is the slow part, so first ask whether it would
+    // kindle even with as many ready neighbours as it could have. Only then
+    // look, and settle the rest of the odds on what is really there.
+    const eager = KINDLE_HZ * potential[i] * dt, ceiling = 1 - Math.exp(-eager * KINDLE_MOST);
+    if (rand() >= ceiling) return;
+    gather(sim, x[i], y[i], KINDLE_RADIUS * scale[i], pals);
+    let total = 0;
+    for (let k = 0; k < pals.length; k++) if (pals[k] > i && !absent[pals[k]]) total += potential[pals[k]];
+    if (total <= 0 || rand() >= (1 - Math.exp(-eager * Math.min(total, KINDLE_MOST))) / ceiling) return;
+    let pick = rand() * total, j = -1;
+    for (let k = 0; k < pals.length && j < 0; k++) {
+      if (pals[k] > i && !absent[pals[k]] && (pick -= potential[pals[k]]) <= 0) j = pals[k];
     }
+    if (j < 0) return;
+    // the two spots that make a tight triangle with the pair; take the roomier
+    const size = (scale[i] + scale[j]) / 2, pack = KINDLE_PACK * size, room = KINDLE_ROOM * size;
+    let dx = x[j] - x[i], dy = y[j] - y[i];
+    if (dx > width / 2) dx -= width; else if (dx < -width / 2) dx += width;
+    if (dy > height / 2) dy -= height; else if (dy < -height / 2) dy += height;
+    const mx = x[i] + dx / 2, my = y[i] + dy / 2;
+    const d = Math.hypot(dx, dy) || 1e-6, out = Math.sqrt(Math.max(0.01 * size * size, pack * pack - d * d / 4));
+    let bx = 0, by = 0, best = -1;
+    for (let side = -1; side <= 1; side += 2) {
+      const px = wrapF(mx - dy / d * out * side, width), py = wrapF(my + dx / d * out * side, height);
+      const clear = clearance(sim, px, py, 2 * room, i, j);
+      if (clear > best) { best = clear; bx = px; by = py; }
+    }
+    if (best < room) return;                               // no room: the pair keeps its potential
+    const parent = rand() < 0.5 ? i : j, layers = C.STATES[sim.state[parent]].layers;
+    const kind = C.byId[layers[(rand() * layers.length) | 0]];   // a single layer one of them carries
+    const share = KINDLE_INHERIT * (potential[i] + potential[j]) / 2;
+    if (appear(sim, bx, by, kind, C.LAYER_SECONDS * 1.6, true, share) < 0) return;
+    potential[i] *= KINDLE_SPENT; potential[j] *= KINDLE_SPENT;
+    sim.kindled++;
   }
 
   // ---- crystals
 
   // 0..1 through the pulse that sweeps across the vessel, at particle i.
   function pulse(sim, i) {
-    // a whole number of waves each way, so the sweep wraps round with the vessel
-    const across = Math.round(sim.width * 0.11) * sim.x[i] / sim.width + Math.round(sim.height * 0.11) * sim.y[i] / sim.height;
-    const wave = Math.sin(6.283 * (sim.time / PULSE_SECONDS - across));
-    return wave > 0 ? wave ** 4 : 0;
+    const wave = Math.sin(6.283 * (sim.time / PULSE_SECONDS - sim.phase[i]));
+    return wave > 0 ? wave * wave * wave * wave : 0;
   }
 
-  function crystallise(sim, dt) {
-    const { x, y, absent, trans, crystal, bank } = sim, cap = sim.high;
-    const recount = sim.tick % (dt > 0.05 ? 2 : 6) === 0;   // neighbours change slowly; count them ten times a second
-    for (let i = 0; i < cap; i++) {
-      let want = 0;
-      if (!absent[i]) {
-        if (recount) sim.near[i] = crowd(sim, x[i], y[i], CRYSTAL_RADIUS * sim.scale[i]) - 1;   // not counting itself
-        want = Math.min(1, Math.max(0, (sim.near[i] - CRYSTAL_NEEDS[0]) / (CRYSTAL_NEEDS[1] - CRYSTAL_NEEDS[0])));
-      }
-      crystal[i] += (want - crystal[i]) * (1 - Math.exp(-(want > crystal[i] ? 0.8 : 1.5) * dt));
-      if (absent[i] && !trans[i]) crystal[i] = 0;
-      // between pulses a member banks heat; on the pulse it gives it back.
-      // When the crystal breaks up, whatever is banked spills out.
-      const beat = pulse(sim, i);
-      if (beat === 0 && crystal[i] > 0.01 && !absent[i]) {
-        const [near] = heatNear(sim, i);
-        const take = Math.min(near, CRYSTAL_SOAK * crystal[i] * near * dt);
-        if (take > 0) { exchange(sim, i, -take); bank[i] += take; }
-      }
-      if (bank[i] > 0) {
-        const drip = bank[i] * (1 - Math.exp(-BANK_LEAK * dt));
-        bank[i] -= drip; sim.lost += drip;
-        const give = Math.min(bank[i], bank[i] * (PULSE_GIVE * beat * crystal[i] + 1.2 * (1 - crystal[i])) * dt);
-        bank[i] -= give;
-        if (absent[i] && !trans[i]) sim.lost += give; else exchange(sim, i, give);
-      }
+  // Particle i's part in a crystal. `recount`: count its neighbours afresh.
+  function crystallise(sim, i, dt, recount) {
+    const { absent, trans, crystal, bank } = sim;
+    let want = 0;
+    if (!absent[i]) {
+      if (recount) sim.near[i] = crowd(sim, sim.x[i], sim.y[i], CRYSTAL_RADIUS * sim.scale[i]) - 1;   // not counting itself
+      want = Math.min(1, Math.max(0, (sim.near[i] - CRYSTAL_NEEDS[0]) / (CRYSTAL_NEEDS[1] - CRYSTAL_NEEDS[0])));
+    }
+    if (want !== crystal[i]) crystal[i] += (want - crystal[i]) * (1 - Math.exp(-(want > crystal[i] ? 0.8 : 1.5) * dt));
+    if (absent[i] && !trans[i]) crystal[i] = 0;
+    if (crystal[i] <= 0.01 && bank[i] <= 0) return;
+    // between pulses a member banks heat; on the pulse it gives it back.
+    // When the crystal breaks up, whatever is banked spills out.
+    const beat = pulse(sim, i);
+    if (beat === 0 && crystal[i] > 0.01 && !absent[i]) {
+      const near = heatNear(sim, i);
+      const take = Math.min(near, CRYSTAL_SOAK * crystal[i] * near * dt);
+      if (take > 0) { exchange(sim, i, -take); bank[i] += take; }
+    }
+    if (bank[i] > 0) {
+      const drip = bank[i] * (1 - Math.exp(-BANK_LEAK * dt));
+      bank[i] -= drip; sim.lost += drip;
+      const give = Math.min(bank[i], bank[i] * (PULSE_GIVE * beat * crystal[i] + 1.2 * (1 - crystal[i])) * dt);
+      bank[i] -= give;
+      if (absent[i] && !trans[i]) sim.lost += give; else exchange(sim, i, give);
     }
   }
 
@@ -513,7 +563,7 @@ const Sim = (() => {
   // ---- one tick
 
   function step(sim, dt) {
-    const { gw, gh, state, trans, progress, absent, rand } = sim, cap = sim.high;
+    const { gw, gh, state, trans, progress, absent, rand } = sim, cap = sim.high, hold = sim.terrain ? sim.terrain.hold : 0;
     sim.time += dt; sim.tick++;
 
     // 1. Transitions under way.
@@ -545,41 +595,51 @@ const Sim = (() => {
       if (!waiting) sim.emerging = false;
     }
 
-    // 3. Resting particles try what they can do.
-    for (let i = 0; i < cap; i++) {
-      if (absent[i] || trans[i]) continue;
-      const here = C.STATES[state[i]];
-      const [near] = heatNear(sim, i);
-      const T = temperature(sim, i);
-      let total = 0;
-      for (const t of here.out) total += odds(t, T, near);
-      // a single layer evaporates unless it is in a crystal that still has energy.
-      // (Nothing evaporates before the first spark.)
-      const fed = Math.min(1, sim.bank[i] / FED[0] + T / FED[1]);
-      const fade = here.layers.length === 1 && sim.bursting ? EVAPORATE_HZ * (1 - sim.crystal[i] * fed) : 0;
-      total += fade;
-      if (total <= 0 || rand() >= 1 - Math.exp(-total * dt)) continue;
-      let pick = rand() * total - fade;
-      if (pick < 0) { evaporate(sim, i); continue; }
-      let chosen = null;
-      for (const t of here.out) {
-        const r = odds(t, T, near);
-        if (r <= 0) continue;
-        chosen = t;
-        if ((pick -= r) <= 0) break;
+    // 3. Each particle in turn looks at what it might do. Not every tick:
+    //    about ten times a second each, a different share of them every
+    //    tick, which is plenty and far less work. What it may do:
+    //      - try a transition, or evaporate;
+    //      - kindle a third with a neighbour;
+    //      - bank heat in its crystal, or pulse it back;
+    //      - settle towards the size its layers give it.
+    const stride = Math.max(1, Math.round(UNHURRIED / dt)), dts = dt * stride;
+    const recountEvery = Math.max(1, Math.round(RECOUNT / dts));
+    for (let i = (stride - sim.tick % stride) % stride; i < cap; i += stride) {
+      if (!absent[i] && !trans[i]) {
+        const here = C.STATES[state[i]];
+        const near = heatNear(sim, i), T = hotness(near);
+        let total = 0;
+        for (let k = 0; k < here.out.length; k++) total += odds(here.out[k], T, near);
+        // a single layer evaporates unless it is in a crystal that still has
+        // energy (or, on terrain that holds, one on fertile ground).
+        // Nothing evaporates before the first spark.
+        let fade = 0;
+        if (here.layers.length === 1 && sim.bursting) {
+          let fed = Math.min(1, sim.bank[i] / FED[0] + T / FED[1]);
+          if (hold > 0 && fed < 1) fed = Math.max(fed, hold * sim.ground[i]);
+          fade = EVAPORATE_HZ * (1 - sim.crystal[i] * fed);
+        }
+        total += fade;
+        if (total > 0 && rand() < 1 - Math.exp(-total * dts)) {
+          let pick = rand() * total - fade;
+          if (pick < 0) evaporate(sim, i);
+          else {
+            let chosen = null;
+            for (let k = 0; k < here.out.length; k++) {
+              const r = odds(here.out[k], T, near);
+              if (r <= 0) continue;
+              chosen = here.out[k];
+              if ((pick -= r) <= 0) break;
+            }
+            if (chosen.sign > 0) grow(sim, i, chosen); else shed(sim, i, chosen);
+          }
+        }
       }
-      if (chosen.sign > 0) grow(sim, i, chosen); else shed(sim, i, chosen);
-    }
-
-    // 4. Pairs kindle thirds (checked twenty times a second); crystals bank
-    //    and pulse; everyone settles towards the size its layers give it.
-    if (dt > 0.03) { if (sim.bursting) kindle(sim, dt); }       // a long step: every time
-    else if (sim.bursting && sim.tick % 3 === 0) kindle(sim, dt * 3);
-    crystallise(sim, dt);
-    for (let i = 0; i < cap; i++) {
+      if (sim.bursting && !absent[i]) kindle(sim, i, dts);
+      crystallise(sim, i, dts, ((i + sim.tick) / stride | 0) % recountEvery === 0);
       const s = trans[i] && trans[i].to !== VOID ? trans[i].to : C.STATES[state[i]];
       const want = sim.gene[i] * sim.scale[i] * (SIZE[0] + SIZE[1] * s.layers.length);
-      sim.size[i] += (want - sim.size[i]) * (1 - Math.exp(-2.5 * dt));
+      sim.size[i] += (want - sim.size[i]) * (1 - Math.exp(-2.5 * dts));
     }
 
     // 5. Random bursts of energy from outside. Each looks over its own
@@ -589,8 +649,8 @@ const Sim = (() => {
     //    On empty ground a burst leaves a new low particle behind, which is
     //    how a new group can begin.
     //    (Nearly all of them land on fertile ground, so there are as many as
-    //    the fertile ground calls for, times LIVELY.)
-    const bursts = BURST_HZ * sim.width * sim.height * (sim.richness < 1 ? sim.richness * LIVELY : 1);
+    //    the fertile ground calls for, times the terrain's `lively`.)
+    const bursts = BURST_HZ * sim.width * sim.height * (sim.terrain ? sim.richness * sim.terrain.lively : 1);
     for (let n = sim.bursting ? howMany(rand, bursts * dt) : 0; n > 0; n--) {
       const ox = rand() * sim.width, oy = rand() * sim.height;
       const spanX = Math.min(sim.width, NEIGHBOURHOOD[0]), spanY = Math.min(sim.height, NEIGHBOURHOOD[1]);
@@ -659,7 +719,7 @@ const Sim = (() => {
   // Skip ahead: the opening if it has not happened yet, then `seconds` of
   // reaction, in long steps. Coarser than watching it, and far quicker; what
   // comes out is a vessel that has been reacting for that long.
-  function warm(sim, seconds, dt = 0.25) {
+  function warm(sim, seconds, dt = 0.2) {
     while (sim.emerging) step(sim, dt);
     if (!sim.bursting) ignite(sim);
     for (let t = 0; t < seconds; t += dt) step(sim, dt);
@@ -699,7 +759,7 @@ const Sim = (() => {
     return { alive, busy, meanLayers: alive ? layers / alive : 0 };
   }
 
-  return { create, sow, empty, inject, ignite, warm, appear, step, temperature, totalEnergy, stored, census, population, pulse, crowd, gather, VOID,
+  return { create, sow, empty, inject, TERRAIN, ignite, warm, appear, step, temperature, totalEnergy, stored, census, population, pulse, crowd, gather, VOID,
            CELL, CRYSTAL_RADIUS, DIFFUSION, LEAK, SPARK, SPARK_RADIUS, BURST_HZ, BURST_Q, EMERGE_SECONDS };
 })();
 
