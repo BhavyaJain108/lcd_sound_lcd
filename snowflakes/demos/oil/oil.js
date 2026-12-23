@@ -2,12 +2,12 @@
 // Demo, version 2: a rock of snowflakes, and a gradient flowing over it like oil.
 //
 // The rock is laid out by hand here and nothing reacts: the point is the
-// oil. It wells out of the snowflake that is at once the biggest and the
-// nearest the middle of the bunch, and creeps outwards in a thick film until
-// it covers the rock. The film lies on the snowflakes, not on the sea floor
-// between them. It carries the gradient several times over, run after run,
-// moving slowly outwards and folding into marbled bands; its lightest parts
-// gleam (see "the oil" in render.js).
+// oil. It wells out of EVERY snowflake, each in its own time: out at the
+// top, down layer by layer, until a thick film covers it. The film lies on
+// the snowflakes, not on the sea floor between them, and each layer goes on
+// throwing its shadow onto the film below. It carries the gradient outwards
+// in slow rings that fold into marbled bands, shared across neighbours; its
+// lightest parts gleam (see "the oil" in render.js).
 
 (() => {
   const stage = document.getElementById('stage'), status = document.getElementById('status'), strip = document.getElementById('strip');
@@ -72,7 +72,7 @@
   let count = 0, farthest = 0;
   function describe(n) {
     if (n) count = n;
-    status.textContent = `${count} snowflakes  ·  gradient ${which + 1} of ${GRADIENTS.length}: ${GRADIENTS[which].name}  ·  each run of it ${Render.R.pour.run} spacings wide`;
+    status.textContent = `${count} snowflakes, each one pouring  ·  gradient ${which + 1} of ${GRADIENTS.length}: ${GRADIENTS[which].name}`;
   }
 
   function frame(now) {

@@ -1,8 +1,8 @@
 'use strict';
 // DEMO COPY of ../../render.js, frozen, with one addition: a gradient that
-// wells out of one snowflake and flows across the rest like OIL: slowly, in
-// a thick film that folds and marbles, with the gradient repeated several
-// times over across it (search for "oil"). Everything else is as in the main page.
+// wells out of EVERY snowflake like OIL: slowly, in a thick film that runs
+// down each one's layers, folds and marbles, with the gradient repeated
+// across it (search for "oil"). Everything else is as in the main page.
 // Drawing, in WebGL2. Three things live here:
 //
 //   1. the STATIC — the voter-model churn from the interplanetary repo, run on
@@ -85,7 +85,7 @@ const Render = (() => {
     quads: new Float32Array(0), quadBuffer: null, quadVao: null,
     seen: new Float32Array(0), tiers: [],   // the particles in view, and where each tier's quads start
     // the oil: where it comes out (spacings), spacings one run of the gradient covers, seconds a run takes to pass, how far it has spread
-    pour: { x: 0, y: 0, run: 2.4, every: 9, reach: 0, lut: new Uint8Array(256 * 4), tex: null },
+    pour: { x: 0, y: 0, run: 1.1, every: 9, reach: 0, lut: new Uint8Array(256 * 4), tex: null },
     images: null,
   };
 
@@ -290,26 +290,27 @@ const Render = (() => {
       float chunk = float(facet.x) / 4294967296.0, face = float(facet.y) / 4294967296.0;
       float cover = mix(blurred, t.a, 0.3) * 1.9 * mix(0.3, 1.4, chunk)
                   * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
-      // ---- the oil. Where this grain is from the source, in spacings, and
-      // that place folded by large slow swirls with smaller ones riding on
-      // them: the film does not spread in rings, it marbles.
-      vec2 from = (gl_FragCoord.xy - uSource) / uUnitPx;
-      vec2 folded = from + 2.2 * fold(from * 0.4, uOil.x * 0.05);
-      folded += 0.9 * fold(folded * 1.05 + 7.0, uOil.x * 0.09);
-      float away = mix(length(folded), vGlow, 0.1);
-      // It is a liquid, and the snowflakes have height. It comes out at the
-      // TOP of the source and runs down its tiers before it spreads; and out
-      // on the rock it lies only so deep: deep by the source, a skin at the
-      // far edge. Layers that stand above it stay dry, poke out of it, and go
-      // on throwing their shadows down onto it.
-      bool source = vGlow < 0.05;
-      float drop = source ? 0.38 * (4.0 - uTier) : 0.3 * uTier;
-      away += drop;
-      float depth = source ? 9.0 : max(0.7, 3.1 - 0.3 * vGlow) + 0.7 * (chunk - 0.5);
-      float wet = 1.0 - smoothstep(depth - 0.2, depth + 0.2, uTier);
-      // how far it has spread, with a lobed, creeping edge
-      float edge = length(from) + drop + 1.6 * (smoothNoise(from * 0.7 + 3.0) - 0.5) + 0.5 * (smoothNoise(from * 2.1 + 11.0) - 0.5);
-      float on = wet * (1.0 - smoothstep(uOil.w - 0.55, uOil.w + 0.05, edge));
+      // ---- the oil. EVERY snowflake is a source: oil wells out at the top
+      // of each one and runs down its tiers, so each layer is covered a
+      // little later than the one above it, and each keeps throwing its
+      // shadow onto the film on the layer below.
+      // vGlow carries two things about this snowflake: how many layers it
+      // has (times eight) plus half its width in spacings.
+      float layers = floor(vGlow / 8.0), girth = vGlow - 8.0 * layers;
+      float mine = fract(vSeed * 7.31);                              // this snowflake's own number, 0..1
+      // where this grain is from its snowflake's centre, in spacings, turned as the snowflake is
+      vec2 from = girth * vec2(vLocal.x * vTurn.x - vLocal.y * vTurn.y, vLocal.x * vTurn.y + vLocal.y * vTurn.x);
+      // and where it is on the rock as a whole: the swirls that fold the film
+      // are shared by all of them, so neighbouring films marble together
+      vec2 place = gl_FragCoord.xy / uUnitPx;
+      vec2 folded = from + 0.55 * fold(place * 0.45, uOil.x * 0.05) + 0.25 * fold(place * 1.2 + 7.0, uOil.x * 0.09);
+      float drop = 0.3 * (layers - 1.0 - uTier);                     // tiers below its top
+      float away = length(folded) + drop + 1.3 * smoothNoise(place * 0.3 + 19.0);
+      // each starts in its own time, and its film creeps out to cover it, fast at first and then slowly
+      float since = max(0.0, uOil.x - 7.0 * mine);
+      float reach = (girth * 1.5 + 0.4 * layers) * (1.0 - exp(-since / 3.5));
+      float edge = length(from) + drop + 0.5 * (smoothNoise(place * 1.6 + 3.0) - 0.5);
+      float on = since > 0.0 ? 1.0 - smoothstep(reach - 0.3, reach + 0.03, edge) : 0.0;
       // oil lies in a film over the whole snowflake, not only along its strokes
       float film = smoothstep(0.04, 0.2, texture(uLayers, at, 2.4).a);    // close to the snowflake's own shape
       cover = max(cover, 0.94 * on * film);
@@ -331,13 +332,13 @@ const Render = (() => {
       vec3 body = uDeep[int(vLayer + 0.5)] * (0.75 + 0.25 * t.b);
 
       // the gradient, run after run across the film, creeping outwards
-      float along = fract(away / uOil.y - uOil.x / uOil.z);
+      float along = fract(away / uOil.y - uOil.x / uOil.z + mine);   // each snowflake at its own point in the gradient
       vec3 poured = texture(uGradient, vec2(along, 0.5)).rgb;
       float lightness = dot(poured, vec3(0.299, 0.587, 0.114));
       body = mix(body, poured, 0.97 * on);
       pale *= 1.0 - 0.85 * on;                               // oil is smooth: far fewer pale grains, the gradient's own colours
       // its creeping edge glows a little
-      pale += (1.0 - pale) * 0.4 * on * smoothstep(uOil.w - 1.3, uOil.w - 0.3, edge);
+      pale += (1.0 - pale) * 0.4 * on * smoothstep(reach - 0.45, reach - 0.1, edge) * step(since, 9.0);
       // and its lightest parts shine like a wet surface: broad gleams where the
       // relief underneath turns to the light and where the water's light crosses
       float gleam = smoothstep(0.62, 0.95, lit) + 1.1 * glimmer(water.x);
@@ -768,11 +769,12 @@ const Render = (() => {
         layers = t && t.to === Sim.VOID ? t.from.layers : t ? t.to.layers : Chem.STATES[sim.state[i]].layers;
       }
       const hot = 255 * Math.min(1, sim.heat[c] / (cell * cell) / Chem.HEAT_CAPACITY / HOT_T);
-      // the oil, roughly, at the snowflake that owns this cell (the static between its strokes takes a trace of the film's colour)
+      // the oil, roughly, at the snowflake that owns this cell: only a trace
+      // on the static between its strokes, for the oil is on the snowflakes
       let on = 0, lut = 0;
       if (i >= 0) {
-        const P = R.pour, d = Math.hypot(sim.x[i] - P.x, sim.y[i] - P.y), turn = d / P.run - R.seconds / P.every;
-        on = 0.12 * Math.min(1, Math.max(0, (P.reach - d) / 0.6));   // only a trace: the oil is on the snowflakes, not the sea floor
+        const turn = i * 0.37 - R.seconds / R.pour.every;
+        on = 0.12 * Math.min(1, R.seconds / 8);
         lut = Math.min(255, Math.floor((turn - Math.floor(turn)) * 256)) * 4;
       }
       for (let k = 0; k < 4; k++) {
@@ -822,7 +824,9 @@ const Render = (() => {
         if (layer < 0) continue;
         const ox = seen[k * 3 + 1], oy = seen[k * 3 + 2], half = FLAKE_SIZE * sim.size[i] / 2;
         const cos = Math.cos(sim.turn[i]), sin = Math.sin(sim.turn[i]);
-        const glow = Math.hypot(sim.x[i] - R.pour.x, sim.y[i] - R.pour.y);   // the pour: how far this snowflake is from the source
+        let count = 0;
+        for (let bit = 0; bit < LAYERS; bit++) count += mask >> bit & 1;
+        const glow = 8 * count + half;                                 // the oil: how many layers this snowflake has, and half its width
         const seed = (sim.gene[i] * 53.7 + sim.turn[i] * 7.3) % 1;      // its own facets, fixed for its life
         // 9: far outside the sprite, so fully shown
         const e = t && (t.from.mask ^ t.to.mask) >> layer & 1 ? waveRadius(t, sim.progress[i]) : 9;
