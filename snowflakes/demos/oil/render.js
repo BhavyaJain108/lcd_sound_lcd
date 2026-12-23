@@ -65,6 +65,8 @@ const Render = (() => {
   const EDGE_GRAINS = 0.55;   // a full step facing straight at the light (or away) colours this share of its grains
   const EDGE_LIT = [0.9, 1.0, 0.9, 0.45];     // a grain on an edge facing the light goes this far towards this colour
   const EDGE_SHADE = [0.0, 0.17, 0.03, 0.62];  // and one on an edge facing away, towards this
+  const SEEP = 2.6;           // a liquid crosses the hollows of a snowflake this many times slower than it runs along the strokes
+  const GEO_SPAN = 3.2;       // the longest way along a shape that the layer texture can hold, in half-widths
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
   const RGB = Shapes.RGB;
   // Each ink, deepened: the colour the static's grains start from before they pale.
@@ -85,7 +87,7 @@ const Render = (() => {
     quads: new Float32Array(0), quadBuffer: null, quadVao: null,
     seen: new Float32Array(0), tiers: [],   // the particles in view, and where each tier's quads start
     // the oil: where it comes out (spacings), spacings one run of the gradient covers, seconds a run takes to pass, how far it has spread
-    pour: { x: 0, y: 0, run: 1.1, every: 9, reach: 0, lut: new Uint8Array(256 * 4), tex: null },
+    pour: { x: 0, y: 0, run: 1.3, every: 9, reach: 0, lut: new Uint8Array(256 * 4), tex: null },
     images: null,
   };
 
@@ -303,16 +305,21 @@ const Render = (() => {
       // and where it is on the rock as a whole: the swirls that fold the film
       // are shared by all of them, so neighbouring films marble together
       vec2 place = gl_FragCoord.xy / uUnitPx;
-      vec2 folded = from + 0.55 * fold(place * 0.45, uOil.x * 0.05) + 0.25 * fold(place * 1.2 + 7.0, uOil.x * 0.09);
+      // It spreads ALONG THE SHAPE. t.b is how far this grain is from the hub
+      // by way of the strokes, in half-widths (see alongShape): the oil creeps
+      // out along the arms and round the rings first, and only then seeps
+      // into the hollows between them.
+      float shape = t.b * ${GEO_SPAN.toFixed(1)} * girth;
       float drop = 0.3 * (layers - 1.0 - uTier);                     // tiers below its top
-      float away = length(folded) + drop + 1.3 * smoothNoise(place * 0.3 + 19.0);
-      // each starts in its own time, and its film creeps out to cover it, fast at first and then slowly
+      vec2 swirl = 0.3 * fold(place * 0.45, uOil.x * 0.05) + 0.14 * fold(place * 1.2 + 7.0, uOil.x * 0.09);
+      float away = shape + drop + swirl.x + swirl.y + 1.1 * smoothNoise(place * 0.3 + 19.0);
+      // each starts in its own time, and its oil creeps out to cover it, fast at first and then slowly
       float since = max(0.0, uOil.x - 7.0 * mine);
-      float reach = (girth * 1.5 + 0.4 * layers) * (1.0 - exp(-since / 3.5));
-      float edge = length(from) + drop + 0.5 * (smoothNoise(place * 1.6 + 3.0) - 0.5);
-      float on = since > 0.0 ? 1.0 - smoothstep(reach - 0.3, reach + 0.03, edge) : 0.0;
-      // oil lies in a film over the whole snowflake, not only along its strokes
-      float film = smoothstep(0.04, 0.2, texture(uLayers, at, 2.4).a);    // close to the snowflake's own shape
+      float reach = (girth * 2.3 + 0.3 * layers) * (1.0 - exp(-since / 5.0));
+      float edge = shape + drop + 0.25 * (smoothNoise(place * 1.6 + 3.0) - 0.5);
+      float on = since > 0.0 ? 1.0 - smoothstep(reach - 0.22, reach + 0.03, edge) : 0.0;
+      // where it has got to it lies as a film, strokes and hollows alike, within the snowflake's own outline
+      float film = smoothstep(0.03, 0.14, texture(uLayers, at, 3.0).a);
       cover = max(cover, 0.94 * on * film);
       // each pixel re-rolls every fourth frame, on its own beat, so the whole shape buzzes
       uvec2 p = uvec2(gl_FragCoord.xy);
@@ -329,7 +336,7 @@ const Render = (() => {
       float lit = max(dot(n, light), 0.0);
       float pale = float[4](0.0, 0.0, 0.14, 0.34)[h.y & 3u];
       pale += (1.0 - pale) * clamp(0.4 * lit * lit + 0.7 * glimmer(water.x) + 0.3 * (face - 0.4), 0.0, 1.0);   // each facet catches the light its own way
-      vec3 body = uDeep[int(vLayer + 0.5)] * (0.75 + 0.25 * t.b);
+      vec3 body = uDeep[int(vLayer + 0.5)];
 
       // the gradient, run after run across the film, creeping outwards
       float along = fract(away / uOil.y - uOil.x / uOil.z + mine);   // each snowflake at its own point in the gradient
@@ -338,7 +345,7 @@ const Render = (() => {
       body = mix(body, poured, 0.97 * on);
       pale *= 1.0 - 0.85 * on;                               // oil is smooth: far fewer pale grains, the gradient's own colours
       // its creeping edge glows a little
-      pale += (1.0 - pale) * 0.4 * on * smoothstep(reach - 0.45, reach - 0.1, edge) * step(since, 9.0);
+      pale += (1.0 - pale) * 0.4 * on * smoothstep(reach - 0.4, reach - 0.08, edge) * step(since, 14.0);
       // and its lightest parts shine like a wet surface: broad gleams where the
       // relief underneath turns to the light and where the water's light crosses
       float gleam = smoothstep(0.62, 0.95, lit) + 1.1 * glimmer(water.x);
@@ -512,6 +519,57 @@ const Render = (() => {
     return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
   }
 
+
+  // How far each point of a layer is from the snowflake's hub ALONG THE SHAPE:
+  // the way a liquid let out at the middle would have to travel. It runs
+  // freely along the drawn strokes (the raised part) and SEEP times slower
+  // across the hollows between them, so arms and rings are reached first and
+  // the gaps fill in afterwards. In half-widths of the sprite. (Worked out on
+  // a grid half as fine as the drawing, by spreading out from the middle.)
+  function alongShape(alpha, px) {
+    const n = px >> 1, cells = n * n, solid = new Uint8Array(cells), far = new Float32Array(cells).fill(Infinity);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const j = 2 * y * px + 2 * x;
+      solid[y * n + x] = (alpha[j] + alpha[j + 1] + alpha[j + px] + alpha[j + px + 1]) / 4 > 0.3 ? 1 : 0;
+    }
+    // a heap of (distance, cell), smallest first
+    const keys = new Float32Array(cells * 9), vals = new Int32Array(cells * 9);
+    let size = 0;
+    const push = (key, val) => {
+      let at = size++;
+      while (at > 0) { const up = (at - 1) >> 1; if (keys[up] <= key) break; keys[at] = keys[up]; vals[at] = vals[up]; at = up; }
+      keys[at] = key; vals[at] = val;
+    };
+    const pop = () => {
+      const top = vals[0], key = keys[--size], val = vals[size];
+      let at = 0;
+      for (;;) {
+        let down = 2 * at + 1;
+        if (down >= size) break;
+        if (down + 1 < size && keys[down + 1] < keys[down]) down++;
+        if (keys[down] >= key) break;
+        keys[at] = keys[down]; vals[at] = vals[down]; at = down;
+      }
+      keys[at] = key; vals[at] = val;
+      return top;
+    };
+    const mid = n >> 1, step = 2 / n;
+    for (const c of [mid * n + mid, mid * n + mid - 1, (mid - 1) * n + mid, (mid - 1) * n + mid - 1]) { far[c] = 0; push(0, c); }
+    while (size > 0) {
+      const d = keys[0], c = pop();
+      if (d > far[c]) continue;
+      const cx = c % n, cy = (c / n) | 0;
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+        if (!ox && !oy) continue;
+        const x = cx + ox, y = cy + oy;
+        if (x < 0 || y < 0 || x >= n || y >= n) continue;
+        const to = y * n + x, cost = d + step * (ox && oy ? 1.4142 : 1) * (solid[to] ? 1 : SEEP);
+        if (cost < far[to]) { far[to] = cost; push(cost, to); }
+      }
+    }
+    return (x, y) => far[Math.min(n - 1, y >> 1) * n + Math.min(n - 1, x >> 1)];
+  }
+
   // Turn the five drawings of a style into one texture. The drawing is not
   // used as it stands. It is weathered first:
   //   faded      — the strokes are blurred into a soft body well under full strength;
@@ -538,6 +596,7 @@ const Render = (() => {
         const a = src[j * 4 + 3] / 255;
         alpha[j] = drawn ? 1 - Math.pow(1 - a, 1.25) : a;   // the brushwork is translucent; firm it up a little
       }
+      const along = alongShape(alpha, px);
       const r1 = Math.max(1, Math.round(px / 150));
       const tight = boxBlur(boxBlur(alpha, px, px, r1), px, px, r1);
       const wide = boxBlur(boxBlur(alpha, px, px, r1 * 3), px, px, r1 * 3);
@@ -561,7 +620,8 @@ const Render = (() => {
           const body = (0.3 * tight[j] + 0.7 * wide[j]) * (0.2 + 1.5 * clump * clump) * (0.5 + 0.7 * grit);
           const speck = hash2(x, y, layer * 7 + 3) < halo[j] * (0.5 + 1.1 * grit) ? 0.5 + 0.5 * clump : 0;
           const weathered = Math.min(1, body * 1.3 + speck * Math.max(0, 1 - body * 2.5));
-          data[base + q + 2] = 255 * shade; data[base + q + 3] = 255 * weathered;
+          // (the blue channel held the brush's shade, which the formal drawings do not use: here it carries the way along the shape)
+          data[base + q + 2] = 255 * Math.min(1, along(x, y) / GEO_SPAN); data[base + q + 3] = 255 * weathered;
           if (alpha[j] > 0.16) {
             const rr = Math.hypot(x + 0.5 - half, y + 0.5 - half) / half;
             if (rr < rIn) rIn = rr;
