@@ -49,7 +49,7 @@ const Render = (() => {
   const COPY_MARGIN = 4;      // a wrapped copy of the vessel is drawn if it comes within this many spacings of the screen
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
   // Blooms: a coral bursting into a gradient (see "blooms" below, and features/blooms.js)
-  const BLOOMS = 6;           // the most at once
+  const BLOOMS = 12;          // the most at once, counting those still dissolving
   const SEEP = 2.6;           // a liquid crosses the hollows of a snowflake this many times slower than it runs along the strokes
   const GEO_SPAN = 3.2;       // the longest way along a shape that the texture can hold, in half-widths
   const POUR = { every: 2.8, speed: 1.8, band: 0.8 };   // a pour: seconds between waves, spacings a second, the share of the gap a wave fills
@@ -183,7 +183,8 @@ const Render = (() => {
         // time, those edges are blurred as well.
         if (uBlooms > 0) {
           vec2 spot = (q + uDrift) / uUnitPx;
-          float most = 0.0, at = 0.0, row = 0.0;
+          float weight = 0.0, clear = 1.0;        // stains that overlap blend, as on the snowflakes
+          vec3 stain = vec3(0.0);
           for (int k = 0; k < ${BLOOMS}; k++) {
             if (k >= uBlooms) break;
             vec4 B = uBloomAt[k], I = uBloomIs[k];
@@ -194,18 +195,24 @@ const Render = (() => {
             float wavy = away + 11.0 * (smoothNoise(spot * 0.1 + vec2(0.0, uTime * 0.015) + B.z) - 0.5)
                               + 4.5 * (smoothNoise(spot * 0.27 - vec2(uTime * 0.02, 0.0)) - 0.5);
             wavy = max(wavy, 0.0);
+            // When its time on the coral is up the colour runs off into the
+            // water: the stain deepens for a while, goes on creeping outwards,
+            // and only then dissolves, slowly.
+            float gone = clamp((age - I.z) / max(I.w, 0.01), 0.0, 1.0);
+            reach *= 1.0 + 0.4 * gone;
             float seeped = reach * (1.0 - exp(-age / 5.0));
             float here = (1.0 - smoothstep(seeped - 3.0, seeped, wavy)) * (1.0 - smoothstep(0.45, 1.0, wavy / reach))
-                       * (1.0 - smoothstep(I.z - 5.0, I.z, age));
-            if (here > most) {
-              most = here; row = I.y;
-              at = 1.0 - abs(fract((wavy / ${SEA.run.toFixed(1)} - age / ${SEA.every.toFixed(1)}) * 0.5) * 2.0 - 1.0);
+                       * (0.7 + 0.65 * smoothstep(-0.1, 0.35, (age - I.z) / max(I.w, 0.01))) * (1.0 - smoothstep(0.4, 1.0, gone));
+            if (here > 0.003) {
+              float at = 1.0 - abs(fract((wavy / ${SEA.run.toFixed(1)} - age / ${SEA.every.toFixed(1)}) * 0.5) * 2.0 - 1.0);
+              stain += here * textureLod(uGradients, vec2(at, I.y), 0.0).rgb;
+              weight += here; clear *= 1.0 - min(1.0, ${SEA.strength.toFixed(2)} * here);
             }
           }
-          if (most > 0.0) {
-            vec3 stain = texture(uGradients, vec2(at, row)).rgb;
+          if (weight > 0.0) {
+            stain /= weight;
             stain = mix(stain, vec3(dot(stain, vec3(0.299, 0.587, 0.114))), ${SEA.greyed.toFixed(2)});
-            seed.rgb = mix(seed.rgb, stain, ${SEA.strength.toFixed(2)} * most);
+            seed.rgb = mix(seed.rgb, stain, min(0.85, 1.0 - clear));
           }
         }
         // from the colour, through pastels, to white; heat pushes every grain lighter
@@ -315,7 +322,11 @@ const Render = (() => {
       uvec2 p = uvec2(gl_FragCoord.xy);
       uint beat = pcg(uvec3(p, 7u)).x & 3u;
       uvec3 h = pcg(uvec3(p, (uFrame + beat) / 4u * 8u + uint(vLayer + 0.5)));
-      float on = 0.0, place = 0.0, row = 0.0, rim = 0.0, oily = 0.0;
+      // Each bloom gives this grain a MASK (how much of it is here) and a
+      // colour. Where blooms overlap their masks are laid over each other and
+      // their colours blend in proportion; none wins outright.
+      float on = 0.0, rim = 0.0, oily = 0.0, weight = 0.0, clear = 1.0;
+      vec3 poured = vec3(0.0);
       if (uBlooms > 0) {
         // where this snowflake's hub is on screen, and how far this grain is from it by way of the shape
         vec2 hubAt = gl_FragCoord.xy - girth * uUnitPx * vec2(vLocal.x * vTurn.x - vLocal.y * vTurn.y, -(vLocal.x * vTurn.y + vLocal.y * vTurn.x));
@@ -343,6 +354,11 @@ const Render = (() => {
             float depth = source ? 9.0 : max(1.0, 2.4 - 0.2 * hub) + 3.6 * (1.0 - smoothstep(0.2, 0.9, along)) + 0.8 * (chunk - 0.5);
             float wet = 1.0 - smoothstep(depth - 0.2, depth + 0.2, uTier);
             here = turn > 0.0 && along < 1.0 ? wet * smoothstep(0.0, 0.05, along) * (1.0 - smoothstep(0.78, 1.0, along)) : 0.0;
+            // When its time is up no more waves leave the source. Those already
+            // out run on to the limit of its reach and off into the water,
+            // each a little thinner than the last.
+            float left = floor(turn) * ${POUR.every.toFixed(2)};             // when this wave left the source
+            here *= left > I.z ? 0.0 : 1.0 - 0.45 * smoothstep(I.z - 3.0 * ${POUR.every.toFixed(2)}, I.z, left);
             where = mod(floor(turn), 2.0) < 0.5 ? along : 1.0 - along;
             edging = 1.0 - smoothstep(0.0, 0.14, along);
           } else {
@@ -360,7 +376,14 @@ const Render = (() => {
             float edge = away + 0.9 * (smoothNoise(spot * 0.6 + 3.0) - 0.5) + 0.3 * (smoothNoise(spot * 1.9 + 11.0) - 0.5);
             // it lies only so deep: deep by the source, a skin further out; layers above it stay dry
             float depth = source ? 9.0 : max(0.9, 3.0 - 0.25 * hub) + 0.7 * (chunk - 0.5);
-            here = (1.0 - smoothstep(depth - 0.2, depth + 0.2, uTier)) * (1.0 - smoothstep(crept - 0.5, crept + 0.05, edge));
+            // When its time is up it runs off: it drains down off the higher
+            // layers, and clears from the source outwards as it slides to the
+            // edge and into the water, thinning as it goes.
+            float drain = clamp((age - I.z) / max(0.6 * I.w, 0.01), 0.0, 1.0);
+            depth -= 2.6 * drain * (source ? 3.0 : 1.0);
+            float cleared = (I.x * 1.25 + 2.0) * drain * drain - 1.5;
+            here = (1.0 - smoothstep(depth - 0.2, depth + 0.2, uTier)) * (1.0 - smoothstep(crept - 0.5, crept + 0.05, edge))
+                 * smoothstep(cleared - 1.0, cleared + 2.5, edge) * (1.0 - 0.5 * drain);
             // and it thins with distance from the source, unevenly: further
             // out, whole patches of it are missing, more of them the further
             // you go, and what is there is sparser
@@ -373,16 +396,23 @@ const Render = (() => {
             edging = smoothstep(crept - 1.0, crept - 0.2, edge) * step(age, 16.0);
           }
           // it thins out at the limit of its reach, and fades at the end of its time
-          here *= (1.0 - smoothstep(I.x - 1.5, I.x, hub)) * (1.0 - smoothstep(I.z - 3.5, I.z, age));
-          if (here > on) { on = here; place = where; row = I.y; rim = edging; oily = B.w; }
+          here *= (1.0 - smoothstep(I.x - 1.5, I.x, hub)) * (1.0 - smoothstep(I.z + 0.75 * I.w, I.z + I.w + 0.01, age));
+          if (here > 0.003) {
+            poured += here * textureLod(uGradients, vec2(clamp(where, 0.0, 1.0), I.y), 0.0).rgb;
+            rim += here * edging; oily += here * B.w;
+            weight += here; clear *= 1.0 - here;
+          }
         }
+        if (weight > 0.0) { poured /= weight; rim /= weight; oily /= weight; on = 1.0 - clear; }
         // Oil lies as a film over the whole snowflake, strokes and hollows
         // alike; and how much of it there is here is the share of grains that
         // are oil at all, so where it is thin it is a scatter of oil grains
         // with the snowflake showing between them, not a faint wash.
-        if (oily > 0.5) {
-          if (float(h.z & 255u) / 255.0 < on) { on = 1.0; cover = max(cover, 0.94 * smoothstep(0.03, 0.14, texture(uLayers, at, 3.0).a)); }
-          else on = 0.0;
+        // (as far as what is here is oil, that is; a pour stays a wash)
+        if (oily > 0.0) {
+          float grainIsOil = step(float(h.z & 255u) / 255.0, on);
+          cover = max(cover, 0.94 * oily * grainIsOil * smoothstep(0.03, 0.14, texture(uLayers, at, 3.0).a));
+          on = mix(on, grainIsOil, oily);
         }
       }
       if (float(h.x) / 4294967296.0 >= cover) discard;   // grains thin out towards the edge
@@ -400,14 +430,13 @@ const Render = (() => {
       if (on > 0.0) {
         // a bloom's colour, its glowing edge, and the shine on the lightest parts of its gradient:
         // twinkling grains for a pour, broad wet gleams for oil
-        vec3 poured = texture(uGradients, vec2(clamp(place, 0.0, 1.0), row)).rgb;
         float lightness = dot(poured, vec3(0.299, 0.587, 0.114));
         body = mix(body, poured, 0.96 * on);
         pale *= 1.0 - mix(0.75, 0.85, oily) * on;
         pale += (1.0 - pale) * mix(0.55, 0.4, oily) * on * rim;
         float twinkle = step(0.9, float(h.z >> 8u) / 16777216.0);
-        float gleam = oily > 0.5 ? 0.1 + 0.9 * (smoothstep(0.62, 0.95, lit) + 1.1 * glimmer(water.x))
-                                 : 0.18 + 1.5 * lit * lit + 1.2 * glimmer(water.x) + 0.7 * twinkle;
+        float gleam = mix(0.18 + 1.5 * lit * lit + 1.2 * glimmer(water.x) + 0.7 * twinkle,
+                          0.1 + 0.9 * (smoothstep(0.62, 0.95, lit) + 1.1 * glimmer(water.x)), oily);
         pale += (1.0 - pale) * clamp(on * smoothstep(0.5, 0.86, lightness) * gleam, 0.0, 1.0);
       }
       colour = vec4(mix(body, vec3(1.0), pale), 1.0);
@@ -608,7 +637,8 @@ const Render = (() => {
 
   // Blooms: corals bursting into a gradient. A feature starts one; the
   // snowflakes' shader draws it. Each is { x, y (spacings), kind: 'pour' or
-  // 'oil', reach (spacings), gradient (a name), start (ctx.seconds), lasts (seconds) }.
+  // 'oil', reach (spacings), gradient (a name), start (ctx.seconds), lasts (seconds on the coral),
+  // dissolves (seconds more, running off into the water and dissolving there) }.
   const blooms = {
     list: [], at: new Float32Array(BLOOMS * 4), is: new Float32Array(BLOOMS * 4), MOST: BLOOMS, going: 0,
     add(bloom) { if (this.list.length >= BLOOMS) this.list.shift(); this.list.push(bloom); },
@@ -644,14 +674,14 @@ const Render = (() => {
       let n = 0;
       for (let k = 0; k < this.list.length; k++) {
         const b = this.list[k];
-        if (c.seconds - b.start > b.lasts || !(b.gradient in R.gradRows)) continue;
+        if (c.seconds - b.start > b.lasts + (b.dissolves || 0) || !(b.gradient in R.gradRows)) continue;
         this.list[n] = b;
         // where its source is on screen, the short way round the vessel
         let dx = b.x - midX, dy = b.y - midY;
         dx -= Math.round(dx / sim.width) * sim.width; dy -= Math.round(dy / sim.height) * sim.height;
         this.at[n * 4] = (dx + halfW) * px; this.at[n * 4 + 1] = R.fh - (dy + halfH) * px;
         this.at[n * 4 + 2] = b.start; this.at[n * 4 + 3] = b.kind === 'oil' ? 1 : 0;
-        this.is[n * 4] = b.reach; this.is[n * 4 + 1] = R.gradRows[b.gradient]; this.is[n * 4 + 2] = b.lasts; this.is[n * 4 + 3] = 0;
+        this.is[n * 4] = b.reach; this.is[n * 4 + 1] = R.gradRows[b.gradient]; this.is[n * 4 + 2] = b.lasts; this.is[n * 4 + 3] = b.dissolves || 0;
         n++;
       }
       this.list.length = n; this.going = n;
