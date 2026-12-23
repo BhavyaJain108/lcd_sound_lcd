@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring</title>
-<meta name="claude:search" content="Ring is a short generative animation on a dim field of moving static. A dark, light-absorbing figure rises out of the ground with a glass reflection, spins, and a circle of eight figures shoots out around it and turns clockwise. It becomes a flag on a small planet, then climbs down and runs round it with the camera chasing; phones and televisions gather round its head and flash to a beat. Also describable as a motion logo, WebGL noise piece or pixel-field animation.">
+<meta name="claude:search" content="Ring is a short generative animation on a dim field of moving static. A dark, light-absorbing figure rises out of the ground with a glass reflection, spins, and a circle of eight figures shoots out around it and turns clockwise. It becomes a flag on a small planet, then climbs down and runs round it with the camera chasing; phones and televisions gather round its head and flash to a beat. Also describable as a motion logo, WebGL noise piece or pixel-field animation. Later a poem fills the sky behind the runner in large white swollen capitals, bulged like the glass of an old tube television.">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
@@ -165,11 +165,20 @@
       head, grain by grain, and then come on. From there it runs on in
       their light, everything on the beat.
 
-  26. The figure's body too: with the rings round it, it slowly turns from
-      dark liquid to the same buzzing static, and slowly back, again and again.
+  26. The figure's body too: with the rings round it, it turns from dark
+      liquid to the same buzzing static.
 
-  The words that used to come through in the sky over the flag are kept in
-  POEM, unused, for the typeface that is to come.
+  27. The poem. As the figure finishes turning to static it goes thin as well,
+      so the sky shows through it, and the poem comes into the sky behind
+      everything, a stanza at a time: through grain by grain, held, gone,
+      then the next, round and round. It is set in the poem's own typeface
+      (type.js, poem.js; type.html shows it alone): letters swollen like
+      balloons pressed together, the words fighting for room. The sky is
+      the glass of an old tube television: the stanza fills all of it that
+      shows, from the top of the screen down to the planet's edge, swollen
+      in the middle and crowded at the sides. Its letters are white, stand
+      a little off the sky and throw a shadow on it. Behind a television or
+      a phone they turn over, to black.
 
   Space / right arrow / Enter: skip the opening.   R: replay.   ?loop  loops.
   ?t=<seconds>  freezes a frame.   A tap does nothing.   ?screens  shows the
@@ -179,6 +188,8 @@
   No dependencies; plain WebGL2.
 -->
 <script src="figures.js"></script>
+<script src="type.js"></script>
+<script src="poem.js"></script>
 <script>
 'use strict';
 
@@ -221,7 +232,7 @@ const RETURN    = 5.0;                       // 14: the scene coming slowly back
 const BREEZE    = 1.6;                       // 15: the flag in the breeze, once it is back, before the figure gets off
 const OFF       = 1.6;                       //     getting off: down the way it went up, and let go
 const RINGS_IN  = 3.0;                       // 25: the phones and televisions come out of the air round the running figure's head
-let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_GLOW, T_BURST, T_BACK, T_OFF, T_RUN, T_RINGS, T_ON, T_DONE, TRACK;
+let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_GLOW, T_BURST, T_BACK, T_OFF, T_RUN, T_RINGS, T_ON, T_POEM, T_DONE, TRACK;
 function schedule(lastHead) {
   T_DESC  = lastHead + 0.3;
   T_UNIFY = T_DESC + DESCEND;                // one figure again; from here it has limbs
@@ -237,7 +248,8 @@ function schedule(lastHead) {
   T_RUN   = T_OFF + OFF;                     // 15: on its feet, let go: it turns and runs
   T_RINGS = T_RUN + 8.0;                     // 25: once the camera has it in the middle, the phones and televisions gather round its head,
   T_ON    = T_RINGS + RINGS_IN + 1.2;        //     and then they come on
-  T_DONE  = T_ON + 24.0;
+  T_POEM  = T_ON + LAMP.rise + FUZZ.wait;    // 27: the poem comes into the sky
+  T_DONE  = T_POEM + POEMS.POEM.length * (SKYPOEM.in + SKYPOEM.hold + SKYPOEM.out + SKYPOEM.gap);
   // when each pose is reached, and how the move into it is eased
   TRACK = [
     [T_UNIFY, 'column'], [T_ARMS, 'column'], [T_ARMS + ARMS, 'stand'], [T_GRAB, 'stand'],
@@ -323,11 +335,6 @@ const CHASE = { margin: 0.02,                // it starts when the runner's midd
                 sky: 0.6,                    // how far the clouds slide back per radian the camera travels, in cloud sizes
                 grow: 0.07 };                // share of sky pixels steered to the clouds each frame while they slide (so they keep up)
 
-// The words for the sky, kept for the typeface that is to come. Not shown now.
-const POEM = ['I have been hypnotized by screens.',
-              'Comforted, sedated, behaved & organized by my apps and algorithms.',
-              'In moments of escape I have been able to create a few pieces.',
-              'Explore the most premium of propaganda'];
 
 /* ------------------------------------------------------------------ layout */
 // Everything is placed from the drawing. Lengths below are in units of
@@ -789,9 +796,18 @@ const EARTH = { shade: 0.30, light: 0.55,    // 22 — a television's or a phone
                 dark: 0.2 };                 // a screen with no light behind it is black, but fuzzy: how bright its specks of noise are
 // 26 — the figure too: once the rings are round it, its body slowly turns from dark liquid to the same
 // buzzing static as the televisions and phones, and slowly back, over and over.
-const FUZZ = { every: 14,                    // seconds from liquid to fuzzy and back again
+const FUZZ = { every: 14,                    // seconds from liquid to fuzzy and back again (in the screens' study, where it still comes and goes)
                most: 0.92,                   // how far it goes (1 = wholly the static)
-               wait: 3 };                    // seconds after the rings come on before it first begins
+               wait: 3,                      // seconds after the rings come on that it takes to turn, the poem coming as it finishes
+               ghost: 0.62 };                // 27 — and by then this share of its pixels, different every frame, show what is behind it
+const SKYPOEM = { in: 1.6, hold: 7.5, out: 1.2, gap: 0.8,   // 27 — a stanza comes through grain by grain, stays, goes, and the sky is clear before the next: seconds
+                  edge: 0.015, top: 0.02,                   // it fills the sky that shows, but for this share of the screen at the sides and the top,
+                  floor: 0.28,                              // and where there is no planet under it, down to this far up the screen
+                  bulge: 0.5,                               // the tube's glass: 1 = flat; less = the middle swollen and the edges crowded (0.5: twice the size in the middle)
+                  shadow: [6, 0.88],                        // how far the letters' shadow falls on the sky, px, and how dark it is
+                  seams: 2.4,                               // the black lines between letters and words, against the typeface page's: heavier, to read at this size
+                  pixels: 110000,                           // the most pixels it is worked out at; more sky than that and it is drawn coarser
+                  settle: 4, redraw: 2 };                   // its words' places are worked out every this many frames; it is drawn afresh every this many
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
                                              // to nothing by this far: it comes out of the blur just above the device
 // The stage set down where the figure stands, `round` radians round the globe
@@ -1425,6 +1441,10 @@ uniform uint uFrame;
 uniform vec2 uEnd;                                     // the ending: the shadow to white and the rest to black; then all to white
 uniform float uClouds;                                 // how dark the sky's darker pixels are: a trace of texture, later clouds
 uniform float uFuzz;                                   // 26: how far the figure's body has turned from liquid to static
+uniform float uGhost;                                  // 27: how far it has gone thin as well
+uniform sampler2D uPoem;                               // 27: the stanza in the sky: alpha 1 where a letter is
+uniform vec4 uPoemBox;                                 //     the sky it fills: left, right, top, and its floor where no planet is under it, px
+uniform float uPoemOn;                                 //     how much of it has come through, grain by grain
 uniform float uPower;                                  // 18: how far the screens are switched on
 uniform vec4 uLamp[5];                                 //     each screen as a lamp: where its middle is, and how strong (0 = not there)
 uniform vec3 uLampFace[5];                             //     and the way it faces
@@ -1490,6 +1510,19 @@ float shadowAt(vec2 pixel) {
   return onGlobe(pixel, on) ? 1.0 - sunlight(on) : 0.0;
 }
 
+// 27 — how much of a letter of the poem is at a pixel of the sky. The stanza fills the sky from the top of the
+// screen down to the planet's edge under that pixel, and the sky is a tube's glass: swollen in the middle,
+// crowded toward its edges.
+float poemAt(vec2 px) {
+  float dx = px.x - uGlobe.x;
+  float under = abs(dx) < uGlobe.z ? max(uGlobe.y + sqrt(uGlobe.z * uGlobe.z - dx * dx), uPoemBox.w) : uPoemBox.w;
+  vec2 at = vec2((px.x - uPoemBox.x) / (uPoemBox.y - uPoemBox.x), (uPoemBox.z - px.y) / max(uPoemBox.z - under, 1.0));
+  if (at.x <= 0.0 || at.x >= 1.0 || at.y <= 0.0 || at.y >= 1.0) return 0.0;
+  vec2 d = at * 2.0 - 1.0;
+  d *= ${SKYPOEM.bulge.toFixed(2)} + ${(1 - SKYPOEM.bulge).toFixed(2)} * d * d;
+  return texture(uPoem, d * 0.5 + 0.5).a;
+}
+
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   float t = texelFetch(uField, p, 0).r;
@@ -1538,12 +1571,27 @@ void main() {
   float glowing = prop * smoothstep(0.5, 0.95, lum);       // 23 — a body with the travelling light behind it: white
   vec3 earth = mix(mix(uLow, uHigh, mix(t, fizz.x, ${EARTH.buzz.toFixed(2)})) * room * (${EARTH.shade.toFixed(2)} + ${EARTH.light.toFixed(2)} * min(lum, 0.5) * 2.0), vec3(1.0), glowing);
   float alight = max(glowing, face * uPower * smoothstep(0.25, 0.7, lum)); // where the light is, it is solid; elsewhere screens are fuzzy as bodies are
+  // 27 — the poem, in the sky behind everything: white letters standing a little off it, their shadow on it
+  float ink = 0.0, screened = 0.0;
+  if (uPoemOn > 0.0 && inside < 1.0) {
+    float come = step(float(pcg3d(uvec3(uvec2(p), 4242u)).y) / 4294967296.0, uPoemOn) * (1.0 - inside);
+    float shut = clamp(cov * max(prop, face) * 3.0, 0.0, 1.0);            // a television or a phone in front of this pixel
+    ink = poemAt(gl_FragCoord.xy) * come;
+    float fall = 0.0;                                                     // the letters up and to the left of here stand in the light
+    for (int k = 1; k <= 3; k++) fall += poemAt(gl_FragCoord.xy + vec2(-1.0, 1.0) * ${SKYPOEM.shadow[0].toFixed(1)} * float(k) / 3.0) / 3.0;
+    field *= 1.0 - ${SKYPOEM.shadow[1].toFixed(2)} * fall * come * (1.0 - ink) * (1.0 - shut);
+    screened = ink * shut;                                                // behind a screen a letter turns over: black
+    field = mix(field, mix(vec3(1.0), vec3(0.03), screened), ink);
+  }
   // 26 — the figure's own body goes the same way and comes back: its static is lit by what light the liquid caught
   float self = uFuzz > 0.0 && cov > 0.001 ? uFuzz * clamp(fig.g / cov, 0.0, 1.0) : 0.0;
   vec3 selfEarth = mix(uLow, uHigh, mix(t, fizz.x, ${EARTH.buzz.toFixed(2)})) * room * (0.16 + 0.75 * min(1.0, uFloor + uGain * lum));
   body = mix(body, selfEarth, self);
-  float there = cov * (1.0 - max(max(prop, face) * (1.0 - alight), self) * step(fizz.y, ${EARTH.through.toFixed(2)}));
-  vec3 col = mix(field, mix(mix(body, earth, prop), glass, face), there);
+  float there = cov * (1.0 - max(max(prop, face) * (1.0 - alight) * step(fizz.y, ${EARTH.through.toFixed(2)}),
+                                 self * step(fizz.y, mix(${EARTH.through.toFixed(2)}, ${FUZZ.ghost.toFixed(2)}, uGhost))));    // 27 — the figure thinner still
+  vec3 thing = mix(mix(body, earth, prop), glass, face);
+  thing = mix(thing, vec3(face * (1.0 - smoothstep(0.3, 0.6, dot(glass, vec3(0.3333))))), screened);   // 27 — and so does the screen itself there: black, but white on dark glass
+  vec3 col = mix(field, thing, there);
 
   vec3 spread = texture(uGlow, gl_FragCoord.xy / uRes).rgb;
   if (uScreens > 0.5 && uPower > 0.0)                    // 18 — a lit face glares: its light spills over what is round it
@@ -1569,6 +1617,45 @@ void main() {
 }`;
 
 /* --------------------------------------------------------------------- setup */
+// 27 — the stanza in the sky now: worked out and drawn by poem.js, handed to the last pass as a picture.
+let skyText = null, skyTex = null;
+function skyPoem(t, globe) {
+  const span = SKYPOEM.in + SKYPOEM.hold + SKYPOEM.out + SKYPOEM.gap, since = t - T_POEM;
+  let on = 0;
+  if (since >= 0) {
+    const turn = Math.floor(since / span), index = turn % POEMS.POEM.length, at = since - turn * span;
+    on = at < SKYPOEM.in ? at / SKYPOEM.in : at < SKYPOEM.in + SKYPOEM.hold ? 1 : Math.max(0, 1 - (at - SKYPOEM.in - SKYPOEM.hold) / SKYPOEM.out);
+    // the sky that shows: from near the top of the screen down to the top of the planet
+    const x0 = Math.round(W * SKYPOEM.edge), top = HGT - Math.round(HGT * SKYPOEM.top), floor = HGT * SKYPOEM.floor;
+    const wide = W - 2 * x0, high = Math.max(40, top - Math.max(floor, globe[1] + globe[2]));
+    if (!skyText || skyText.index !== index || skyText.W !== W || skyText.H !== HGT)
+      skyText = { index, W, H: HGT, n: 0, B: POEMS.setup(skyText ? skyText.B.c : document.createElement('canvas'), POEMS.POEM[index], index * 40,
+                                                         wide, Math.min(1, Math.sqrt(SKYPOEM.pixels / (wide * high))), 'cut', false, high) };
+    skyText.B.seams = SKYPOEM.seams;
+    if (on > 0) {
+      const { B } = skyText;
+      if (skyText.n % SKYPOEM.settle === 0) POEMS.field(B, POEMS.layout(B, t));
+      if (skyText.n % SKYPOEM.redraw === 0) {
+        POEMS.draw(B, t);
+        gl.activeTexture(gl.TEXTURE3);
+        if (!skyTex) {
+          skyTex = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, skyTex);
+          for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
+          for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+        }
+        gl.bindTexture(gl.TEXTURE_2D, skyTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, B.W, B.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(B.img.data.buffer));
+        gl.activeTexture(gl.TEXTURE0);
+      }
+      skyText.n++;
+      gl.uniform4f(SHOW.uPoemBox, x0, W - x0, top, floor);
+    }
+  }
+  gl.uniform1f(SHOW.uPoemOn, skyTex ? on : 0);
+  gl.uniform1i(SHOW.uPoem, 3);
+}
+
 const canvas = document.getElementById('c');
 const gl = canvas.getContext('webgl2', { antialias: false, alpha: false });
 if (!gl) {
@@ -1600,7 +1687,7 @@ const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch', 'uGlobe', 'uSky']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uBounce', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds', 'uPower', 'uLamp', 'uLampFace', 'uDusk', 'uFuzz']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uBounce', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds', 'uPower', 'uLamp', 'uLampFace', 'uDusk', 'uFuzz', 'uGhost', 'uPoem', 'uPoemBox', 'uPoemOn']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -2140,7 +2227,10 @@ function render(t) {
   const shadow = joints ? SHADOW * globePx[3] : 0;      // 11 — shadows come in with the globe
   gl.uniform1f(SHOW.uPower, power * appear);
   const fuzzing = look ? clock - LAMP.wait - LAMP.rise - FUZZ.wait : t - T_ON - LAMP.rise - FUZZ.wait;      // 26 — seconds since its body began to turn
-  gl.uniform1f(SHOW.uFuzz, phones && fuzzing > 0 ? FUZZ.most * (0.5 - 0.5 * Math.cos(Math.PI * 2 * fuzzing / FUZZ.every)) : 0);
+  const ghost = look ? 0 : smooth(phase(t, T_POEM - FUZZ.wait, FUZZ.wait));               // 27 — in the piece it turns once, for good, and goes thin
+  gl.uniform1f(SHOW.uFuzz, !look ? FUZZ.most * ghost : phones && fuzzing > 0 ? FUZZ.most * (0.5 - 0.5 * Math.cos(Math.PI * 2 * fuzzing / FUZZ.every)) : 0);
+  gl.uniform1f(SHOW.uGhost, ghost);
+  skyPoem(look ? -1e9 : t, lastGlobe);
   gl.uniform4fv(SHOW.uLamp, lamps);
   gl.uniform3fv(SHOW.uLampFace, faces);
   gl.uniform4f(SHOW.uDusk, LAMP.dusk * blaze, LAMP.sky * blaze, LAMP.edge, LAMP.shadow);   // 19 — world and sky go down as the screens blaze

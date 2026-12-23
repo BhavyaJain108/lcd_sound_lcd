@@ -277,4 +277,12 @@ set in: white on plain black.
   each point swells and sinks in place at its own rate. It is held to nothing at
   the corners, two surfaces pressed together share one wave, and the open outer
   border is grainy. The page shows the wave on its own above the block.
-- Not yet used by `index.html`.
+- The poem's lines, sizes, wave and drawing are in `poem.js` (`POEMS`), shared by
+  `type.html` and `index.html`.
+- In the animation (step 27) the poem fills the sky behind the runner, a stanza
+  at a time (`SKYPOEM` in `index.html`): `skyPoem()` has `poem.js` draw the
+  stanza and hands it to the last pass as a picture; `poemAt()` in the shader
+  maps it onto the sky from the top of the screen to the planet's edge, bulged
+  like a tube's glass. Letters are white, with a shadow on the sky, and black
+  behind a television or a phone. The runner turns to static and goes thin as
+  it arrives (`FUZZ.ghost`).
