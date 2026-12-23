@@ -254,6 +254,7 @@ const Render = (() => {
     uniform sampler2D uGradient;      // the gradient, left to right
     uniform vec2 uSource;             // where it comes out, in buffer px
     uniform float uUnitPx;            // buffer px per spacing
+    uniform float uTier;              // how high this layer stands: 0 lies on the surface, 4 is the top of a full snowflake
     uniform vec4 uOil;                // seconds; spacings one run of the gradient covers; seconds one run takes to pass; how far the oil has spread, spacings
     ${WATER}
     in vec2 vLocal, vTurn;
@@ -296,9 +297,19 @@ const Render = (() => {
       vec2 folded = from + 2.2 * fold(from * 0.4, uOil.x * 0.05);
       folded += 0.9 * fold(folded * 1.05 + 7.0, uOil.x * 0.09);
       float away = mix(length(folded), vGlow, 0.1);
+      // It is a liquid, and the snowflakes have height. It comes out at the
+      // TOP of the source and runs down its tiers before it spreads; and out
+      // on the rock it lies only so deep: deep by the source, a skin at the
+      // far edge. Layers that stand above it stay dry, poke out of it, and go
+      // on throwing their shadows down onto it.
+      bool source = vGlow < 0.05;
+      float drop = source ? 0.38 * (4.0 - uTier) : 0.3 * uTier;
+      away += drop;
+      float depth = source ? 9.0 : max(0.7, 3.1 - 0.3 * vGlow) + 0.7 * (chunk - 0.5);
+      float wet = 1.0 - smoothstep(depth - 0.2, depth + 0.2, uTier);
       // how far it has spread, with a lobed, creeping edge
-      float edge = length(from) + 1.6 * (smoothNoise(from * 0.7 + 3.0) - 0.5) + 0.5 * (smoothNoise(from * 2.1 + 11.0) - 0.5);
-      float on = 1.0 - smoothstep(uOil.w - 0.55, uOil.w + 0.05, edge);
+      float edge = length(from) + drop + 1.6 * (smoothNoise(from * 0.7 + 3.0) - 0.5) + 0.5 * (smoothNoise(from * 2.1 + 11.0) - 0.5);
+      float on = wet * (1.0 - smoothstep(uOil.w - 0.55, uOil.w + 0.05, edge));
       // oil lies in a film over the whole snowflake, not only along its strokes
       float film = smoothstep(0.04, 0.2, texture(uLayers, at, 2.4).a);    // close to the snowflake's own shape
       cover = max(cover, 0.94 * on * film);
@@ -942,6 +953,7 @@ const Render = (() => {
         gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
         gl.drawArrays(gl.TRIANGLES, first, n);
         gl.useProgram(P.flake.prog);
+        gl.uniform1f(u.uTier, tier);
         gl.blendFunc(gl.ONE, gl.ZERO);
         gl.drawArrays(gl.TRIANGLES, first, n);
       }

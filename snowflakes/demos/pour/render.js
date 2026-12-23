@@ -253,6 +253,7 @@ const Render = (() => {
     uniform sampler2D uGradient;      // the gradient, left to right
     uniform vec2 uSource;             // where it comes out, in buffer px
     uniform float uUnitPx;            // buffer px per spacing
+    uniform float uTier;              // how high this layer stands: 0 lies on the surface, 4 is the top of a full snowflake
     uniform vec3 uPour;               // pours let out so far (with the fraction); spacings between one and the next; the share of that gap a pour fills
     ${WATER}
     in vec2 vLocal, vTurn;
@@ -298,9 +299,20 @@ const Render = (() => {
       // gradient runs like a liquid but also steps from snowflake to
       // snowflake; and each facet is a little ahead or behind, so its edge is ragged.
       float away = mix(length(gl_FragCoord.xy - uSource) / uUnitPx, vGlow, 0.4) + 0.22 * (face - 0.5) + 0.14 * (chunk - 0.5);
+      // It is a liquid, and the snowflakes have height. It comes out at the
+      // TOP of the source and runs down its tiers before it spreads. Out on
+      // the rock each pour is a wave: its front is a crest high enough to
+      // wash over the taller snowflakes, and behind the crest it drains down
+      // to a skin on the lowest layers, deeper by the source than at the far
+      // edge. Layers that stand above it are dry: they come back out of it as
+      // it drains, and go on throwing their shadows down onto it.
+      bool source = vGlow < 0.05;
+      away += source ? 0.38 * (4.0 - uTier) : 0.0;           // down the source from the top
       float turn = uPour.x - away / uPour.y;                 // pours that have reached this far, with the fraction
       float along = fract(turn) / uPour.z;                   // 0 at the front of the latest one, 1 at its tail
-      float on = turn > 0.0 && along < 1.0 ? smoothstep(0.0, 0.05, along) * (1.0 - smoothstep(0.78, 1.0, along)) : 0.0;
+      float depth = source ? 9.0 : max(1.0, 2.4 - 0.2 * vGlow) + 3.6 * (1.0 - smoothstep(0.2, 0.9, along)) + 0.8 * (chunk - 0.5);
+      float wet = 1.0 - smoothstep(depth - 0.2, depth + 0.2, uTier);
+      float on = turn > 0.0 && along < 1.0 ? wet * smoothstep(0.0, 0.05, along) * (1.0 - smoothstep(0.78, 1.0, along)) : 0.0;
       vec3 poured = texture(uGradient, vec2(clamp(along, 0.0, 1.0), 0.5)).rgb;
       float lightness = dot(poured, vec3(0.299, 0.587, 0.114));
       body = mix(body, poured, 0.96 * on);
@@ -744,7 +756,7 @@ const Render = (() => {
         const P = R.pour, turn = R.seconds / P.every - Math.hypot(sim.x[i] - P.x, sim.y[i] - P.y) / (P.speed * P.every);
         const along = (turn - Math.floor(turn)) / P.band;
         if (turn > 0 && along < 1) {
-          on = 0.8 * Math.min(1, along / 0.05) * Math.min(1, (1 - along) / 0.22);
+          on = 0.12 * Math.min(1, along / 0.05) * Math.min(1, (1 - along) / 0.22);   // only a trace: it pours over the snowflakes, not the sea floor
           lut = Math.min(255, Math.floor(along * 256)) * 4;
         }
       }
@@ -926,6 +938,7 @@ const Render = (() => {
         gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
         gl.drawArrays(gl.TRIANGLES, first, n);
         gl.useProgram(P.flake.prog);
+        gl.uniform1f(u.uTier, tier);
         gl.blendFunc(gl.ONE, gl.ZERO);
         gl.drawArrays(gl.TRIANGLES, first, n);
       }
