@@ -326,7 +326,12 @@ const Render = (() => {
       float depth = source ? 9.0 : max(1.0, 2.4 - 0.2 * hub) + 3.6 * (1.0 - smoothstep(0.2, 0.9, along)) + 0.8 * (chunk - 0.5);
       float wet = 1.0 - smoothstep(depth - 0.2, depth + 0.2, uTier);
       float on = turn > 0.0 && along < 1.0 ? wet * smoothstep(0.0, 0.05, along) * (1.0 - smoothstep(0.78, 1.0, along)) : 0.0;
-      vec3 poured = texture(uGradient, vec2(clamp(along, 0.0, 1.0), 0.5)).rgb;
+      // Every other pour carries the gradient the other way round: one leads
+      // with its first colour and trails its last, the next leads with its last
+      // and trails its first, so each pour's tail and the next one's front are
+      // the same colour.
+      float place = mod(floor(turn), 2.0) < 0.5 ? along : 1.0 - along;
+      vec3 poured = texture(uGradient, vec2(clamp(place, 0.0, 1.0), 0.5)).rgb;
       float lightness = dot(poured, vec3(0.299, 0.587, 0.114));
       body = mix(body, poured, 0.96 * on);
       pale *= 1.0 - 0.75 * on;                               // let the gradient's own colours through
@@ -823,7 +828,8 @@ const Render = (() => {
         const along = (turn - Math.floor(turn)) / P.band;
         if (turn > 0 && along < 1) {
           on = 0.12 * Math.min(1, along / 0.05) * Math.min(1, (1 - along) / 0.22);   // only a trace: it pours over the snowflakes, not the sea floor
-          lut = Math.min(255, Math.floor(along * 256)) * 4;
+          const place = Math.floor(turn) % 2 ? 1 - along : along;   // every other pour the other way round, as in the shader
+          lut = Math.min(255, Math.max(0, Math.floor(place * 256))) * 4;
         }
       }
       for (let k = 0; k < 4; k++) {

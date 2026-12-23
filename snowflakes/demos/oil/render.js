@@ -339,7 +339,11 @@ const Render = (() => {
       vec3 body = uDeep[int(vLayer + 0.5)];
 
       // the gradient, run after run across the film, creeping outwards
-      float along = fract(away / uOil.y - uOil.x / uOil.z + mine);   // each snowflake at its own point in the gradient
+      // The gradient is laid end to end and then back again: one run goes from
+      // its first colour to its last, the next from its last back to its first,
+      // so neighbouring runs always meet at the same colour and there is no seam.
+      // (Each snowflake starts at its own point in it.)
+      float along = 1.0 - abs(fract((away / uOil.y - uOil.x / uOil.z + mine) * 0.5) * 2.0 - 1.0);
       vec3 poured = texture(uGradient, vec2(along, 0.5)).rgb;
       float lightness = dot(poured, vec3(0.299, 0.587, 0.114));
       body = mix(body, poured, 0.97 * on);
@@ -835,7 +839,8 @@ const Render = (() => {
       if (i >= 0) {
         const turn = i * 0.37 - R.seconds / R.pour.every;
         on = 0.12 * Math.min(1, R.seconds / 8);
-        lut = Math.min(255, Math.floor((turn - Math.floor(turn)) * 256)) * 4;
+        const back = turn / 2 - Math.floor(turn / 2);           // there and back again, as in the shader
+        lut = Math.min(255, Math.floor((1 - Math.abs(back * 2 - 1)) * 256)) * 4;
       }
       for (let k = 0; k < 4; k++) {
         const rgb = DEEP[layers[k % layers.length]], q = (c * 4 + k) * 4;
