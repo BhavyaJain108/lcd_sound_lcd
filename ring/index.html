@@ -119,9 +119,10 @@
       pole is left behind and does not come round again.
 
   17. Not in the piece yet: the five screens of Screens.psd (A to E), each
-      rebuilt from its drawing as an object of this world and hung round
-      the figure as on the sheet, every cable and arm coming down out of
-      the void. They are not switched on. `?screens` shows
+      rebuilt from its drawing as an object of this world and set round
+      the figure as on the sheet. The wall sits on the ground; the rest
+      hang, their cables coming out of the blur just above them. They are
+      not switched on. `?screens` shows
       them: the whole placement, then each on its own (see SCREENS, STUDY).
 
   The words that used to come through in the sky over the flag are kept in
@@ -620,26 +621,30 @@ function runJoints(t) {
 
 /* ----------------------------------------------------------------- screens */
 // 17 — the screens (Screens.psd): five of them, A to E, each rebuilt from its
-// drawing as an object of this world. None stands on the planet: every one
-// hangs, its cables, rails or arm coming straight down out of the void above,
-// as in the sheet's small placement sketch. So they are placed in a frame of
+// drawing as an object of this world. Only C, the wall, sits on the ground.
+// The rest hang: their cables (and D's arm) do not come from far above but
+// thin away into the blur a little over the device (HANG), as in the sheet's
+// small placement sketch. So they are placed in a frame of
 // their own, the stage, which can be set down round the figure wherever it
 // is: `x` is how far to the figure's right (our right), `z` how far toward
 // us, `at` how high its middle is, drawing px; `turn` is which way it faces
 // (0 = at us, 90 = to the right). All face more or less toward us but A,
 // which hangs in front of B with its back to us; C is the wall behind; D is
-// the small one on an arm by the figure's head; E hangs to the right.
+// the phone, the size of a phone in the figure's hand, on an arm by its head;
+// E hangs to the right. A and E are the same thing, seen from either side.
 // For looking one over on its own: `span` is how much to take in, `rise` how
 // far above its middle to look, `from` the side it is drawn from on the
 // sheet, `tag` how far above its middle its letter goes.
 // They are not in the piece yet: see STUDY.
 const SCREENS = {
-  A: { tag: 108, x: -265, z: 80,   turn: 160, at: 240, span: 400, rise: 60, from: 160 },
-  B: { tag: 182, x: -400, z: -150, turn: 22,  at: 222, span: 720, rise: 30, from: -12 },
-  C: { tag: 292, x: 20,   z: -300, turn: -4,  at: 300, span: 800, rise: 40, from: -28 },
-  D: { tag: 72,  x: 82,   z: 14,   turn: -28, at: 252, span: 310, rise: 85, from: 28 },
-  E: { tag: 138, x: 345,  z: -60,  turn: -20, at: 258, span: 440, rise: 60, from: 8 }
+  A: { tag: 112, x: -250, z: 90,   turn: 160, at: 240, span: 400, rise: 50, from: 160 },
+  B: { tag: 132, x: -385, z: -140, turn: 22,  at: 232, span: 540, rise: 40, from: -12 },
+  C: { tag: 285, x: 20,   z: -300, turn: -4,  at: 160, span: 800, rise: 30, from: -28 },
+  D: { tag: 34,  x: 62,   z: 34,   turn: -28, at: 262, span: 170, rise: 45, from: 28 },
+  E: { tag: 138, x: 335,  z: -60,  turn: -20, at: 258, span: 400, rise: 50, from: 8 }
 };
+const HANG = { clear: 26, gone: 215 };       // what a screen hangs by is all there this far above its fixing, and has thinned away
+                                             // to nothing by this far: it comes out of the blur just above the device
 // The stage set down where the figure stands, `round` radians round the globe
 // from its top: where its floor is, and its own right, up and toward-us.
 function stageAt(round) {
@@ -657,48 +662,57 @@ const SCREEN_SDF = (() => {
   // D's arm reaches up and away to our right whichever way D faces: its joints, in D's own space
   const D = SCREENS.D, e = [Math.cos(D.turn * DEG), 0, Math.sin(D.turn * DEG)], H = D.at;
   const go = (a, along, upBy) => [a[0] + e[0] * along, a[1] + upBy, a[2] + e[2] * along];
-  const a0 = [0, H + 6, -5], a1 = go(a0, 38, 8), a2 = go(a1, -4, 70), a3 = go(a2, 52, 66), a4 = go(a3, -8, 64), a5 = go(a4, 760, 1090);
-  const off = v3.mul([e[0] * 1090 / 1329, -760 / 1329, e[2] * 1090 / 1329], 4.6);   // the long reach is two rails
+  const a0 = [0, H + 2, -2.5], a1 = go(a0, 15, 3), a2 = go(a1, -2, 27), a3 = go(a2, 20, 25), a4 = go(a3, -3, 24), a5 = go(a4, 150, 215);
+  const off = v3.mul([e[0] * 215 / 262, -150 / 262, e[2] * 215 / 262], 2.1);   // the long reach is two rails
   const H_ = id => f(SCREENS[id].at);
+  const LEN = HANG.gone + 12;
   return frames + `
 float box(vec3 p, vec3 b, float r) { vec3 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r; }
 vec2 askew(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }
 float gNear = 14.0;           // how far from a screen a point must be before its rough outline will do
+float gVeil = 0.5;            // this pixel's grain: cables and arm are there only where they are more solid than it
 // Each gives two distances: to everything solid but the face, and to the face.
-// A — hanging from its cables, a plain dark slab from behind.
-vec2 screenA(vec3 q) {
-  const float H = ${H_('A')};
-  float rough = min(length(q - vec3(0.0, H, 0.0)) - 150.0, rod(q, vec3(0.0, H, 0.0), vec3(0.0, H + 1800.0, 0.0), 95.0));
+// A and E — one thing, a thin-framed monitor hung by five cables, one of them coiled.
+vec2 monitor(vec3 q, float H, float lean) {
+  float rough = min(length(q - vec3(0.0, H, 0.0)) - 158.0, rod(q, vec3(10.0, H, 0.0), vec3(10.0, H + ${f(88 + LEN)}, 0.0), 70.0));
   if (rough > gNear) return vec2(rough);
   vec3 s = q - vec3(0.0, H, 0.0);
-  s.xy = askew(s.xy, 0.05);
-  float slab = box(s, vec3(112.0, 78.0, 7.0), 9.0);
-  float face = box(s - vec3(0.0, 0.0, 7.5), vec3(101.0, 67.0, 1.5), 1.0);
-  float top = H + 74.0;
-  float c = rod(q, vec3(-20.0, top, 0.0), vec3(-36.0, top + 1800.0, 0.0), 3.2);
-  c = min(c, rod(q, vec3(-11.0, top, 0.0), vec3(-24.0, top + 1800.0, 0.0), 3.2));
-  c = min(c, (rod(q, vec3(2.0, top, 0.0), vec3(6.0, top + 1800.0, 0.0), 5.0) + 2.0 * sin(q.y * 0.62)) * 0.6);   // the coiled one
-  c = min(c, rod(q, vec3(15.0, top, 0.0), vec3(64.0, top + 1800.0, 0.0), 3.2));
-  c = min(c, rod(q, vec3(20.0, top, 0.0), vec3(80.0, top + 1800.0, 0.0), 3.2));
+  s.xy = askew(s.xy, lean);
+  float slab = box(s, vec3(120.0, 86.0, 7.0), 7.0);
+  float face = box(s - vec3(0.0, 0.0, 7.5), vec3(114.0, 80.0, 1.5), 1.0);
+  float top = H + 84.0 * cos(lean), x = 86.0 * sin(lean);                         // the middle of its top edge, wherever it leans
+  float c = 1e5;
+  if (!(1.0 - smoothstep(top + ${f(HANG.clear)}, top + ${f(HANG.gone)}, q.y) <= gVeil)) {
+    c = rod(q, vec3(x - 18.0, top, 0.0), vec3(x - 26.0, top + ${f(LEN)}, 0.0), 3.0);
+    c = min(c, rod(q, vec3(x - 9.0, top, 0.0), vec3(x - 14.0, top + ${f(LEN)}, 0.0), 3.0));
+    c = min(c, (rod(q, vec3(x + 2.0, top, 0.0), vec3(x + 2.0, top + ${f(LEN)}, 0.0), 5.0) + 2.0 * sin(q.y * 0.62)) * 0.6);   // the coiled one
+    c = min(c, rod(q, vec3(x + 14.0, top, 0.0), vec3(x + 22.0, top + ${f(LEN)}, 0.0), 3.0));
+    c = min(c, rod(q, vec3(x + 20.0, top, 0.0), vec3(x + 32.0, top + ${f(LEN)}, 0.0), 3.0));
+  }
   return vec2(min(slab, c), face);
 }
+vec2 screenA(vec3 q) { return monitor(q, ${H_('A')}, 0.05); }
+vec2 screenE(vec3 q) { return monitor(q, ${H_('E')}, 0.22); }                      // hanging askew
 // B — wide, thin-framed, bowed toward whoever stands in front of it; hung by a pair of cables near each end.
 vec2 screenB(vec3 q) {
   const float H = ${H_('B')};
-  float rough = min(length(q - vec3(0.0, H, 20.0)) - 345.0, rod(q, vec3(0.0, H, 20.0), vec3(0.0, H + 1800.0, 20.0), 250.0));
+  float rough = min(length(q - vec3(0.0, H, 12.0)) - 240.0, rod(q, vec3(0.0, H, 18.0), vec3(0.0, H + ${f(107 + LEN)}, 18.0), 170.0));
   if (rough > gNear) return vec2(rough);
   vec3 s = q - vec3(0.0, H, 0.0);
-  s.z -= 0.00058 * s.x * s.x;
-  float slab = box(s, vec3(292.0, 152.0, 6.0), 3.0) * 0.8;
-  float face = box(s - vec3(0.0, 0.0, 6.5), vec3(281.0, 141.0, 1.5), 1.0) * 0.8;
-  vec3 h = vec3(abs(q.x) - 205.0, q.y, q.z - 24.0);                               // the same each side
-  float c = min(rod(h, vec3(-7.0, H + 150.0, 0.0), vec3(-7.0, H + 1800.0, 0.0), 3.0), rod(h, vec3(7.0, H + 150.0, 0.0), vec3(7.0, H + 1800.0, 0.0), 3.0));
+  s.z -= 0.00083 * s.x * s.x;
+  float slab = box(s, vec3(205.0, 107.0, 5.0), 3.0) * 0.8;
+  float face = box(s - vec3(0.0, 0.0, 5.5), vec3(197.0, 99.0, 1.5), 1.0) * 0.8;
+  float c = 1e5;
+  if (!(1.0 - smoothstep(H + 105.0 + ${f(HANG.clear)}, H + 105.0 + ${f(HANG.gone)}, q.y) <= gVeil)) {
+    vec3 h = vec3(abs(q.x) - 145.0, q.y, q.z - 17.0);                             // the same each side
+    c = min(rod(h, vec3(-6.0, H + 105.0, 0.0), vec3(-6.0, H + 105.0 + ${f(LEN)}, 0.0), 2.8), rod(h, vec3(6.0, H + 105.0, 0.0), vec3(6.0, H + 105.0 + ${f(LEN)}, 0.0), 2.8));
+  }
   return vec2(min(slab, c), face);
 }
-// C — the wall: five panels by five, on a frame held off its back by rungs; the frame's uprights hang it.
+// C — the wall: five panels by five, on a frame held off its back by rungs. It sits on the ground.
 vec2 screenC(vec3 q) {
   const float H = ${H_('C')};
-  float rough = min(length(q - vec3(0.0, H, -30.0)) - 412.0, rod(q, vec3(0.0, H, -64.0), vec3(0.0, H + 1800.0, -64.0), 330.0));
+  float rough = length(q - vec3(0.0, H, -30.0)) - 412.0;
   if (rough > gNear) return vec2(rough);
   vec3 s = q - vec3(0.0, H, 0.0);
   float face = box(s, vec3(300.0, 260.0, 3.0), 0.5);
@@ -708,41 +722,22 @@ vec2 screenC(vec3 q) {
   vec3 r1 = vec3(mod(s.x + 60.0, 120.0) - 60.0, abs(s.y) - 253.0, s.z + 35.0);    // along the top and the bottom
   vec3 r2 = vec3(abs(s.x) - 293.0, mod(s.y + 52.0, 104.0) - 52.0, s.z + 35.0);    // up the sides
   float rungs = max(min(box(r1, vec3(7.0, 7.0, 30.0), 1.0), box(r2, vec3(7.0, 7.0, 30.0), 1.0)), box(s, vec3(301.0, 261.0, 90.0), 0.0));
-  vec3 h = vec3(abs(s.x) - 293.0, s.y, s.z + 64.0);                               // its two uprights carry on up into the void
-  float rails = rod(h, vec3(0.0, 250.0, 0.0), vec3(0.0, 2000.0, 0.0), 7.0);
-  return vec2(min(slab, min(frame, min(rungs, rails))), face);
+  return vec2(min(slab, min(frame, rungs)), face);
 }
-// D — small and upright, thick-framed, held by a jointed arm.
+// D — the phone, the size of a phone beside the figure, held by a jointed arm.
 vec2 screenD(vec3 q) {
   const float H = ${H_('D')};
   vec3 s = q - vec3(0.0, H, 0.0);
-  float rough = min(length(s) - 72.0, rod(q, ${vec(a1)}, ${vec(a5)}, 70.0));
+  float rough = min(length(s) - 26.0, rod(q, ${vec(a1)}, ${vec(a5)}, 30.0));
   if (rough > gNear) return vec2(rough);
-  float slab = box(s, vec3(31.0, 49.0, 4.0), 4.0);
-  float face = box(s - vec3(0.0, 0.0, 4.5), vec3(22.0, 40.0, 1.2), 1.0);
-  float arm = min(rod(q, ${vec(a0)}, ${vec(a1)}, 4.0), rod(q, ${vec(a1)}, ${vec(a2)}, 4.0));
-  arm = min(arm, min(rod(q, ${vec(a2)}, ${vec(a3)}, 4.5), rod(q, ${vec(a3)}, ${vec(a4)}, 4.5)));
-  arm = min(arm, min(rod(q, ${vec(v3.add(a4, off))}, ${vec(v3.add(a5, off))}, 3.3), rod(q, ${vec(v3.sub(a4, off))}, ${vec(v3.sub(a5, off))}, 3.3)));
-  arm = min(arm, min(length(q - ${vec(a2)}), min(length(q - ${vec(a3)}), length(q - ${vec(a4)}))) - 7.5);
+  float slab = box(s, vec3(9.5, 19.0, 2.0), 2.0);
+  float face = box(s - vec3(0.0, 0.0, 2.3), vec3(8.0, 17.5, 0.8), 0.6);
+  float arm = min(rod(q, ${vec(a0)}, ${vec(a1)}, 1.9), rod(q, ${vec(a1)}, ${vec(a2)}, 1.9));
+  arm = min(arm, min(rod(q, ${vec(a2)}, ${vec(a3)}, 2.1), rod(q, ${vec(a3)}, ${vec(a4)}, 2.1)));
+  arm = min(arm, min(length(q - ${vec(a2)}), min(length(q - ${vec(a3)}), length(q - ${vec(a4)}))) - 3.4);
+  if (!(1.0 - smoothstep(${f(a4[1] + HANG.clear)}, ${f(a4[1] + HANG.gone - 20)}, q.y) <= gVeil))
+    arm = min(arm, min(rod(q, ${vec(v3.add(a4, off))}, ${vec(v3.add(a5, off))}, 1.6), rod(q, ${vec(v3.sub(a4, off))}, ${vec(v3.sub(a5, off))}, 1.6)));
   return vec2(min(slab, arm), face);
-}
-// E — hanging askew from its cables, in a heavy frame.
-vec2 screenE(vec3 q) {
-  const float H = ${H_('E')};
-  float rough = min(length(q - vec3(0.0, H, 0.0)) - 175.0, rod(q, vec3(0.0, H, 0.0), vec3(0.0, H + 1800.0, 0.0), 80.0));
-  if (rough > gNear) return vec2(rough);
-  vec3 s = q - vec3(0.0, H, 0.0);
-  s.xy = askew(s.xy, 0.22);
-  float slab = box(s, vec3(128.0, 95.0, 8.0), 7.0);
-  float face = box(s - vec3(0.0, 0.0, 8.5), vec3(104.0, 72.0, 1.5), 1.0);
-  float top = H + 84.0;
-  float c = rod(q, vec3(2.0, top, 0.0), vec3(-44.0, top + 1800.0, 0.0), 2.8);
-  c = min(c, rod(q, vec3(8.0, top, 0.0), vec3(-30.0, top + 1800.0, 0.0), 2.8));
-  c = min(c, (rod(q, vec3(18.0, top, 0.0), vec3(18.0, top + 1800.0, 0.0), 5.0) + 2.0 * sin(q.y * 0.62)) * 0.6);
-  c = min(c, rod(q, vec3(28.0, top, 0.0), vec3(34.0, top + 1800.0, 0.0), 2.8));
-  c = min(c, rod(q, vec3(33.0, top, 0.0), vec3(42.0, top + 1800.0, 0.0), 2.8));
-  c = min(c, rod(q, vec3(38.0, top, 0.0), vec3(52.0, top + 1800.0, 0.0), 2.8));
-  return vec2(min(slab, c), face);
 }
 vec2 screens(vec3 p) {
   vec3 st = uStage * (p - uStageAt);
@@ -1067,8 +1062,8 @@ bool reach(vec3 ro, vec3 rd, out float from, out float to) {
   from = 1e9; to = -1.0;
   for (int k = 0; k < 3; k++) {
     if (k == 2 && uScreens < 0.5) break;
-    vec3 c = k == 0 ? vec3(uPole.x, 160.0, 0.0) : k == 1 ? uJ[2] : uStageAt + 700.0 * vec3(uStage[0].y, uStage[1].y, uStage[2].y);   // the last: all the screens and what they hang from
-    float r = k == 0 ? 235.0 : k == 1 ? 215.0 : 1500.0;
+    vec3 c = k == 0 ? vec3(uPole.x, 160.0, 0.0) : k == 1 ? uJ[2] : uStageAt + 250.0 * vec3(uStage[0].y, uStage[1].y, uStage[2].y);   // the last: all the screens and what they hang from
+    float r = k == 0 ? 235.0 : k == 1 ? 215.0 : 860.0;
     vec3 oc = ro - c;
     float b = dot(oc, rd), h = b * b - dot(oc, oc) + r * r;
     if (h < 0.0 || sqrt(h) - b < 0.0) continue;
@@ -1086,11 +1081,13 @@ const FIGURE_FRAG = `#version 300 es
 precision highp float;
 uniform float uOpacity, uAbsorb;
 out vec4 o;
+${HASH}
 ${METAL}
 ${RIG_SDF}
 void main() {
   vec3 ro, rd;
   sight(gl_FragCoord.xy, ro, rd);
+  gVeil = float(pcg3d(uvec3(uvec2(gl_FragCoord.xy), 977u)).x) / 4294967296.0;   // 17 — what hangs the screens comes out of the blur, grain by grain
 
   float t, tEnd;                                         // nothing to find anywhere else
   if (!reach(ro, rd, t, tEnd)) discard;
@@ -1818,7 +1815,7 @@ const HOLD = params.has('hold') ? parseFloat(params.get('hold')) : null;      //
 function studyView() {
   const since = HOLD !== null ? HOLD : clock - viewSince, sway = Math.sin(since * 0.75), id = VIEWS[viewAt], sc = SCREENS[id];
   if (!sc)                                               // the whole placement, as the world's own camera sees it
-    return { id, pivot: [-60, 300, -80], span: [1330, 980], cam: M.mul(M.rotX(TILT_UP * DEG), M.rotY((TILT_OVER + 9 * sway) * DEG)) };
+    return { id, pivot: [-30, 215, -80], span: [1220, 760], cam: M.mul(M.rotX(TILT_UP * DEG), M.rotY((TILT_OVER + 9 * sway) * DEG)) };
   const [e, u, n] = STAGE.frame, level = [e[0], u[0], n[0], 0, e[1], u[1], n[1], 0, e[2], u[2], n[2], 0, 0, 0, 0, 1];
   return { id, pivot: v3.add(screenMiddle(sc, STAGE), v3.mul(u, sc.rise)), span: [sc.span, sc.span * 0.95],
            cam: M.mul(M.mul(M.rotX(11 * DEG), M.rotY((sc.from - sc.turn + 34 * sway) * DEG)), level) };

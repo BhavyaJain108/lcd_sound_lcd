@@ -113,13 +113,14 @@ with the same particle halo; a face that is not switched on is the static seen d
 
 | | What it is | Where |
 | --- | --- | --- |
-| A | A plain slab hanging from five cables, one of them coiled. Drawn from behind. | Left, in front of B, its back to us |
+| A | A thin-framed monitor hung by five cables, one of them coiled. Drawn from behind. | Left, in front of B, its back to us |
 | B | Wide, thin-framed, bowed toward the figure, hung by a pair of cables near each end. | Left, behind A |
-| C | A wall of five panels by five on a frame held off its back by rungs; the frame's two uprights carry on up and hang it. | Behind the figure |
-| D | Small and upright in a thick frame, on a jointed arm reaching up and away. | By the figure's head |
-| E | In a heavy frame, hanging askew from six cables, one coiled. | Right |
+| C | A wall of five panels by five on a frame held off its back by rungs. It sits on the ground. | Behind the figure |
+| D | The phone, the size of a phone beside the figure, on a jointed arm reaching up and away. | By the figure's head |
+| E | The same monitor as A, seen from the front, hanging askew. | Right |
 
-- None stands on the planet: every cable, rail and arm comes straight down out of the void above. All face
+- Only C stands on the planet. The others hang, but their cables (and D's arm) do not come from far
+  above: they thin away, grain by grain, into the blur a little over the device (`HANG`, `gVeil`). All face
   more or less toward the viewer except A.
 - They are placed in a frame of their own, the stage (`uStage`, `uStageAt`; `stageAt()` in the script), so
   the whole set can be put down round the figure wherever it is. `SCREENS` gives each one's place in it:
