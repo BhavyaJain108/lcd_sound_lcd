@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring poem typeface</title>
-<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It types out a short four-sentence poem in white letters over a dark, flickering sky of static with slow darker clouds; each word, once typed, swells like balloons pressed together: the corners of every letter stay put while its edges bow outward as black arcs that crackle and throw small bolts like electricity, with flickering static filling what has grown. The full alphabet and a two-word lockup follow. Switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short), and replay the typing. Also called a font specimen or lettering study.">
+<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It types out one sentence of a poem in large white letters over a dark, flickering sky of static with slow darker clouds; each word, once typed, swells like balloons pressed together: the corners of every letter stay put while its edges bow outward as black arcs that crackle and throw small bolts like electricity, with flickering static filling what has grown. Switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short), and replay the typing. Also called a font specimen or lettering study.">
 <style>
   /* One visual world: the sky of the Ring piece, turned well down, with white lettering laid on it.
      Layout: a single left-aligned column of set text; the two switches stay at the bottom edge. */
@@ -42,23 +42,8 @@
 <canvas id="sky" aria-hidden="true"></canvas>
 <main>
   <section class="poem" aria-label="The poem">
-    <p class="tag">Poem typeface, first draft</p>
+    <p class="tag">Poem typeface, one sentence</p>
     <canvas class="set" role="img" data-live data-text="I have been hypnotized by screens."></canvas>
-    <canvas class="set" role="img" data-live data-text="Comforted, sedated, behaved &amp; organized by my apps and algorithms."></canvas>
-    <canvas class="set" role="img" data-live data-text="In moments of escape I have been able to create a few pieces."></canvas>
-    <canvas class="set" role="img" data-live data-text="Explore the most premium of propaganda"></canvas>
-  </section>
-  <section aria-label="Alphabet">
-    <h2 class="tag">Alphabet</h2>
-    <canvas class="set" role="img" data-spread data-text="ABCDEFGHIJKLMNOPQRSTUVWXYZ&amp;.,'-!"></canvas>
-  </section>
-  <section aria-label="Lockup">
-    <h2 class="tag">Lockup</h2>
-    <canvas class="set" role="img" data-text="Premium propaganda"></canvas>
-  </section>
-  <section aria-label="Measurements">
-    <h2 class="tag">Measurements</h2>
-    <p class="facts" id="facts"></p>
   </section>
 </main>
 <nav class="bar" aria-label="Typeface options">
@@ -75,7 +60,8 @@
 <script src="type.js"></script>
 <script>
 // ---- the lettering -------------------------------------------------------------------------------
-const CAP = 48;                                   // the most a capital stands, CSS px; long words shrink the line to fit
+const CAP = 96;                                   // the most a capital stands, CSS px
+const FIT = 2;                                    // twice the size at which the longest word fills a line, so long words break
 const TYPING = { rate: 13,                        // letters typed a second
                  wait: 0.35,                      // seconds a finished word stands before it starts to swell
                  swell: 5,                        // seconds it takes to swell
@@ -83,31 +69,26 @@ const TYPING = { rate: 13,                        // letters typed a second
                  out: 5,                          // how far a word may swell past its own box, grid units
                  seam: 1.2,                       // the hairline left clear between two surfaces pressed together, grid units wide
                  edge: 2,                         // the black line that is the balloon's surface, grid units wide
-                 jag: [2.5, 1.6, 7],              // the surface crackles: length of one zigzag, how far it wanders, how far a bolt leaps, grid units
-                 bolts: [0.3, 5],                 // share of the surface throwing a bolt at any moment; how many flickers a bolt takes to leap and fall back
-                 fuzz: [0.25, 0.6],               // what has grown is static: share of it that is see-through, and how dark its darkest grain
+                 jag: [2, 3.4, 15],                // the surface crackles: length of one zigzag, how far it wanders, how far a bolt leaps, grid units
+                 bolts: [0.6, 4],                 // share of the surface throwing a bolt at any moment; how many flickers a bolt takes to leap and fall back
+                 fuzz: [0.38, 0.15],               // what has grown is static: share of it that is see-through, and how dark its darkest grain
                  flicker: 60,                     // milliseconds between one grain of static and the next
                  gap: 0.6 };                      // seconds between one sentence and the next
 const state = { shape: 'cut', proportion: 'short' };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
-const FACTS = {
-  tall:  'Each capital fills a box 48 wide and 60 high. Stems are two fifths of the width, so a letter such as O is 48 parts ink to 12 parts opening. Slits are a tenth of the width. Lines sit a quarter of a capital apart.',
-  short: 'Each capital fills a box 60 wide and 48 high. Stems are two fifths of the width, so a letter such as O is 48 parts ink to 12 parts opening. Slits are a tenth of the width. Lines sit a quarter of a capital apart.',
-};
 let lives = [];                                   // the sentences that type themselves out, in order
 function setAll() {
   lives = [];
   for (const c of document.querySelectorAll('canvas.set')) {
     c.setAttribute('aria-label', c.dataset.text.toUpperCase());
     const live = 'live' in c.dataset && !still.matches;
-    const laid = TYPE.set(c, c.dataset.text, { ...state, cap: CAP, inset: 3, spread: 'spread' in c.dataset, draw: !live });
+    const laid = TYPE.set(c, c.dataset.text, { ...state, cap: CAP, fit: FIT, inset: 3, spread: 'spread' in c.dataset, draw: !live });
     if (!live) continue;
     let n = 0;
     for (const w of laid.words) { w.at = n / TYPING.rate; n += w.glyphs.length + 1; w.end = (n - 2) / TYPING.rate; }
     lives.push({ c, cx: c.getContext('2d'), laid, t0: null, typed: (n - 2) / TYPING.rate });
   }
   for (const b of document.querySelectorAll('.pick button[data-key]')) b.setAttribute('aria-pressed', String(state[b.dataset.key] === b.dataset.value));
-  document.getElementById('facts').textContent = FACTS[state.proportion];
 }
 for (const b of document.querySelectorAll('.pick button[data-key]')) b.addEventListener('click', () => { state[b.dataset.key] = b.dataset.value; setAll(); });
 document.getElementById('replay').addEventListener('click', () => { setAll(); scrollTo({ top: 0, behavior: still.matches ? 'auto' : 'smooth' }); });
@@ -116,7 +97,7 @@ document.getElementById('replay').addEventListener('click', () => { setAll(); sc
 // straight edge between two corners bows outward into an arc of a circle through them, and all the edges
 // lengthen in step, up to `grow` longer than they began. An edge cannot pass through another: where two meet
 // they press together, each keeps its own black line, and a hairline stays between them. The word may bow
-// past its own box only a little. The letter itself stays white; what has grown is flickering static.
+// past its own box only a little, though its crackle may reach further. The letter itself stays white; what has grown is flickering static.
 // The surface is live: it zigzags along its length, differently at every flicker, and here and there a thin
 // bolt leaps out of it and falls back, like a discharge. It still stops at whatever it presses against.
 //
@@ -127,15 +108,16 @@ let most = 0.5;                                   // rise over span of an arc `g
   for (let i = 0; i < 40; i++) { const a = (lo + hi) / 2; if (a / Math.sin(a) < 1 + TYPING.grow) lo = a; else hi = a; }
   most = Math.tan(lo / 2) / 2; }
 function swelling(w, laid) {
-  const unit = Math.min(laid.ux, laid.uy), out = TYPING.out * unit, m = Math.ceil(out) + 2;
+  const unit = Math.min(laid.ux, laid.uy), out = TYPING.out * unit, leap = (TYPING.jag[1] * 1.6 + TYPING.jag[2]) * unit, m = Math.ceil(out + leap) + 2;
   const W = w.x1 - w.x0 + 2 * m, H = w.y1 - w.y0 + 2 * m + laid.tail, N = W * H;
   const off = document.createElement('canvas'); off.width = W; off.height = H;
   const ox = off.getContext('2d', { willReadFrequently: true });
   for (const g of w.glyphs) laid.paint(ox, g, m - w.x0, m - w.y0);
   const px = ox.getImageData(0, 0, W, H).data, base = new Uint8Array(N);
   for (let i = 0; i < N; i++) base[i] = px[i * 4 + 3];
+  ox.clearRect(0, 0, W, H);
   const first = new Float32Array(N).fill(Infinity), which = new Int32Array(N).fill(-1), U = new Float32Array(N), V = new Float32Array(N);
-  const span = [], leap = (TYPING.jag[1] + TYPING.jag[2]) * unit;   // each edge's length; how far past its arc the crackle can reach
+  const span = [];                                // each edge's length
   for (const g of w.glyphs) for (const [x0, y0, x1, y1, ox_, oy_] of TYPE.outline(g.c, state.shape)) {
     const gx = g.X - w.x0 + m, gy = g.Y - w.y0 + m;
     const ax = gx + Math.round(x0 * laid.ux), ay = gy + Math.round(y0 * laid.uy), bx = gx + Math.round(x1 * laid.ux), by = gy + Math.round(y1 * laid.uy);
@@ -160,7 +142,7 @@ function swelling(w, laid) {
     if ((which[i + 1] >= 0 && which[i + 1] !== which[i]) || (which[i + W] >= 0 && which[i + W] !== which[i])) ridge[i] = 1;
   }
   const half = Math.max(0.5, TYPING.seam * unit / 2 - 0.5), crease = TYPE.distance(ridge, W, H);
-  return { x: w.x0 - m, y: w.y0 - m, W, H, m, out, unit, edge: Math.max(2, TYPING.edge * unit), base, which, U, V, span, crease, half,
+  return { off, ox, x: w.x0 - m, y: w.y0 - m, W, H, m, out, unit, edge: Math.max(2, TYPING.edge * unit), base, which, U, V, span, crease, half,
            R: new Float32Array(span.length), K: new Float32Array(span.length), img: new ImageData(W, H), bx: W - m - 1, by: m + (w.y1 - w.y0) - 1 };
 }
 function chance(a, b, c) {                        // a number from 0 to 1 fixed by three whole numbers
@@ -168,7 +150,7 @@ function chance(a, b, c) {                        // a number from 0 to 1 fixed 
   h = Math.imul(h ^ (h >>> 13), 1103515245);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
-function swell(cx, s, rise, tick) {               // rise: how bowed every edge is, rise over span
+function swell(s, rise, tick) {                   // rise: how bowed every edge is, rise over span
   const { W, H, m, out, edge, base, which, U, V, span, crease, half, R, K, img, bx, by } = s, d = img.data;
   const cell = Math.max(1, Math.round(Math.min(devicePixelRatio || 1, 3)));
   const [clear, dark] = TYPING.fuzz, live = Math.min(1, rise / (0.15 * most));          // the crackle comes up as the swell starts
@@ -189,11 +171,11 @@ function swell(cx, s, rise, tick) {               // rise: how bowed every edge 
           const ox = Math.max(m - x, x - bx, 0), up = V[i] + K[e];
           const along = (U[i] + span[e] / 2) / zig, step = Math.floor(along), f = along - step;
           const z0 = chance(e, step, tick), z1 = chance(e, step + 1, tick);
-          let crackle = (z0 + (z1 - z0) * f - 0.5) * 2 * wander;                           // the zigzag, new at every flicker
+          let crackle = ((z0 + (z1 - z0) * f - 0.5) * 2 + (chance(e, Math.floor(along * 3.1) + 500, tick) - 0.5) * 1.2) * wander;    // the zigzag and a finer tooth on it, new at every flicker
           const turn = tick / life + chance(e, step, -3) * 9, round = Math.floor(turn);    // each stretch has its own turns at throwing a bolt
           if (chance(e, step, round + 1000) < share)
             crackle += bolt * chance(e, step, round + 5000) * Math.sin(Math.PI * (turn - round)) * (1 - Math.abs(f - 0.5) * 2);
-          const in1 = Math.min(R[e] - Math.sqrt(U[i] * U[i] + up * up) + 0.5 + crackle, out - Math.sqrt(ox * ox + oy * oy) + 0.5, crease[i] - half + 0.5);    // how far inside the surface, px
+          const in1 = Math.min(Math.min(R[e] - Math.sqrt(U[i] * U[i] + up * up), out - Math.sqrt(ox * ox + oy * oy)) + 0.5 + crackle, crease[i] - half + 0.5);    // how far inside the surface, px
           if (in1 > 0) {
             if (in1 < edge) { v = 0; a = 255 * Math.min(1, in1); }                         // the surface: black
             else {                                                                         // grown: static
@@ -210,7 +192,7 @@ function swell(cx, s, rise, tick) {               // rise: how bowed every edge 
       d[j] = d[j + 1] = d[j + 2] = v; d[j + 3] = a;
     }
   }
-  cx.putImageData(img, s.x, s.y);
+  s.ox.putImageData(img, 0, 0);
 }
 function type(now) {
   const high = innerHeight, tick = Math.floor(now / TYPING.flicker);
@@ -223,24 +205,27 @@ function type(now) {
     }
     if (!seen) return;
     const t = (now - L.t0) / 1000, { laid, cx } = L;
+    cx.clearRect(0, 0, L.c.width, L.c.height);    // words are drawn afresh each frame, so their crackle may reach over one another
     for (const w of laid.words) {
       const into = (t - w.end - TYPING.wait) / TYPING.swell;
       if (into <= 0) {
         const shown = Math.min(w.glyphs.length, Math.max(0, Math.floor((t - w.at) * TYPING.rate) + 1));
-        for (let k = w.shown || 0; k < shown; k++) laid.paint(cx, w.glyphs[k]);
-        w.shown = shown;
-      } else if (into < 1 || w.tick !== tick) {     // still swelling, or full and due its next grain of static
+        for (let k = 0; k < shown; k++) laid.paint(cx, w.glyphs[k]);
+      } else {
         w.s = w.s || swelling(w, laid);
-        const e = Math.min(1, into);
-        swell(cx, w.s, most * e * e * (3 - 2 * e), tick);
-        w.tick = tick;
+        if (into < 1 || w.tick !== tick) {          // still swelling, or due its next flicker
+          const e = Math.min(1, into);
+          swell(w.s, most * e * e * (3 - 2 * e), tick);
+          w.tick = tick;
+        }
+        cx.drawImage(w.s.off, w.s.x, w.s.y);
       }
     }
   });
   requestAnimationFrame(type);
 }
 function start(saved) {
-  if (saved && FACTS[saved.proportion]) state.proportion = saved.proportion;
+  if (saved && (saved.proportion === 'tall' || saved.proportion === 'short')) state.proportion = saved.proportion;
   if (saved && (saved.shape === 'block' || saved.shape === 'cut')) state.shape = saved.shape;
   setAll();
   requestAnimationFrame(type);

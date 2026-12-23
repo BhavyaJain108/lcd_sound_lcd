@@ -92,25 +92,40 @@ const TYPE = (() => {
   // Lay `text` out on `canvas`, as wide as the canvas's box. Options:
   //   shape 'block' | 'cut', proportion 'tall' | 'short', cap: the most a capital may stand, CSS px,
   //   color, spread: true to set every letter as its own word (an alphabet),
-  //   inset: clear margin all round, CSS px, draw: false to lay out and size the canvas without drawing.
+  //   inset: clear margin all round, CSS px, draw: false to lay out and size the canvas without drawing,
+  //   fit: how many times larger the type may be than the size at which the longest word fills a line
+  //        (1 = no word is ever broken; above 1, words too long for a line break where the line ends).
   // Returns { ux, uy, tail, words: [{ glyphs: [{ c, X, Y }], x0, y0, x1, y1 }], paint(cx, glyph, dx, dy) }, in canvas pixels.
-  function set(canvas, text, { shape = 'cut', proportion = 'short', cap = 48, color = '#fff', spread = false, inset = 0, draw = true } = {}) {
+  function set(canvas, text, { shape = 'cut', proportion = 'short', cap = 48, color = '#fff', spread = false, inset = 0, draw = true, fit = 1 } = {}) {
     const [sx, sy] = PROPORTION[proportion];
     const list = spread ? [...text.toUpperCase()].filter(c => G[c]).map(c => [c]) : words(text);
     const space = spread ? 12 : SPACE;
     const full = canvas.clientWidth || canvas.parentNode.clientWidth, wide = full - 2 * inset;
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const longest = Math.max(1, ...list.map(wordWidth)) * sx;
-    const unit = Math.min(cap / (H * sy), wide / longest);           // CSS px to a grid unit
+    const unit = Math.min(cap / (H * sy), fit * wide / longest);     // CSS px to a grid unit
     const ux = unit * sx * dpr, uy = unit * sy * dpr;                // canvas px to a grid unit, across and up
     const lines = [[]];
     let pen = 0;
+    const room = wide * dpr + 0.5;
     for (const w of list) {
-      const ww = wordWidth(w);
-      if (pen > 0 && (pen + space + ww) * ux > wide * dpr + 0.5) { lines.push([]); pen = 0; }
-      if (pen > 0) pen += space;
-      lines[lines.length - 1].push([pen, w]);
-      pen += ww;
+      let rest = w;
+      while (rest.length) {
+        let piece = rest;
+        if (wordWidth(rest) * ux > room) {                             // too long for any line: as many letters as fill one
+          if (pen > 0) { lines.push([]); pen = 0; }
+          let n = 1;
+          while (n < rest.length && wordWidth(rest.slice(0, n + 1)) * ux <= room) n++;
+          piece = rest.slice(0, n);
+        }
+        const ww = wordWidth(piece);
+        if (pen > 0 && (pen + space + ww) * ux > room) { lines.push([]); pen = 0; }
+        if (pen > 0) pen += space;
+        lines[lines.length - 1].push([pen, piece]);
+        pen += ww;
+        rest = rest.slice(piece.length);
+        if (rest.length) { lines.push([]); pen = 0; }
+      }
     }
     const pitch = Math.round(H * LINE * uy), tail = Math.round(12 * uy), edge = Math.round(inset * dpr), high = Math.round(H * uy);
     canvas.width = Math.round(full * dpr);

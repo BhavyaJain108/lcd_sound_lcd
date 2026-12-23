@@ -258,9 +258,10 @@ set in, on the piece's sky (turned well down so white lettering stands out).
 - Two shapes: `block` (every cut square) and `cut` (slanted cuts on the letters
   that have diagonals). Two proportions: `tall` (48 wide, 60 high) and `short`
   (60 wide, 48 high).
-- `type.html` sets the poem, the alphabet and the lockup, with two switches for
-  shape and proportion. Capitals stand 48 px at most on a 60 px line and shrink
-  so the longest word fits the column.
+- `type.html` sets one sentence of the poem (the rest, the alphabet and the
+  lockup were taken off to work on it; they are in the history), with switches
+  for shape and proportion. Type is twice the size at which the longest word
+  fills a line, so long words break.
 - The poem types itself out a sentence at a time as it comes into view. A word
   that has been typed swells like balloons cut by the screen. Every corner of
   every letter stays where it is (`TYPE.outline` gives the edges between
