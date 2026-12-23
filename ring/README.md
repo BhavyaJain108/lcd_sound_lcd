@@ -43,7 +43,8 @@ Times are in seconds from the start and come from the constants at the top of `i
 | 13 | 29.0 | The shadow glows white as the rest goes black, bursts toward the viewer, and everything fades to white. |
 | 14 | 33.2 | The planet, pole and flag come back, lower, with a breeze and clouds. |
 | 15 | 39.8 | The figure gets off the flag (the mount in reverse), lands by the pole, turns and runs to the right. It is the drawn body; side on it is a little thinner front to back. |
-| 16 | about 43 | As it leaves the right of the screen the camera goes after it round the planet and settles with it in the middle. It then runs for good. The pole is left behind and does not come back. |
+| 16 | about 44 | As it leaves the right of the screen the camera goes after it round the planet and settles with it in the middle. It then runs for good, at a step a beat (110 a minute). The pole is left behind and does not come back. |
+| 20–25 | 49.4 | A ring of phones and three televisions come out of the air round its head (`T_RINGS`, over `RINGS_IN` seconds), then come on (`T_ON`): columns of white light travel round them, and they bounce to the beat. |
 
 The moments after step 8 are not fixed numbers: when each head is caught depends on where it sits in the
 drawing, so `schedule()` works out everything after that once the crops are measured.
@@ -86,7 +87,9 @@ The lockup is ordinary HTML over the canvas.
   frame: straight back along the ground for `RUN.stance` of the stride (so a planted foot does not slide;
   `RUN_SPEED` follows from this), then round through the air by the points in `RUN.swing`. The knee is
   found from the hip and the foot. `hipHeight(p)` is lowest mid-step and highest in the air.
-- The numbers follow published descriptions of running: a foot on the ground for about a third of the
+- At a step a beat (110 a minute) it is a jog: a foot is on the ground for `RUN.stance` (0.43) of the stride
+  and in the air only briefly. A longer time in the air at that tempo made it drift and look stiff.
+- The shapes follow published descriptions of running: a foot on the ground for about a third of the
   stride, the knee bent about 25 degrees on landing, straight at push-off and folded to 90 or more in the
   swing, the hip from behind the body to about 55 degrees in front.
 - Each arm is driven by the opposite leg: its angle follows that thigh's angle degree for degree
@@ -105,7 +108,7 @@ The lockup is ordinary HTML over the canvas.
 - `GLOBE` is the sphere (far bigger than the screen), `SUN` and `SUN_END` where the light starts and ends,
   `TILT_UP` / `TILT_OVER` how far the camera moves, `LAST` the settings of the last scene.
 
-## The screens (not in the piece yet)
+## The screens A to E (not in the piece), and the rings (in it)
 
 `Screens.psd` is a sheet of five screens, A to E, with a small sketch of where they go round the figure.
 Each is rebuilt as an object of this world: frames, cables and arms are the same dark liquid as the figure,
@@ -206,7 +209,12 @@ and one that is on is bright static.
   television seen from behind glows, and where one overlaps the figure the part with the light behind it
   stays solid instead of thinning. Screens are fuzzy as the bodies are: black with specks of noise where no
   light is (`EARTH.dark`), and a share of their pixels show what is behind.
-- Still to come: agreeing how this lighting should look, then putting the screens into the piece.
+- **In the piece.** The rings of phones and televisions are in the main piece from `T_RINGS`. There the
+  stage is set down wherever the runner is (`stageAt(runAngle(t))`), the rings fade in grain by grain
+  (`uAppear`), then come on (`T_ON`). Time, not the wall clock, drives their drift, the light and the
+  beat there, and a beat is a footfall (`beats` is twice the runner's stride phase), so the bounce and
+  the feet cannot drift apart. The five screens A to E are still only in the `?screens` study (with
+  `SHOWING = 'screens'`).
 
 ## The words
 

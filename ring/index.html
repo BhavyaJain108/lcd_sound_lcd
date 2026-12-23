@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring</title>
-<meta name="claude:search" content="Ring is a short generative animation on a dim field of moving static. A dark, light-absorbing figure rises out of the ground with a glass reflection, spins, and a circle of eight figures shoots out around it and turns clockwise. It becomes a flag on a small planet, then climbs down and runs round it with the camera chasing. Also describable as a motion logo, WebGL noise piece or pixel-field animation.">
+<meta name="claude:search" content="Ring is a short generative animation on a dim field of moving static. A dark, light-absorbing figure rises out of the ground with a glass reflection, spins, and a circle of eight figures shoots out around it and turns clockwise. It becomes a flag on a small planet, then climbs down and runs round it with the camera chasing; phones and televisions gather round its head and flash to a beat. Also describable as a motion logo, WebGL noise piece or pixel-field animation.">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
@@ -160,6 +160,11 @@
       beat after, in between, and in quick succession round their ring.
       The figure runs to it, one footfall a beat.
 
+  25. They are in the piece now. Once the camera has the running figure in
+      the middle, the phones and televisions come out of the air round its
+      head, grain by grain, and then come on. From there it runs on in
+      their light, everything on the beat.
+
   The words that used to come through in the sky over the flag are kept in
   POEM, unused, for the typeface that is to come.
 
@@ -212,7 +217,8 @@ const BURST     = 1.1;                       //     the burst zoom into it
 const RETURN    = 5.0;                       // 14: the scene coming slowly back out of the white
 const BREEZE    = 1.6;                       // 15: the flag in the breeze, once it is back, before the figure gets off
 const OFF       = 1.6;                       //     getting off: down the way it went up, and let go
-let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_GLOW, T_BURST, T_BACK, T_OFF, T_RUN, T_DONE, TRACK;
+const RINGS_IN  = 3.0;                       // 25: the phones and televisions come out of the air round the running figure's head
+let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_GLOW, T_BURST, T_BACK, T_OFF, T_RUN, T_RINGS, T_ON, T_DONE, TRACK;
 function schedule(lastHead) {
   T_DESC  = lastHead + 0.3;
   T_UNIFY = T_DESC + DESCEND;                // one figure again; from here it has limbs
@@ -226,7 +232,9 @@ function schedule(lastHead) {
   T_BACK  = T_BURST + BURST + 0.9;
   T_OFF   = T_BACK + RETURN + BREEZE;
   T_RUN   = T_OFF + OFF;                     // 15: on its feet, let go: it turns and runs
-  T_DONE  = T_RUN + 14.0;
+  T_RINGS = T_RUN + 8.0;                     // 25: once the camera has it in the middle, the phones and televisions gather round its head,
+  T_ON    = T_RINGS + RINGS_IN + 1.2;        //     and then they come on
+  T_DONE  = T_ON + 24.0;
   // when each pose is reached, and how the move into it is eased
   TRACK = [
     [T_UNIFY, 'column'], [T_ARMS, 'column'], [T_ARMS + ARMS, 'stand'], [T_GRAB, 'stand'],
@@ -284,11 +292,12 @@ const BEAT = { bpm: 110,                     // beats a minute
 // where a bounce is, `beats` being how many beats have gone by: 0 up, 1 at its lowest (on each whole beat)
 const bounce = beats => Math.pow(0.5 + 0.5 * Math.cos(Math.PI * 2 * beats), BEAT.sharp);
 const RUN = { rate: BEAT.bpm / 120,          // strides a second: two steps a stride, a step a beat
-              stance: 0.30,                  // share of a stride a foot spends on the ground
-              ahead: 46, behind: 69,         // how far in front of the hips it lands, and how far behind it leaves: a full stride
-              lift: 7,                       // the heel coming up as it pushes off
-              bounce: 4,                     // how far the hips rise and fall about their middle height
-              lean: 13,                      // the trunk's lean into the run
+              stance: 0.43,                  // share of a stride a foot spends on the ground. At a step a beat this is a jog: long on
+                                             // the ground and only a moment in the air (held in the air longer it drifts, and looks stiff)
+              ahead: 44, behind: 64,         // how far in front of the hips it lands, and how far behind it leaves
+              lift: 9,                       // the heel coming up as it pushes off
+              bounce: 6.5,                   // how far the hips rise and fall about their middle height
+              lean: 9,                       // the trunk's lean into the run
               side: 0.74,                    // seen from the side the body is this much of its drawn thickness (front on it is as drawn)
               arm: [6, 1.0],                 // each arm moves with the opposite thigh: its angle when that thigh is at the middle of
                                              // its swing, and how far it goes per degree of thigh
@@ -300,7 +309,7 @@ const RUN = { rate: BEAT.bpm / 120,          // strides a second: two steps a st
               turn: 0.5,                     // seconds to turn from facing us to facing the way it runs
               // where the foot goes while off the ground, hips' frame: [share of the swing, ahead, height].
               // Straight out behind first, then folded through under the hips, then reaching out in front.
-              swing: [[0.12, -91, 52], [0.32, -71, 86], [0.52, -11, 64], [0.74, 53, 57], [0.90, 67, 36]] };
+              swing: [[0.16, -86, 50], [0.37, -62, 76], [0.57, -8, 60], [0.77, 46, 50], [0.92, 58, 32]] };
 // 16 — the chase. The camera stays where it is until the runner reaches the
 // edge of the screen, then goes after it round the planet and settles with it
 // in the middle.
@@ -591,10 +600,10 @@ const footPath = (() => {
 // As high as the leg allows where the foot comes down and where it leaves.
 const RUN_HIP = (() => {
   const reach = d => Math.sqrt(LEG_MAX * LEG_MAX - d * d);
-  const wave = q => Math.cos(Math.PI * 2 * (q - 0.9));
+  const wave = q => Math.cos(Math.PI * 2 * (q - RUN.stance - 0.5 + 0.02));   // (as hipHeight below)
   return Math.min(FOOT_UP + reach(RUN.ahead) - RUN.bounce * wave(0), FOOT_UP + RUN.lift + reach(RUN.behind) - RUN.bounce * wave(RUN.stance * 2));
 })();
-const hipHeight = p => RUN_HIP + RUN.bounce * Math.cos(Math.PI * 2 * (p * 2 - 0.9));
+const hipHeight = p => RUN_HIP + RUN.bounce * Math.cos(Math.PI * 2 * (p * 2 - RUN.stance - 0.5 + 0.02));   // highest in the middle of the time in the air
 const RUN_STRIDE = (RUN.ahead + RUN.behind) / RUN.stance;          // ground covered in one stride, so no foot slides
 const RUN_SPEED = RUN_STRIDE * RUN.rate;                           // drawing px a second
 const STAND_HIP = 230 - RIG.hipDrop;                               // as in POSES.stand
@@ -802,7 +811,7 @@ float box(vec3 p, vec3 b, float r) { vec3 q = abs(p) - b + r; return length(max(
 vec2 askew(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }
 float gNear = 14.0;           // how far from a screen a point must be before its rough outline will do
 float gVeil = 0.5;            // this pixel's grain: cables and arm are there only where they are more solid than it
-float gSkip = 0.0;            // 22: set to 1, the televisions are not there (for looking on past one)
+float gSkip = 0.0;            // 22: set to 1, the televisions are not there (for looking on past one); set to 2, nor the phones
 // Each gives two distances: to everything solid but the face, and to the face.
 // A and E — one thing, a thin-framed monitor hung by five cables, one of them coiled.
 vec2 monitor(vec3 q, float H, float lean) {
@@ -913,6 +922,7 @@ vec2 tvRing(vec3 st) {
   return d;
 }
 vec2 screens(vec3 p) {
+  if (gSkip > 1.5) return vec2(1e5);
   vec3 st = uStage * (p - uStageAt);
   if (uScreens > 6.5) return max(min(phoneRing(st), tvRing(st)), vec2(uBall.w - length(p - uBall.xyz)));
   vec2 d = vec2(1e5);
@@ -1239,7 +1249,7 @@ bool reach(vec3 ro, vec3 rd, out float from, out float to, bool screensToo) {
   for (int k = 0; k < 3; k++) {
     if (k == 2 && (!screensToo || uScreens < 0.5)) break;
     vec3 c = k == 0 ? vec3(uPole.x, 160.0, 0.0) : k == 1 ? uJ[2] : uStageAt + 250.0 * vec3(uStage[0].y, uStage[1].y, uStage[2].y);   // the last: all the screens and what they hang from
-    float r = k == 0 ? 235.0 : k == 1 ? 215.0 : 860.0;
+    float r = k == 0 ? 235.0 : k == 1 ? 215.0 : uScreens > 6.5 ? 380.0 : 860.0;
     vec3 oc = ro - c;
     float b = dot(oc, rd), h = b * b - dot(oc, oc) + r * r;
     if (h < 0.0 || sqrt(h) - b < 0.0) continue;
@@ -1261,6 +1271,7 @@ uniform vec4 uLamp[5];                                 //     each as a lamp: wh
 uniform vec3 uLampFace[5];                             //     and the way it faces
 uniform vec4 uBeam;                                    // 19: where round the ring the first column is, how bright a face is without one, a column's spread, the gap in a chain
 uniform float uTick;                                   // 22: which frame this is, so that what shows through changes every frame
+uniform float uAppear;                                 // 25: how far the phones and televisions have come out of the air (1 = all there)
 out vec4 o;
 ${HASH}
 ${METAL}
@@ -1302,24 +1313,27 @@ void main() {
   // 22 — televisions and phones are not solid. A television is mostly not there: on most of its pixels, new ones
   // every frame, look on past it to whatever is behind (a phone, the figure, or only sky). A phone thins only where
   // it is in front of the figure. Neither thins where the travelling light is behind it: that is still seen.
+  // 25 — and while they are still coming out of the air (uAppear), on more of their pixels they are not there yet.
   if (uScreens > 0.5 && hit) {
     vec2 first = screens(p);
     if (min(first.x, first.y) < min(body(p), pole(p))) {
       vec2 tv = uScreens > 6.5 ? tvRing(uStage * (p - uStageAt)) : vec2(1e5);
       bool isTv = min(tv.x, tv.y) < min(first.x, first.y) + 0.01;
-      float chance = float(pcg3d(uvec3(uvec2(gl_FragCoord.xy), uint(uTick) + 4409u)).x) / 4294967296.0;
-      if (chance < (isTv ? ${EARTH.tv.toFixed(2)} : ${EARTH.over.toFixed(2)}) * (1.0 - uPower * beamAt(p))) {
-        if (isTv) gSkip = 1.0;                             // from here on the televisions are not there for this pixel
+      vec2 chance = vec2(pcg3d(uvec3(uvec2(gl_FragCoord.xy), uint(uTick) + 4409u)).xy) / 4294967296.0;
+      float dark = 1.0 - uPower * beamAt(p);
+      bool away = chance.x < 1.0 - uAppear * (isTv ? 1.0 - ${EARTH.tv.toFixed(2)} * dark : 1.0);     // not there at all, for this pixel
+      if (away || (!isTv && chance.y < ${EARTH.over.toFixed(2)} * dark)) {
+        if (away) gSkip = isTv ? 1.0 : 2.0;
         float on = t;
         bool found = false;
         for (int i = 0; i < 48; i++) {
-          float d = isTv ? scene(ro + rd * on) : body(ro + rd * on);
+          float d = away ? scene(ro + rd * on) : body(ro + rd * on);
           if (d < 0.2) { found = true; break; }
           on += d;
           if (on > tEnd) break;
         }
         if (found) p = ro + rd * on;
-        else if (isTv) discard;                            // nothing behind it there: the sky shows
+        else if (away) discard;                            // nothing behind it there: the sky shows
       }
     }
   }
@@ -1565,7 +1579,7 @@ function program(vert, frag, names) {
 }
 const BODY  = program(VERT, FRAG, ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
   'uGrad', 'uSpin', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve', 'uSheen', 'uHalo']);
-const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uBounce', 'uPole', 'uBall', 'uRoll', 'uOpacity', 'uAbsorb', 'uPower', 'uLamp', 'uLampFace', 'uBeam', 'uTick']);
+const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uBounce', 'uPole', 'uBall', 'uRoll', 'uOpacity', 'uAbsorb', 'uPower', 'uLamp', 'uLampFace', 'uBeam', 'uTick', 'uAppear']);
 const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uCenter', 'uLocal', 'uUV', 'uAngle', 'uUnit', 'uScale', 'uTex',
   'uOpacity', 'uAbsorb', 'uPart', 'uGone']);
 const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR', 'uFirst']);
@@ -1974,31 +1988,39 @@ function render(t) {
   // the moving body, the pole and the globe, as both passes below need them
   const up = phase(t, T_POLE, POLE_RISE), poleTop = POLE.top * (0.3 * up + 0.7 * smooth(up));
   // (looking the screens over, its feet come down on the beat: the first of them as the clock starts)
-  const joints = moving > 0 ? (look ? runJoints(T_RUN + (5 + 1 - 0.78) / RUN.rate + clock, true) : t >= T_RUN ? runJoints(t) : rigJoints(t)).map(j => look && look.id ? [0, -9000, 0] : j).flat() : null;   // (a screen looked at on its own: no figure)
+  const runT = look ? T_RUN + (5 + 1 - 0.78) / RUN.rate + clock : t;   // the time the runner is at
+  const joints = moving > 0 ? (look ? runJoints(runT, true) : t >= T_RUN ? runJoints(t) : rigJoints(t)).map(j => look && look.id ? [0, -9000, 0] : j).flat() : null;   // (a screen looked at on its own: no figure)
   //   // 10, 12, 15 — the body
   // 18 — what is switched on, as lamps: the screens (only the ones that are there), or the ring of phones
   const lamps = new Float32Array(20), faces = new Float32Array(15);
-  const phones = !!look && !look.id && SHOWING === 'phones';
+  // 25 — in the piece itself the rings come to the running figure once the camera has it; looking them over, they are just there
+  const phones = look ? !look.id && SHOWING === 'phones' : t >= T_RINGS;
+  const stage = look ? STAGE : stageAt(runAngle(t));                  // set down wherever the figure is
+  const appear = look ? 1 : smooth(phase(t, T_RINGS, RINGS_IN));
+  const power = look ? look.power : smooth(phase(t, T_ON, LAMP.rise));
+  const told = look ? clock : t - T_RINGS;                            // seconds the rings have had to drift and the light to go round
+  const beamAt = look ? look.beam : Math.PI * 2 * (CALM ? LAMP.beam.calm : LAMP.beam.rate) * told;
   let beats = 0;                                                      // 24 — how many beats have gone by
+  if (!phones) ringAt = null;
   let ring = [0, 0, 0, 0];                                            // 20 — the ring's middle (the head, in the stage's space) and its turn
   let ablaze = 0, could = 0;                                          // 19 — how much of all of them is alight just now
   const columns = at => {                                             // how much light the columns put at that place on the ring
     let lights = 0;
     for (let n = 0; n < LAMP.beam.sides * LAMP.beam.lights; n++) {
-      let off = at - look.beam + LAMP.beam.gap * (n % LAMP.beam.lights) + Math.PI * 2 / LAMP.beam.sides * Math.floor(n / LAMP.beam.lights);
+      let off = at - beamAt + LAMP.beam.gap * (n % LAMP.beam.lights) + Math.PI * 2 / LAMP.beam.sides * Math.floor(n / LAMP.beam.lights);
       off = Math.atan2(Math.sin(off), Math.cos(off));
       lights += Math.exp(-off * off / (LAMP.beam.wide * LAMP.beam.wide + 0.2));   // (a screen is wide: a wider bell)
     }
     return Math.min(lights, 1);
   };
   if (phones && joints) {
-    const d = v3.sub(joints.slice(0, 3), STAGE.at), [e, u, n] = STAGE.frame;
+    const d = v3.sub(joints.slice(0, 3), stage.at), [e, u, n] = stage.frame;
     const head = [v3.dot(d, e), v3.dot(d, u) + PHONES.lift, v3.dot(d, n)];
     const k = ringAt ? 1 - Math.exp(-Math.min(0.1, Math.max(0, clock - ringClock)) / PHONES.ease) : 1;   // the ring eases after the head
     ringAt = ringAt ? ringAt.map((v, i) => v + (head[i] - v) * k) : head;
     ringClock = clock;
-    ring = [ringAt[0], ringAt[1], ringAt[2], Math.PI * 2 * PHONES.spin * clock];
-    beats = (clock * BEAT.bpm / 60) % 4096;                           // 24 — the televisions bounce on the beat, the phones half a beat after
+    ring = [ringAt[0], ringAt[1], ringAt[2], Math.PI * 2 * PHONES.spin * told];
+    beats = (2 * (0.78 + RUN.rate * Math.max(0, runT - T_RUN))) % 4096;   // 24 — a beat is a footfall: the televisions bounce on it, the phones half a beat after
     const cs = Math.cos(TVS.slope * DEG), sn = Math.sin(TVS.slope * DEG), turn = ring[3] * TVS.spin / PHONES.spin + TVS.first * DEG;
     for (let k = 0; k < TVS.count && k < 5; k++) {                    // 21 — the televisions above are the lamps (the phones are too small to light the ground)
       const a = Math.PI * 2 * k / TVS.count + turn, out = [Math.sin(a), 0, Math.cos(a)];
@@ -2006,8 +2028,8 @@ function render(t) {
       const far = v3.len(mid), l = v3.mul(mid, 1 / far), lights = columns(a);
       const lamp = TVS.glow / (Math.max((l[1] + LAMP.wrap) / (1 + LAMP.wrap), 0) * Math.max(-v3.dot(face, l), 0) / (far * far + LAMP.soft));
       ablaze += lights; could += 1;
-      lamps.set([...fromStage(STAGE, mid, STAGE.at), lamp * (LAMP.beam.rest + (1 - LAMP.beam.rest) * lights)], k * 4);
-      faces.set(fromStage(STAGE, face), k * 3);
+      lamps.set([...fromStage(stage, mid, stage.at), lamp * (LAMP.beam.rest + (1 - LAMP.beam.rest) * lights)], k * 4);
+      faces.set(fromStage(stage, face), k * 3);
     }
   } else if (look) Object.entries(SCREENS).forEach(([id, sc], k) => {
     const lights = columns(Math.atan2(sc.mid[0], sc.mid[2]));         // a screen lights the world as a column passes it
@@ -2026,12 +2048,12 @@ function render(t) {
     gl.uniform4f(to.uSize, RIG.torsoR, RIG.legR, RIG.armR, RIG.headR);
     gl.uniform1f(to.uBlend, RIG.blend);
     gl.uniform4fv(to.uSide, t >= T_RUN || look ? bodySide : [1, 0, 0, 1]);
-    gl.uniform1f(to.uScreens, !look ? 0 : look.id ? 1 + VIEWS.indexOf(look.id) : phones ? 7 : 1);
+    gl.uniform1f(to.uScreens, phones ? 7 : !look ? 0 : look.id ? 1 + VIEWS.indexOf(look.id) : 1);
     gl.uniform4fv(to.uRing, ring);
     gl.uniform3f(to.uBounce, beats, BEAT.drop[0], BEAT.drop[1]);
-    const [se, su, ss] = STAGE.frame;
+    const [se, su, ss] = stage.frame;
     gl.uniformMatrix3fv(to.uStage, false, [se[0], su[0], ss[0], se[1], su[1], ss[1], se[2], su[2], ss[2]]);
-    gl.uniform3fv(to.uStageAt, STAGE.at);
+    gl.uniform3fv(to.uStageAt, stage.at);
     gl.uniform4f(to.uPole, POLE.x, poleTop - POLE.top - 60, poleTop, up > 0 && gone < CHASE.poleGone && !STUDY ? POLE.r : 0);   // 11 — the pole comes up
     gl.uniform4f(to.uBall, GLOBE.x, GLOBE.rise - GLOBE.r, 0, GLOBE.r);
     gl.uniformMatrix3fv(to.uRoll, false, [rc, rs, 0, -rs, rc, 0, 0, 0, 1]);   // 16 — the camera, gone round the world
@@ -2044,10 +2066,11 @@ function render(t) {
     gl.uniform1f(FIGURE.uOpacity, moving);
     gl.uniform1f(FIGURE.uAbsorb, ABSORB);
     gl.uniform1f(FIGURE.uTick, frame % 4096);
-    gl.uniform1f(FIGURE.uPower, look ? look.power : 0);
+    gl.uniform1f(FIGURE.uPower, power);
+    gl.uniform1f(FIGURE.uAppear, appear);
     gl.uniform4fv(FIGURE.uLamp, lamps);
     gl.uniform3fv(FIGURE.uLampFace, faces);
-    gl.uniform4f(FIGURE.uBeam, look ? look.beam : 0, LAMP.beam.rest, LAMP.beam.wide, LAMP.beam.gap);
+    gl.uniform4f(FIGURE.uBeam, beamAt, LAMP.beam.rest, LAMP.beam.wide, LAMP.beam.gap);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, layer.msaa);
@@ -2102,12 +2125,12 @@ function render(t) {
   gl.uniform3f(SHOW.uSunSeen, cam[0] * sun[0] + cam[4] * sun[1] + cam[8] * sun[2],
     cam[1] * sun[0] + cam[5] * sun[1] + cam[9] * sun[2], cam[2] * sun[0] + cam[6] * sun[1] + cam[10] * sun[2]);
   const shadow = joints ? SHADOW * globePx[3] : 0;      // 11 — shadows come in with the globe
-  gl.uniform1f(SHOW.uPower, look ? look.power : 0);
+  gl.uniform1f(SHOW.uPower, power * appear);
   gl.uniform4fv(SHOW.uLamp, lamps);
   gl.uniform3fv(SHOW.uLampFace, faces);
   gl.uniform4f(SHOW.uDusk, LAMP.dusk * blaze, LAMP.sky * blaze, LAMP.edge, LAMP.shadow);   // 19 — world and sky go down as the screens blaze
   gl.uniform1f(SHOW.uShadow, shadow);
-  if (shadow > 0 || look) rigUniforms(SHOW);
+  if (shadow > 0 || look || phones) rigUniforms(SHOW);
 
   // 13 — the ending
   const back = t >= T_BACK;                              // 14 — then slowly back out of the white
