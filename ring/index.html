@@ -702,7 +702,7 @@ const LAMP = { soft: 420 * 420,              // keeps a lamp's light from runnin
                        sides: 2,             // how many columns, spaced evenly round the ring (2 = one opposite the other)
                        lights: 1,            // each can be a short chain of columns: how many
                        gap: 0.60,            // ... and how far apart, radians of the ring
-                       rest: 0.07,           // how bright a face is with no column behind it (1 = all lit all the time)
+                       rest: 0.0,            // how bright a face is with no column behind it: black (1 = all lit all the time)
                        wide: 0.65 },         // how wide a column is, radians of the ring (as a bell: this is its spread)
                shadow: 1.3,                  // how dark: a screen's shadow of the figure takes this times its `glow` off the ground there
                wait: 1.5, rise: 1.8 };       // looking them over: seconds before they come on, and seconds it takes
@@ -1286,7 +1286,7 @@ void main() {
       off = atan(sin(off), cos(off));
       lights += exp(-off * off / (uBeam.z * uBeam.z));
     }
-    float beam = uBeam.y + (1.0 - uBeam.y) * min(lights, 1.0);
+    float beam = uBeam.y + (1.0 - uBeam.y) * smoothstep(0.30, 0.66, min(lights, 1.0));   // a column has an edge: black outside it, not a long fade
     float tone = mix(clamp(0.34 + 1.6 * lum, 0.0, 1.0) * seam, beam * (0.84 + 0.16 * seam), uPower);
     o = vec4(tone * a, 0.0, 0.0, a);
     return;
@@ -1445,8 +1445,8 @@ void main() {
   vec3 body = wet * room * min(1.0, uFloor + uGain * lum);
   // 17 — a screen's face, not switched on: the static seen dimly through dark glass
   float face = uScreens > 0.5 && cov > 0.001 ? 1.0 - clamp((fig.g + fig.b) / cov, 0.0, 1.0) : 0.0;
-  vec3 glass = mix(uLow, uHigh, 0.25 + 0.5 * t) * room * (0.22 + 0.55 * lum);
-  glass = mix(glass, mix(vec3(0.93, 0.94, 0.97), vec3(1.0), t) * (0.05 + 0.95 * lum), uPower);   // 18 — on: bright static
+  vec3 glass = mix(uLow, uHigh, t) * room * (0.05 + 0.09 * lum);           // dark, black glass, not a mirror
+  glass = mix(glass, mix(vec3(0.70, 0.72, 0.78), vec3(1.0), float(pcg3d(uvec3(uvec2(p), uFrame + 811u)).x) / 4294967296.0) * (0.02 + 0.98 * lum), uPower);   // (snow, new every frame, not a smooth sheen)   // 18 — on: bright static
   // 22 — the body of a television or a phone: the planet's own static, a little darker than the ground
   // It buzzes, as if it were part of the air round it: mostly raw noise, new every frame, and here and there a pixel lets the world behind through.
   float prop = uScreens > 0.5 && cov > 0.001 ? clamp(fig.b / cov, 0.0, 1.0) : 0.0;

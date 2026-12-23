@@ -135,7 +135,9 @@ and one that is on is bright static.
 - `?screens` (or `window.RING_STUDY = 'screens'` before the script) shows them: `studyView()` picks the
   camera, `studyLabels()` the letters.
 - Switched on (`uPower`, 0 to 1; in the study each view waits `LAMP.wait` seconds and then they come on):
-  - a face becomes bright, nearly white static, and glares: its light spills over what is round it
+  - a face is dark, black glass wherever no light is behind it, on or off (not a grey sheen, which read as
+    a mirror); where a column is behind it, it is bright snow that changes every frame, with a definite edge;
+  - a lit face glares: its light spills over what is round it
     (`LAMP.glare`; the spread is made in the halo pass, `BLUR_FRAG`, from the faces alone);
   - the day dims a little: half of the sun's light on the ground goes (`LAMP.dusk`) and the sky dims by a
     fifth (`LAMP.sky`) but stays light;
