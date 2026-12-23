@@ -266,6 +266,7 @@ set in, on the piece's sky (dimmed a little so white lettering shows).
   outward together (`TYPE.distance` gives how far each pixel is from the ink)
   into its openings. Surfaces never pass through each other: where two meet a
   crease stays (found where the distance to the ink stops rising), so no letter
-  fuses with itself or its neighbour. `TYPING` in `type.html` holds the typing
+  fuses with itself or its neighbour. The letter stays white, what has grown
+  is flickering static, and the surface and creases are black. `TYPING` in `type.html` holds the typing
   rate, the wait, how long the swell takes, how far it goes and the crease's width.
 - Not yet used by `index.html`.

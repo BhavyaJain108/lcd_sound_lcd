@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring poem typeface</title>
-<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It types out a short four-sentence poem in white letters over a pale, flickering sky of static with slow darker clouds; each word, once typed, swells like balloons pressed together, until only thin creases are left between its surfaces. The full alphabet and a two-word lockup follow. Switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short), and replay the typing. Also called a font specimen or lettering study.">
+<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It types out a short four-sentence poem in white letters over a pale, flickering sky of static with slow darker clouds; each word, once typed, swells like balloons pressed together, its growth drawn as flickering static inside a black outline, until only black creases are left between its surfaces. The full alphabet and a two-word lockup follow. Switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short), and replay the typing. Also called a font specimen or lettering study.">
 <style>
   /* One visual world: the sky of the Ring piece, a little dimmed, with white lettering laid on it.
      Layout: a single left-aligned column of set text; the two switches stay at the bottom edge. */
@@ -82,6 +82,9 @@ const TYPING = { rate: 13,                        // letters typed a second
                  reach: 30,                       // how far its edges travel in all, grid units: enough to close the widest bay
                  out: 3,                          // how far it may swell past its own box, grid units
                  seam: 3,                         // the crease left where two surfaces press together, grid units wide
+                 edge: 2.5,                       // the black line that is the balloon's surface, grid units wide
+                 fuzz: [0.25, 0.6],               // what has grown is static: share of it that is see-through, and how dark its darkest grain
+                 flicker: 80,                     // milliseconds between one grain of static and the next
                  gap: 0.6 };                      // seconds between one sentence and the next
 const state = { shape: 'cut', proportion: 'short' };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -99,7 +102,7 @@ function setAll() {
     if (!live) continue;
     let n = 0;
     for (const w of laid.words) { w.at = n / TYPING.rate; n += w.glyphs.length + 1; w.end = (n - 2) / TYPING.rate; }
-    lives.push({ c, cx: c.getContext('2d'), laid, t0: null, done: false, typed: (n - 2) / TYPING.rate });
+    lives.push({ c, cx: c.getContext('2d'), laid, t0: null, typed: (n - 2) / TYPING.rate });
   }
   for (const b of document.querySelectorAll('.pick button[data-key]')) b.setAttribute('aria-pressed', String(state[b.dataset.key] === b.dataset.value));
   document.getElementById('facts').textContent = FACTS[state.proportion];
@@ -111,7 +114,8 @@ document.getElementById('replay').addEventListener('click', () => { setAll(); sc
 // into the openings inside the letters and between them. A surface cannot pass through another one, its own
 // included: where two meet they press together and a crease stays, so no letter fuses with itself or its
 // neighbour. The creases lie where the room is as far from one wall as from the wall facing it. The word may
-// pass its own box only a little.
+// pass its own box only a little. The letter itself stays white; what has grown round it is flickering static,
+// and the surface and the creases are drawn black, so the growth can be told from the letter.
 function swelling(w, laid) {
   const out = TYPING.out * Math.min(laid.ux, laid.uy), m = Math.ceil(out) + 2;
   const W = w.x1 - w.x0 + 2 * m, H = w.y1 - w.y0 + 2 * m + laid.tail;
@@ -130,54 +134,60 @@ function swelling(w, laid) {
     if (gx * gx + gy * gy < 0.16) ridge[i] = 1;
   }
   const half = Math.max(0.5, TYPING.seam * Math.min(laid.ux, laid.uy) / 2 - 0.5);
-  return { x: w.x0 - m, y: w.y0 - m, W, H, m, out, base, dist, crease: TYPE.distance(ridge, W, H), half, img, bx: W - m - 1, by: m + (w.y1 - w.y0) - 1 };
+  return { x: w.x0 - m, y: w.y0 - m, W, H, m, out, unit: Math.min(laid.ux, laid.uy), base, dist, crease: TYPE.distance(ridge, W, H), half, img, bx: W - m - 1, by: m + (w.y1 - w.y0) - 1 };
 }
-function swell(cx, s, r) {                        // r: how far the edges have moved, canvas px
+function swell(cx, s, r, tick) {                  // r: how far the edges have moved, canvas px
   const { W, H, m, base, dist, crease, half, img, bx, by } = s, lim = Math.min(r, s.out), d = img.data;
+  const cell = Math.max(1, Math.round(Math.min(devicePixelRatio || 1, 3))), edge = Math.max(2, TYPING.edge * s.unit);
+  const [clear, dark] = TYPING.fuzz;
   for (let y = 0, i = 0; y < H; y++) {
-    const oy = Math.max(m - y, y - by, 0);
+    const oy = Math.max(m - y, y - by, 0), cy = Math.imul((y / cell) | 0, 668265263) ^ Math.imul(tick, 974634777);
     for (let x = 0; x < W; x++, i++) {
-      let a = base[i];
-      if (a < 255) {
-        let f = r - dist[i] + 1;
-        if (f > 0) {
-          const ox = Math.max(m - x, x - bx, 0);
-          f = Math.max(0, Math.min(f, lim - Math.sqrt(ox * ox + oy * oy) + 0.5, crease[i] - half + 0.5, 1)) * 255;
-          if (f > a) a = f;
+      let a = base[i], v = 255;
+      if (a < 128) {
+        const ox = Math.max(m - x, x - bx, 0);
+        const in1 = Math.min(r - dist[i] + 1, lim - Math.sqrt(ox * ox + oy * oy) + 0.5);    // how far inside the surface, px
+        if (in1 > 0) {
+          if (in1 < edge || crease[i] < half) { v = 0; a = 255 * Math.min(1, in1); }       // the surface, or a crease: black
+          else {                                                                           // grown: static
+            let h = Math.imul((x / cell) | 0, 374761393) ^ cy;
+            h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+            const n = (h & 1023) / 1023, n2 = ((h >>> 10) & 1023) / 1023;
+            a = n < clear ? 0 : 255;
+            v = 255 * (dark + (1 - dark) * n2);
+          }
         }
-      }
-      d[i * 4 + 3] = a;
+      } else a = 255;
+      const j = i * 4;
+      d[j] = d[j + 1] = d[j + 2] = v; d[j + 3] = a;
     }
   }
   cx.putImageData(img, s.x, s.y);
 }
 function type(now) {
-  const high = innerHeight;
+  const high = innerHeight, tick = Math.floor(now / TYPING.flicker);
   lives.forEach((L, i) => {
+    const box = L.c.getBoundingClientRect(), seen = box.top < high && box.bottom > 0;
     if (L.t0 === null) {
-      const box = L.c.getBoundingClientRect(), seen = box.top < high * 0.8 && box.bottom > 0;
       const before = lives[i - 1], free = !before || (before.t0 !== null && now >= before.t0 + (before.typed + TYPING.gap) * 1000);
-      if (seen && free) L.t0 = now;
+      if (seen && box.top < high * 0.8 && free) L.t0 = now;
       return;
     }
-    if (L.done) return;
+    if (!seen) return;
     const t = (now - L.t0) / 1000, { laid, cx } = L, reach = TYPING.reach * Math.max(laid.ux, laid.uy);
-    cx.clearRect(0, 0, L.c.width, L.c.height);
-    let done = true;
     for (const w of laid.words) {
       const into = (t - w.end - TYPING.wait) / TYPING.swell;
       if (into <= 0) {
         const shown = Math.min(w.glyphs.length, Math.max(0, Math.floor((t - w.at) * TYPING.rate) + 1));
-        for (let k = 0; k < shown; k++) laid.paint(cx, w.glyphs[k]);
-        done = false;
-      } else {
+        for (let k = w.shown || 0; k < shown; k++) laid.paint(cx, w.glyphs[k]);
+        w.shown = shown;
+      } else if (into < 1 || w.tick !== tick) {     // still swelling, or full and due its next grain of static
         w.s = w.s || swelling(w, laid);
         const e = Math.min(1, into);
-        swell(cx, w.s, reach * e * e * (3 - 2 * e));
-        if (e < 1) done = false;
+        swell(cx, w.s, reach * e * e * (3 - 2 * e), tick);
+        w.tick = tick;
       }
     }
-    L.done = done;
   });
   requestAnimationFrame(type);
 }
