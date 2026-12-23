@@ -4,27 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring</title>
-<meta name="claude:search" content="Ring is a short generative animation on a dim field of moving static. A dark, light-absorbing figure rises out of the ground with a glass reflection, spins, and a circle of eight figures shoots out around it and turns clockwise. Afterwards the planet can be dragged or scrolled round to other spots. Also describable as a motion logo, WebGL noise piece or pixel-field animation.">
+<meta name="claude:search" content="Ring is a short generative animation on a dim field of moving static. A dark, light-absorbing figure rises out of the ground with a glass reflection, spins, and a circle of eight figures shoots out around it and turns clockwise. It becomes a flag on a small planet, then climbs down and runs round it with the camera chasing. Also describable as a motion logo, WebGL noise piece or pixel-field animation.">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; touch-action: none; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
   /* Premium Propaganda lockup, as in the MEGAMAXSPEAKER guide: stacked, bold, tight, equal width */
   #pp { position: fixed; left: 50%; bottom: max(5.5vh, 22px); transform: translateX(-50%);
         color: #fff; font: 800 clamp(11px, 1.9vmin, 17px)/1.08 'Helvetica Neue', Arial, sans-serif;
         text-align: center; white-space: nowrap; opacity: 0; pointer-events: none; user-select: none;
         text-shadow: 0 0 8px rgba(0, 0, 0, .3); transition: color .35s, text-shadow .35s; }
   #pp.on-white { color: #0c0c0d; text-shadow: none; }   /* once the white reaches it */
-  /* 15: what the spot on top of the world is */
-  #spot { position: fixed; left: 50%; top: max(8vh, 34px); transform: translateX(-50%); text-align: center;
-          color: #0c0c0d; font-family: 'Helvetica Neue', Arial, sans-serif; white-space: nowrap;
-          opacity: 0; transition: opacity .6s; pointer-events: none; user-select: none; }
-  #spot .name { display: block; font-weight: 800; font-size: clamp(40px, 11vmin, 96px); line-height: 1; letter-spacing: -0.03em; }
-  #spot .note { font-weight: 700; font-size: clamp(10px, 1.7vmin, 14px); letter-spacing: 0.32em; margin-right: -0.32em; }
-  #spot .note { display: block; margin-top: 1.1em; }
-  #spot .go { display: none; margin-top: 1.6em; padding: 0.9em 1.5em 0.9em 1.82em; border: 1.5px solid currentColor;
-              color: inherit; text-decoration: none; font-weight: 800; font-size: clamp(10px, 1.7vmin, 14px);
-              letter-spacing: 0.32em; }
-  #spot.on .go[href] { display: inline-block; pointer-events: auto; }
   #pp span { display: block; }
   #pp .p2 { letter-spacing: 0.2em; margin-right: -0.2em; }
 </style>
@@ -32,7 +21,6 @@
 <body>
 <canvas id="c"></canvas>
 <div id="pp"><span class="p1">PREMIUM</span><span class="p2">PROPAGANDA</span></div>
-<div id="spot"><span class="name"></span><span class="note"></span><a class="go">ENTER</a></div>
 <!--
   Ring — animation built from ring.png (sketch + instructions).
 
@@ -106,26 +94,25 @@
       the same static (pixels taking each other's values, steered toward a
       slowly drifting pattern), so they keep forming, drifting and changing.
 
-  15. From then on the world can be turned by hand: drag it, swipe it or
-      scroll, and the globe rolls under the finger; let go and it settles on
-      the nearest spot (see SPOTS). The flag slides away down one side and
-      another thing comes up over the other. Every spot is somewhere for the
-      visitor to go, with a name, a line of text and a link.
-  16. A spot can say something in its sky (`say` in SPOTS). Over the flag a
-      short message comes through in small capitals, slowly, one whole
-      sentence after another. Every line is spaced out between its words to
-      the same full width; the letters are left as they are.
-      It is a mask, not paint:
-      each letter takes the opposite of the sky's tone just there, the dark
-      of a cloud on clear sky and clear sky inside a cloud, so it stays in
-      the sky's own range and turns over as the clouds drift through it. It
-      goes when the world turns and comes back with the flag.
+  15. After a beat in the breeze the figure gets off the flag: it swings
+      down the way it went up, lands by the pole, lets go, turns to its
+      left (our right) and runs. The run is a cycle worked out from how
+      runners move (see RUN): each foot is on the ground for about a third
+      of a stride and never slides, the knee folds as the leg swings
+      through, the arms swing against the legs, the trunk leans in, and the
+      body is lowest in the middle of each step and highest in the air
+      between two.
+  16. Just as it pulls out of the right side of the screen the camera goes
+      after it, round the planet, catches up, and holds it in the middle.
+      From then on it runs for good: the clouds slide back past it and the
+      bare pole comes round again once a lap.
 
-  Drag, swipe or scroll: roll the world (after the opening). A tap does
-  nothing.   Space / arrow keys: skip the opening; after it, step to the next spot (left
-  arrow: the one before).   R: replay.   ?loop  loops.   ?t=<seconds>  freezes
-  a frame (add &spot=<n> to see that spot, &say=<seconds> to see the message
-  that far in).   See README.md for how it is built.
+  The words that used to come through in the sky over the flag are kept in
+  POEM, unused, for the typeface that is to come.
+
+  Space / right arrow / Enter: skip the opening.   R: replay.   ?loop  loops.
+  ?t=<seconds>  freezes a frame.   A tap does nothing.
+  See README.md for how it is built.
   No dependencies; plain WebGL2.
 -->
 <script src="figures.js"></script>
@@ -168,7 +155,9 @@ const WAVE      = 1.3;                       // 12: the rapid ripple
 const GLOW      = 1.6;                       // 13: the shadow to white, everything else to black
 const BURST     = 1.1;                       //     the burst zoom into it
 const RETURN    = 5.0;                       // 14: the scene coming slowly back out of the white
-let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_GLOW, T_BURST, T_BACK, T_DONE, TRACK;
+const BREEZE    = 1.6;                       // 15: the flag in the breeze, once it is back, before the figure gets off
+const OFF       = 1.6;                       //     getting off: down the way it went up, and let go
+let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_GLOW, T_BURST, T_BACK, T_OFF, T_RUN, T_DONE, TRACK;
 function schedule(lastHead) {
   T_DESC  = lastHead + 0.3;
   T_UNIFY = T_DESC + DESCEND;                // one figure again; from here it has limbs
@@ -180,12 +169,15 @@ function schedule(lastHead) {
   T_GLOW  = T_WAVE + WAVE + 1.4;
   T_BURST = T_GLOW + GLOW + 0.6;
   T_BACK  = T_BURST + BURST + 0.9;
-  T_DONE  = T_BACK + RETURN + 4.0;
+  T_OFF   = T_BACK + RETURN + BREEZE;
+  T_RUN   = T_OFF + OFF;                     // 15: on its feet, let go: it turns and runs
+  T_DONE  = T_RUN + 14.0;
   // when each pose is reached, and how the move into it is eased
   TRACK = [
     [T_UNIFY, 'column'], [T_ARMS, 'column'], [T_ARMS + ARMS, 'stand'], [T_GRAB, 'stand'],
     [T_GRAB + 0.55, 'grab'], [T_KICK, 'reach'], [T_KICK + 0.42, 'kick', 'in'], [T_KICK + 0.87, 'flagV', 'out'],
-    [T_KICK + 1.12, 'flagV'], [T_KICK + 1.62, 'flag']
+    [T_KICK + 1.12, 'flagV'], [T_KICK + 1.62, 'flag'],
+    [T_OFF, 'flag'], [T_OFF + 0.6, 'kick', 'in'], [T_OFF + 1.1, 'reach', 'out'], [T_RUN, 'stand']
   ];
 }
 
@@ -220,41 +212,40 @@ const LAST = { lower: 135,                 // 14: how much lower the planet sits
                drift: 0.05 };              //     how fast the clouds drift with the breeze
 const PIVOT     = [60, 235, 0];            // the camera moves about the place the flag will hang
 
-/* ------------------------------------------------------------------- spots */
-// 15 — once the planet is back, the world can be rolled round to the next spot.
-// Every spot is a place on the globe with one thing standing on it, evenly
-// spaced round the way the world rolls. Spot 0 is the flag. `thing` picks what
-// stands there (the shapes are in thing() in RIG_SDF); `name` and `note` are
-// what the visitor reads, and `href`, if given, is where ENTER leads. `say`,
-// if given, is a message that comes through in the sky over that spot.
-const SPOTS = [
-  { thing: 'flag',
-    say: ['I have been hypnotized by screens.',
-          'Comforted, sedated, behaved & organized by my apps and algorithms.',
-          'In moments of escape I have been able to create a few pieces.',
-          'Explore the most premium of propaganda'] },
-  { thing: 'ring',     name: '02', note: 'SOMETHING TO EXPLORE', href: '' },
-  { thing: 'cairn',    name: '03', note: 'SOMETHING TO EXPLORE', href: '' },
-  { thing: 'gate',     name: '04', note: 'SOMETHING TO EXPLORE', href: '' },
-  { thing: 'monolith', name: '05', note: 'SOMETHING TO EXPLORE', href: '' }
-];
-const THINGS = { flag: 0, ring: 1, cairn: 2, gate: 3, monolith: 4 };
-const SCROLL = { gain: 1.5,                  // 15: how far the ground moves under a dragging finger (1 = exactly with it)
-                 pull: 5.2,                  //     how briskly the world settles on a spot once let go
-                 throw: 0.22,                //     how far a flick carries it, in seconds of its speed
-                 catch: 0.12,                //     share of the way to the next spot past which it goes on to it
-                 rest: 0.16 };               //     seconds without scrolling before it settles
-const SAY = { size: [12, 15],                // 16: the sky message: its letters' size, canvas px (at least .. at most)
-              weight: 700,                   //     and weight
-              space: 0.2,                    //     every line is spaced out between its words to the full width;
-                                             //     a space is never narrower than this, in letter sizes
-              lead: 1.7,                     //     line spacing, in letter sizes
-              wide: 0.86,                    //     how much of the screen's width the lines may take
-              grain: 0.12,                   //     how much of the static stays in a letter
-              next: 2.8,                     //     seconds from one sentence starting to the next
-              fade: 2.2,                     //     seconds a sentence takes to come through
-              go: 0.45 };                    //     seconds the whole takes to go when the world turns
-const SAY_SPAN = 25.5;                       // the mask can hold start times up to this many seconds
+/* --------------------------------------------------------------------- run */
+// 15 — the run. One stride (both steps) is a cycle; a leg's phase runs from 0,
+// the moment its foot comes down, round to 1. The numbers follow how people
+// run: the foot is on the ground for about a third of the stride, there is a
+// moment in the air after each push, the knee stays bent on landing, bends
+// more as the body passes over the foot and folds right up as the leg swings
+// through; the arms swing against the legs with the elbows bent; the trunk
+// leans in. Lengths are drawing px, angles degrees.
+const RUN = { rate: 1.55,                    // strides a second (short legs turn over fast)
+              stance: 0.32,                  // share of a stride a foot spends on the ground
+              ahead: 38, behind: 50,         // how far in front of the hips it lands, and how far behind it leaves
+              bounce: 4.5,                   // how far the hips rise and fall about their middle height
+              lean: 11,                      // the trunk's lean into the run
+              arm: [8, 40], elbow: [90, 14], // arm swing: its middle and reach; elbow bend: its middle and change
+              twist: 9,                      // the shoulders turn a little against the legs
+              upTo: 0.95,                    // seconds to get up to speed
+              turn: 0.5,                     // seconds to turn from facing us to facing the way it runs
+              lane: 58,                      // it runs this far nearer to us than the pole stands, so it passes in front of it each lap
+              // where the foot goes while off the ground, hips' frame: [share of the swing, ahead, height]
+              swing: [[0.2, -68, 58], [0.45, -24, 72], [0.72, 36, 36], [0.92, 46, 30]] };
+// 16 — the chase. The camera stays where it is until the runner reaches the
+// edge of the screen, then goes after it round the planet and settles with it
+// in the middle.
+const CHASE = { margin: 0.02,                // it starts when the runner's middle is this share of the screen's width from the edge
+                far: 0.52,                   // ... or has gone this far round (radians), on screens too wide for it to reach the edge
+                catch: 1.5,                  // how briskly the camera catches up (higher = sooner)
+                sky: 0.6,                    // how far the clouds slide back per radian the camera travels, in cloud sizes
+                grow: 0.07 };                // share of sky pixels steered to the clouds each frame while they slide (so they keep up)
+
+// The words for the sky, kept for the typeface that is to come. Not shown now.
+const POEM = ['I have been hypnotized by screens.',
+              'Comforted, sedated, behaved & organized by my apps and algorithms.',
+              'In moments of escape I have been able to create a few pieces.',
+              'Explore the most premium of propaganda'];
 
 /* ------------------------------------------------------------------ layout */
 // Everything is placed from the drawing. Lengths below are in units of
@@ -447,7 +438,8 @@ function rigJoints(t) {
     // and the swing runs on through the hips and knees to the feet. A faint
     // slow flutter stays once the rapid waves are done.
     // A breeze stays once the rapid waves are done: gentle, constant, never quite repeating.
-    const fast = wt < WAVE ? Math.sin(Math.PI * wt / WAVE) : 0, slow = 0.24 * smooth(clamp01(wt / WAVE));
+    const calm = 1 - smooth(phase(t, T_OFF - 0.9, 0.9));          // 15 — it stills itself before getting off
+    const fast = wt < WAVE ? Math.sin(Math.PI * wt / WAVE) : 0, slow = 0.24 * smooth(clamp01(wt / WAVE)) * calm;
     const wave = lag => fast * Math.sin(Math.PI * 2 * 3.1 * wt - lag)
       + slow * (Math.sin(Math.PI * 2 * 0.62 * wt - lag) + 0.45 * Math.sin(Math.PI * 2 * 1.07 * wt - 1.6 * lag + 0.8));
     yaw = 13 * wave(0) * DEG;
@@ -493,6 +485,103 @@ function rigJoints(t) {
   rigYaw = yaw;
   const cy = Math.cos(yaw), sy2 = Math.sin(yaw);                  // the swing round the pole
   return joints.map(([x, y, z]) => [POLE.hold + (x - POLE.hold) * cy - z * sy2, y, (x - POLE.hold) * sy2 + z * cy]);
+}
+
+// 15 — the run. A smooth closed curve through keys [phase, ...values].
+function loopCurve(keys) {
+  const n = keys.length, m = keys[0].length - 1;
+  const at = i => { const k = keys[((i % n) + n) % n], turns = Math.floor(i / n); return [k[0] + turns, ...k.slice(1)]; };
+  return p => {
+    p -= Math.floor(p);
+    let i = n - 1;
+    while (i > 0 && keys[i][0] > p) i--;
+    if (keys[0][0] > p) { i = -1; }                       // before the first key: the stretch that wraps round
+    const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2), u = (p - b[0]) / (c[0] - b[0]);
+    const out = [];
+    for (let k = 1; k <= m; k++) {
+      const m0 = (c[k] - a[k]) / (c[0] - a[0]) * (c[0] - b[0]), m1 = (d[k] - b[k]) / (d[0] - b[0]) * (c[0] - b[0]);
+      const u2 = u * u, u3 = u2 * u;
+      out.push((2 * u3 - 3 * u2 + 1) * b[k] + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * c[k] + (u3 - u2) * m1);
+    }
+    return out;
+  };
+}
+const FOOT_UP = RIG.legR - 2;                 // a foot's middle when it is on the ground
+const LEG_MAX = (RIG.thigh + RIG.shin) * 0.985;
+// where a foot is through the stride, hips' frame: [ahead, height]. On the ground it goes straight back.
+const footPath = (() => {
+  const s = RUN.stance, keys = [];
+  for (let k = 0; k <= 4; k++) keys.push([s * k / 4, RUN.ahead - (RUN.ahead + RUN.behind) * k / 4, FOOT_UP]);
+  for (const [u, z, y] of RUN.swing) keys.push([s + (1 - s) * u, z, y]);
+  const curve = loopCurve(keys);
+  return p => { const [z, y] = curve(p); return [z, Math.max(y, FOOT_UP)]; };
+})();
+// how high the hips are through a step: lowest as the body passes over the foot, highest in the air.
+// As high as the leg allows where the foot comes down and where it leaves.
+const RUN_HIP = (() => {
+  const reach = d => Math.sqrt(LEG_MAX * LEG_MAX - d * d);
+  const wave = q => Math.cos(Math.PI * 2 * (q - 0.9));
+  return Math.min(FOOT_UP + reach(RUN.ahead) - RUN.bounce * wave(0), FOOT_UP + reach(RUN.behind) - RUN.bounce * wave(RUN.stance * 2));
+})();
+const hipHeight = p => RUN_HIP + RUN.bounce * Math.cos(Math.PI * 2 * (p * 2 - 0.9));
+const RUN_STRIDE = (RUN.ahead + RUN.behind) / RUN.stance;          // ground covered in one stride, so no foot slides
+const RUN_SPEED = RUN_STRIDE * RUN.rate;                           // drawing px a second
+const STAND_HIP = 230 - RIG.hipDrop;                               // as in POSES.stand
+const RUN_R = (GLOBE.r - GLOBE.rise) / Math.cos(Math.asin(-GLOBE.x / GLOBE.r));   // the ground it runs on, from the globe's middle
+const RUN_FROM = Math.asin(-GLOBE.x / GLOBE.r);                    // where on the globe it stands (radians round from the top)
+// how far it has run, and how fast it is going (both as a share of full speed), `since` seconds after setting off
+function runGone(since) {
+  const u = clamp01(since / RUN.upTo);
+  return { w: smooth(u), gone: RUN.upTo * (u * u * u - u * u * u * u / 2) + Math.max(0, since - RUN.upTo) };
+}
+const runAngle = t => RUN_FROM + RUN_SPEED * runGone(Math.max(0, t - T_RUN)).gone / RUN_R;
+
+// Every joint of the runner at time t, in the same order as rigJoints. At the
+// moment it sets off this is POSES.stand exactly; from there the run is
+// blended in as it turns and gathers speed.
+function runJoints(t) {
+  const since = Math.max(0, t - T_RUN), { w, gone } = runGone(since);
+  const mix = (a, b) => a + (b - a) * w;
+  const pA = 0.78 + RUN.rate * since, pB = pA + 0.5;              // side A's leg is the first to come through
+  const hipY = mix(STAND_HIP, hipHeight(pA));
+  const lean = RUN.lean * w * DEG, twist = RUN.twist * w * Math.cos(Math.PI * 2 * pA) * DEG;
+  // its own frame: x to its left (side B), y up, z the way it faces; the ground under its hips is the origin
+  const spine = [0, Math.cos(lean), Math.sin(lean)], neck = [0, Math.cos(lean * 0.35), Math.sin(lean * 0.35)];
+  const hips = [0, hipY, 0], sh = v3.add(hips, v3.mul(spine, RIG.hipDrop));
+  const leg = (side, p) => {
+    const f = footPath(p), top = [side * RIG.hipHalf, hipY, 0];
+    const ft = [side * mix(RIG.hipHalf + (RIG.thigh + RIG.shin) * Math.sin(6 * DEG), 13), mix(STAND_HIP - (RIG.thigh + RIG.shin) * Math.cos(6 * DEG), f[1]), f[0] * w];
+    let d = v3.sub(ft, top), len = v3.len(d);
+    const most = mix((RIG.thigh + RIG.shin) * 0.9999, LEG_MAX);
+    if (len > most) { d = v3.mul(d, most / len); len = most; }
+    const dir = v3.mul(d, 1 / len), bend = Math.sqrt(Math.max(0, RIG.thigh * RIG.thigh - len * len / 4));
+    let fwd = v3.sub([0, 0, 1], v3.mul(dir, dir[2]));                // the knee bends the way it faces
+    fwd = v3.mul(fwd, 1 / (v3.len(fwd) || 1));
+    return [top, v3.add(v3.add(top, v3.mul(d, 0.5)), v3.mul(fwd, bend)), v3.add(top, d)];
+  };
+  const arm = (side, p) => {                                         // it swings against its own side's leg
+    const a = (RUN.arm[0] - RUN.arm[1] * Math.cos(Math.PI * 2 * (p - 0.04))) * DEG;
+    const b = a + (RUN.elbow[0] - RUN.elbow[1] * Math.cos(Math.PI * 2 * (p - 0.04))) * DEG;
+    const top = v3.add(sh, [side * RIG.shoulderHalf * Math.cos(twist), 0, side * RIG.shoulderHalf * Math.sin(twist)]);
+    const out = side * 5 * DEG;                                      // just clear of the trunk
+    const el = v3.mul([Math.sin(out), -Math.cos(a) * Math.cos(out), Math.sin(a)], RIG.arm);
+    const hand = v3.add(el, v3.mul([Math.sin(out) * 0.4, -Math.cos(b), Math.sin(b)], RIG.arm));
+    // from hanging as in POSES.stand
+    return [top, v3.add(top, [mix(side * 4.4, el[0]), mix(-25.1, el[1]), mix(-1.3, el[2])]),
+            v3.add(top, [mix(side * 3, hand[0]), mix(-50.5, hand[1]), mix(0, hand[2])])];
+  };
+  const aA = arm(-1, pA), aB = arm(1, pB), gA = leg(-1, pA), gB = leg(1, pB);
+  const local = [v3.add(sh, v3.mul(neck, RIG.head)), v3.add(sh, v3.mul(spine, RIG.chest)), v3.add(sh, v3.mul(spine, RIG.waist)),
+                 aA[0], aB[0], aA[1], aA[2], aB[1], aB[2], gA[0], gB[0], gA[1], gB[1], gA[2], gB[2]];
+  // turned to face the way it runs, stood on the globe where it has got to, upright to the ground there
+  const face = Math.PI / 2 * smooth(clamp01(since / RUN.turn)), cf = Math.cos(face), sf = Math.sin(face);
+  const at = RUN_FROM + RUN_SPEED * gone / RUN_R, up = at - RUN_FROM * (1 - w), cu = Math.cos(up), su = Math.sin(up);
+  const base = [GLOBE.x + RUN_R * Math.sin(at), GLOBE.rise - GLOBE.r + RUN_R * Math.cos(at)];
+  const lane = RUN.lane * smooth(clamp01(since / 1.3));
+  return local.map(([x, y, z]) => {
+    const fx = x * cf + z * sf, fz = -x * sf + z * cf;
+    return [base[0] + fx * cu + y * su, base[1] - fx * su + y * cu, fz + lane];
+  });
 }
 
 /* ------------------------------------------------------------------ matrices */
@@ -741,15 +830,13 @@ uniform float uEye;           // how far off the eye stands
 uniform vec3 uJ[15];          // the joints (see rigJoints)
 uniform vec4 uPole;           // x, bottom, top, radius (0 = no pole yet)
 uniform vec4 uBall;           // the globe: middle, radius
-uniform mat3 uRoll;           // 15: how far the world has been turned (about its middle)
-uniform vec2 uSpots;          // how many spots there are on it (0 = only the flag yet), and the angle between them
-uniform float uThing[8];      // what stands on each
+uniform mat3 uRoll;           // 16: how far round the world the camera has gone (about the globe's middle)
 void sight(vec2 pixel, out vec3 ro, out vec3 rd) {
   vec2 q = uMap.xy + pixel * uMap.z;
   vec3 eye = vec3(uPivot.xy, uEye);
   ro = uPivot + uRot * (eye - uPivot);
   rd = uRot * normalize(vec3(q, 0.0) - eye);
-  ro = uBall.xyz + uRoll * (ro - uBall.xyz);           // turning the world is the same as walking the eye round it
+  ro = uBall.xyz + uRoll * (ro - uBall.xyz);           // the eye goes round the world
   rd = uRoll * rd;
 }
 float rod(vec3 p, vec3 a, vec3 b, float r) {
@@ -776,49 +863,15 @@ float pole(vec3 p) {
   float d = rod(p, vec3(uPole.x, uPole.y, 0.0), vec3(uPole.x, uPole.z, 0.0), uPole.w);
   return max(d, uBall.w - length(p - uBall.xyz));      // only what is above the globe's surface
 }
-// 15 — what stands on a spot, in that spot's own space: the ground is y = 0,
-// straight up is y. All of them are the same dark liquid as the figure.
-float thing(vec3 q, float kind) {
-  if (kind < 1.5) {                                    // a ring on a stem
-    float hoop = length(vec2(length(q.xy - vec2(0.0, 178.0)) - 100.0, q.z)) - 23.0;
-    return blend(hoop, rod(q, vec3(0.0, -40.0, 0.0), vec3(0.0, 62.0, 0.0), 17.0), 18.0);
-  }
-  if (kind < 2.5) {                                    // a cairn: three stones, like heads gathered
-    float d = length(q - vec3(0.0, 50.0, 0.0)) - 58.0;
-    d = blend(d, length(q - vec3(9.0, 142.0, 0.0)) - 42.0, 14.0);
-    return blend(d, length(q - vec3(-5.0, 208.0, 0.0)) - 29.0, 12.0);
-  }
-  if (kind < 3.5) {                                    // a gate
-    float d = rod(q, vec3(-78.0, -40.0, 0.0), vec3(-78.0, 236.0, 0.0), 21.0);
-    d = blend(d, rod(q, vec3(78.0, -40.0, 0.0), vec3(78.0, 236.0, 0.0), 21.0), 20.0);
-    return blend(d, rod(q, vec3(-104.0, 242.0, 0.0), vec3(104.0, 242.0, 0.0), 24.0), 20.0);
-  }
-  vec3 b = abs(q - vec3(0.0, 140.0, 0.0)) - vec3(38.0, 170.0, 15.0);      // a monolith
-  return length(max(b, 0.0)) + min(max(b.x, max(b.y, b.z)), 0.0) - 12.0;
-}
-// Everything standing on the other spots. Spot k sits k steps round from the top.
-float things(vec3 p) {
-  float d = 1e5;
-  vec3 v = p - uBall.xyz;
-  for (int k = 1; k < 8; k++) {
-    if (float(k) >= uSpots.x) break;
-    float a = -float(k) * uSpots.y, c = cos(a), s = sin(a);
-    vec3 q = vec3(v.x * c - v.y * s, v.x * s + v.y * c - uBall.w, v.z);   // that spot, turned up to the top
-    d = min(d, thing(q, uThing[k]));
-  }
-  return max(d, uBall.w - length(v));                  // only what is above the globe's surface
-}
-float scene(vec3 p) { return min(min(body(p), pole(p)), things(p)); }
+float scene(vec3 p) { return min(body(p), pole(p)); }
 
-// The stretch of a line that could meet anything at all: the flag's corner of
-// the world, or one of the other spots. False if it passes them all by.
+// The stretch of a line that could meet anything at all: the pole's corner of
+// the world, or wherever the body is. False if it passes both by.
 bool reach(vec3 ro, vec3 rd, out float from, out float to) {
   from = 1e9; to = -1.0;
-  for (int k = 0; k < 8; k++) {
-    if (k > 0 && float(k) >= uSpots.x) break;
-    float a = float(k) * uSpots.y;
-    vec3 c = k == 0 ? vec3(70.0, 200.0, 0.0) : uBall.xyz + (uBall.w + 150.0) * vec3(-sin(a), cos(a), 0.0);
-    float r = k == 0 ? 400.0 : 300.0;
+  for (int k = 0; k < 2; k++) {
+    vec3 c = k == 0 ? vec3(uPole.x, 160.0, 0.0) : uJ[2];
+    float r = k == 0 ? 235.0 : 215.0;
     vec3 oc = ro - c;
     float b = dot(oc, rd), h = b * b - dot(oc, oc) + r * r;
     if (h < 0.0 || sqrt(h) - b < 0.0) continue;
@@ -861,7 +914,7 @@ void main() {
   vec3 n = normalize(e.xyy * scene(p + e.xyy) + e.yyx * scene(p + e.yyx) + e.yxy * scene(p + e.yxy) + e.xxx * scene(p + e.xxx));
   a *= uOpacity;
   float lum = metal(transpose(uRot) * (transpose(uRoll) * n), 0.0, 0.5, 0.0, 0.0, uAbsorb);
-  o = vec4(lum * a, pole(p) < min(body(p), things(p)) ? vec2(0.0, a) : vec2(a, 0.0), a);
+  o = vec4(lum * a, pole(p) < body(p) ? vec2(0.0, a) : vec2(a, 0.0), a);
 }`;
 
 // Spreads the two halo sources outward: one direction per pass, each source by
@@ -903,15 +956,9 @@ uniform vec3 uPulse;                                   // a burst of particles: 
 uniform uint uFrame;
 uniform vec2 uEnd;                                     // the ending: the shadow to white and the rest to black; then all to white
 uniform float uClouds;                                 // how dark the sky's darker pixels are: a trace of texture, later clouds
-uniform sampler2D uSay;                                // 16: the sky message, as a mask the size of the screen
-uniform vec3 uSayAt;                                   //     seconds since it began, seconds a sentence takes, and the whole's presence
-uniform float uSayGrain;                               //     how much static stays in it
 uniform vec3 uBurst;                                   // the burst zoom: its middle (pixels) and how far in
-uniform vec3 uSky;                                     // screen size, and how far the clouds have drifted
 out vec4 o;
 ${HASH}
-${NOISE}
-${CLOUD}
 ${RIG_SDF}
 // How much light reaches a point on the globe past the figure and the pole:
 // 1 in the open, 0 in full shadow, soft toward the edge and softer further off.
@@ -963,23 +1010,7 @@ void main() {
   if (uShadow > 0.0 && inside > 0.0 && onGlobe(gl_FragCoord.xy, on))      // where the figure and the pole stand in its light
     lit *= 1.0 - uShadow * (1.0 - sunlight(on));
   field *= mix(1.0, lit, uGlobe.w);
-  // 16 — the message in the sky is a mask that turns the sky over: a letter
-  // takes the opposite of the sky's tone just there, the dark of a cloud on
-  // clear sky and clear sky inside a cloud, so it never leaves the sky's own
-  // range and turns over as the clouds drift through it. A trace of the
-  // static, flipped, stays in it. It comes through sentence by sentence, each grain by grain.
-  float sky = t;
-  if (uSayAt.z > 0.0) {
-    vec4 say = texelFetch(uSay, p, 0);                   // r: the letter; g: when its sentence begins
-    float ink = smoothstep(0.10, 0.50, say.r);
-    if (ink > 0.0) {
-      float come = clamp((uSayAt.x - say.g * ${SAY_SPAN.toFixed(2)}) / uSayAt.y, 0.0, 1.0) * uSayAt.z;
-      float turned = mix(1.0 - smoothstep(0.53, 0.61, cloudAt(gl_FragCoord.xy, uSky)), 1.0 - t, uSayGrain);
-      float grain = float(pcg3d(uvec3(uvec2(p), 4242u)).x) / 4294967296.0;
-      sky = mix(t, turned, ink * smoothstep(grain, grain + 0.25, come * 1.25));
-    }
-  }
-  vec3 white = vec3(0.965) - uClouds * (1.0 - sky);
+  vec3 white = vec3(0.965) - uClouds * (1.0 - t);
   field = mix(white, field, inside);
   float cov = fig.a;
   float lum = cov > 0.001 ? fig.r / cov : 0.0;
@@ -1032,7 +1063,7 @@ function program(vert, frag, names) {
 }
 const BODY  = program(VERT, FRAG, ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
   'uGrad', 'uSpin', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve', 'uSheen', 'uHalo']);
-const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uRoll', 'uSpots', 'uThing', 'uOpacity', 'uAbsorb']);
+const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uRoll', 'uOpacity', 'uAbsorb']);
 const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uCenter', 'uLocal', 'uUV', 'uAngle', 'uUnit', 'uScale', 'uTex',
   'uOpacity', 'uAbsorb', 'uPart', 'uGone']);
 const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR', 'uFirst']);
@@ -1040,8 +1071,7 @@ const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch', 'uGlobe', 'uSky']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uRoll', 'uSpots', 'uThing', 'uEnd', 'uBurst', 'uClouds',
-  'uSay', 'uSayAt', 'uSayGrain', 'uSky']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -1219,97 +1249,6 @@ function reliefTexture(im) {
   return { tex, head: { x: head.x, y: head.y, w: head.w, h: head.h }, w, h };
 }
 
-// 16 — the sky message, drawn once as a mask the size of the screen: capitals,
-// small, each sentence on lines of its own and balanced, centred in the sky
-// between `top` and `bottom` (canvas px from the top of the screen).
-const sayTex = gl.createTexture();
-let sayKey = '';
-function sayMask(lines, top, bottom) {
-  const key = [W, HGT, Math.round(top), Math.round(bottom), lines.join('|')].join(':');
-  if (key === sayKey) return;
-  sayKey = key;
-  const c = document.createElement('canvas');
-  c.width = W; c.height = HGT;
-  const cx = c.getContext('2d');
-    // Laid out at one letter size and one width: each sentence on as few lines as
-  // fit the width, those lines as long as each other; then every line is spaced
-  // out between its words to the width of the longest. `loose` is the widest
-  // space that leaves.
-  const font = size => { cx.font = `${SAY.weight} ${size}px 'Helvetica Neue', Arial, sans-serif`; };
-  const wide = str => cx.measureText(str).width;
-  const layout = (size, limit) => {
-    font(size);
-    const wrap = (words, most) => {
-      const out = [];
-      let line = '';
-      for (const w of words) {
-        if (line && wide(line + ' ' + w) > most) { out.push(line); line = w; } else line = line ? line + ' ' + w : w;
-      }
-      return out.concat(line);
-    };
-    const rows = [];
-    lines.forEach((sentence, k) => {
-      const words = sentence.toUpperCase().split(/\s+/), all = wide(words.join(' '));
-      const need = wrap(words, limit).length;
-      let fit = wrap(words, limit);
-      for (let most = all / need; most < limit; most += 2) {                    // the narrowest that keeps the line count
-        const tryIt = wrap(words, most);
-        if (tryIt.length === need) { fit = tryIt; break; }
-      }
-      fit.forEach((text, j) => rows.push({ text, words: text.split(' '), gap: k > 0 && j === 0 ? 0.5 : 0, sentence: k }));
-    });
-    const full = Math.round(Math.min(limit, Math.max(...rows.map(r => wide(r.text)))));
-    for (const r of rows)
-      r.space = r.words.length > 1 ? (full - r.words.reduce((a, w) => a + wide(w), 0)) / (r.words.length - 1) : size * 0.3;
-    const lead = Math.round(size * SAY.lead);
-    const tall = rows.reduce((a, r) => a + lead + r.gap * lead, 0) - lead + size;
-    return { size, rows, full, lead, tall, loose: Math.max(...rows.map(r => r.space)) / size,
-             fits: tall <= bottom - top && rows.every(r => r.space >= size * SAY.space) };
-  };
-  // The size and width whose lines come out most evenly spaced; the larger, if
-  // there is little in it. The widths worth trying are the screen's, and those
-  // that take one of the sentences exactly, on one line or split in two or three.
-  let best = null;
-  for (let size = SAY.size[1]; size >= 8 && (size >= SAY.size[0] || !best); size--) {
-    font(size);
-    const most = W * SAY.wide, widths = [most];
-    for (const sentence of lines)
-      for (let n = 1; n <= 3; n++) widths.push(Math.ceil(wide(sentence.toUpperCase()) / n) + 2);
-    for (const limit of widths.filter(w => w <= most).sort((a, b) => b - a)) {
-      const at = layout(size, limit);
-      if ((at.fits || size === 8) && (!best || at.loose < best.loose - 0.08)) best = at;
-    }
-  }
-  if (!best) best = layout(8, W * SAY.wide);
-  const { size, rows, full, lead, tall } = best;
-  font(size);
-  let y = Math.round((top + bottom - tall) / 2 + size * 0.86);
-  cx.fillStyle = '#fff';
-  cx.textBaseline = 'alphabetic';
-  for (const r of rows) {
-    y += Math.round(r.gap * lead);
-    r.code = Math.min(255, Math.round(r.sentence * SAY.next / SAY_SPAN * 255));   // when its sentence begins to come through
-    r.from = y - Math.ceil(size * 1.05); r.to = y + Math.ceil(size * 0.4);
-    let x = W / 2 - full / 2;                             // from edge to edge of the block
-    for (const word of r.words) { cx.fillText(word, Math.round(x), y); x += wide(word) + r.space; }
-    y += lead;
-  }
-  // red: how much of a letter the pixel is; green: when its sentence begins. Bottom row first, as GL has it.
-  const drawn = cx.getImageData(0, 0, W, HGT).data, mask = new Uint8Array(W * HGT * 4);
-  for (const r of rows)
-    for (let y = Math.max(0, r.from); y < Math.min(HGT, r.to); y++)
-      for (let x = 0, i = y * W * 4, o = (HGT - 1 - y) * W * 4; x < W; x++, i += 4, o += 4)
-        if (drawn[i + 3]) { mask[o] = drawn[i + 3]; mask[o + 1] = r.code; mask[o + 3] = 255; }
-  gl.activeTexture(gl.TEXTURE3);
-  gl.bindTexture(gl.TEXTURE_2D, sayTex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, HGT, 0, gl.RGBA, gl.UNSIGNED_BYTE, mask);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.activeTexture(gl.TEXTURE0);
-}
-
 // 7 — the lockup: PREMIUM is letter-spaced out until it is exactly as wide as PROPAGANDA
 const lockup = document.getElementById('pp');
 function fitLockup() {
@@ -1356,8 +1295,8 @@ function render(t) {
   const last = t >= T_BURST + BURST * 0.85;               // 14 — from the white on: the last scene, with clouds
   gl.uniform1f(CHURN.uRadius, last ? LAST.reach : RADIUS);
   gl.uniform1f(CHURN.uSwitch, SWITCH);
-  gl.uniform4f(CHURN.uGlobe, lastGlobe[0], lastGlobe[1], lastGlobe[2], last ? LAST.grow : 0);
-  gl.uniform3f(CHURN.uSky, W, HGT, t * LAST.drift);
+  gl.uniform4f(CHURN.uGlobe, lastGlobe[0], lastGlobe[1], lastGlobe[2], !last ? 0 : LAST.grow + (CHASE.grow - LAST.grow) * lastChase[1]);
+  gl.uniform3f(CHURN.uSky, W, HGT, t * LAST.drift - CHASE.sky * lastChase[0]);   // 16 — the clouds slide back as the camera goes after it
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   cur = 1 - cur;
 
@@ -1496,10 +1435,36 @@ function render(t) {
     }
     drawMesh(lathe, body, { clip: pr < 1, grad, spin });
   }
-  const turned = roll, rc = Math.cos(turned), rs = Math.sin(turned);
+  // 16 — the chase. Seen through this camera, find how far round from the top
+  // of the screen's middle the runner is when it reaches the edge; from the
+  // moment it gets there the camera's lag behind it dies away, starting from rest.
+  const seen = at => {                                                // a point at hip height, `at` radians round: where on screen
+    const d = [GLOBE.x + (RUN_R + RUN_HIP) * Math.sin(at) - PIVOT[0], GLOBE.rise - GLOBE.r + (RUN_R + RUN_HIP) * Math.cos(at) - PIVOT[1], -PIVOT[2]];
+    const vx = cam[0] * d[0] + cam[4] * d[1] + cam[8] * d[2], vy = cam[1] * d[0] + cam[5] * d[1] + cam[9] * d[2];
+    const near = EYE / (EYE - (cam[2] * d[0] + cam[6] * d[1] + cam[10] * d[2]));
+    return [(PIVOT[0] + vx * near - mapX) / scale, (PIVOT[1] + vy * near - mapY) / scale];
+  };
+  let gone = 0, chasing = 0;                                          // how far round the camera has gone, and whether it is under way
+  if (t > T_RUN) {
+    let lo = -0.6, hi = 0.6;                                          // where the middle of the screen is
+    for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (seen(m)[0] < W / 2) lo = m; else hi = m; }
+    const middle = (lo + hi) / 2;
+    let lead = 0;                                                     // how far ahead of that the edge is
+    while (lead < CHASE.far) { const [x, y] = seen(middle + lead + 0.004); if (x > W * (1 - CHASE.margin) || y < 0) break; lead += 0.004; }
+    lo = 0; hi = 30;                                                  // when it gets there
+    for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; if (runAngle(T_RUN + m) - middle < lead) lo = m; else hi = m; }
+    const since = t - T_RUN - hi;
+    if (since > 0) {
+      const k = CHASE.catch, speed = RUN_SPEED * runGone(hi).w / RUN_R;
+      gone = runAngle(t) - middle - (lead + (speed + k * lead) * since) * Math.exp(-k * since);
+      chasing = smooth(clamp01(since / 1.2));
+    }
+  }
+  lastChase = [gone, chasing];
+  const turned = -gone, rc = Math.cos(turned), rs = Math.sin(turned);
   // the moving body, the pole and the globe, as both passes below need them
   const up = phase(t, T_POLE, POLE_RISE), poleTop = POLE.top * (0.3 * up + 0.7 * smooth(up));
-  const joints = moving > 0 ? rigJoints(t).flat() : null;                // 10, 12 — the body
+  const joints = moving > 0 ? (t >= T_RUN ? runJoints(t) : rigJoints(t)).flat() : null;   // 10, 12, 15 — the body
   const rigUniforms = to => {
     gl.uniform3f(to.uMap, mapX, mapY, scale);
     gl.uniformMatrix3fv(to.uRot, false, [cam[0], cam[4], cam[8], cam[1], cam[5], cam[9], cam[2], cam[6], cam[10]]);
@@ -1508,9 +1473,7 @@ function render(t) {
     gl.uniform3fv(to.uJ, joints);
     gl.uniform4f(to.uPole, POLE.x, poleTop - POLE.top - 60, poleTop, up > 0 ? POLE.r : 0);   // 11 — the pole comes up
     gl.uniform4f(to.uBall, GLOBE.x, GLOBE.rise - GLOBE.r, 0, GLOBE.r);
-    gl.uniformMatrix3fv(to.uRoll, false, [rc, rs, 0, -rs, rc, 0, 0, 0, 1]);   // 15 — the world, turned
-    gl.uniform2f(to.uSpots, t >= T_BACK ? SPOTS.length : 0, Math.PI * 2 / SPOTS.length);
-    gl.uniform1fv(to.uThing, THING_KINDS);
+    gl.uniformMatrix3fv(to.uRoll, false, [rc, rs, 0, -rs, rc, 0, 0, 0, 1]);   // 16 — the camera, gone round the world
   };
   if (moving > 0) {
     gl.bindVertexArray(bareVao);
@@ -1568,30 +1531,8 @@ function render(t) {
   gl.uniform4fv(SHOW.uGlobe, globePx);
   lastGlobe = globePx;
   gl.uniform1f(SHOW.uClouds, last ? LAST.clouds : 0.085);
-  // 16 — what this spot says, in the sky over it: between the line at the top and the top of what stands there
-  const here = ((spot % SPOTS.length) + SPOTS.length) % SPOTS.length, saying = SPOTS[here].say;
-  const sayOn = !!saying && t >= T_BACK + RETURN * 0.8 && settled();
-  const dt = Math.min(0.1, Math.max(0, clock - sayClock));
-  sayClock = clock;
-  if (FREEZE !== null && !touched) { sayShow = +sayOn; sayT = params.has('say') ? +params.get('say') : 99; }
-  else {
-    if (sayOn && sayShow === 0) sayT = 0;                // it begins again from its first line
-    if (sayOn) sayT += dt;
-    sayShow = sayOn ? 1 : clamp01(sayShow - dt / SAY.go);
-  }
-  if (sayShow > 0 && saying) {
-    const standsTo = HGT - (globePx[1] + globePx[2]) - (POLE.top + 40) / scale;
-    sayMask(saying, Math.max(HGT * 0.07, 30), standsTo);
-  }
-  gl.activeTexture(gl.TEXTURE3);
-  gl.bindTexture(gl.TEXTURE_2D, sayTex);
-  gl.uniform1i(SHOW.uSay, 3);
-  gl.uniform3f(SHOW.uSayAt, sayT, SAY.fade, sayShow);
-  gl.uniform1f(SHOW.uSayGrain, SAY.grain);
-  gl.uniform3f(SHOW.uSky, W, HGT, t * LAST.drift);
-  gl.activeTexture(gl.TEXTURE0);
   const sunAt = SUN.map((v, k) => v + (SUN_END[k] - v) * tilt), sun = v3.mul(sunAt, 1 / v3.len(sunAt));
-  gl.uniform3f(SHOW.uSun, rc * sun[0] - rs * sun[1], rs * sun[0] + rc * sun[1], sun[2]);   // the light stays put as the world turns
+  gl.uniform3f(SHOW.uSun, rc * sun[0] - rs * sun[1], rs * sun[0] + rc * sun[1], sun[2]);   // the light goes round with the camera
   gl.uniform3f(SHOW.uSunSeen, cam[0] * sun[0] + cam[4] * sun[1] + cam[8] * sun[2],
     cam[1] * sun[0] + cam[5] * sun[1] + cam[9] * sun[2], cam[2] * sun[0] + cam[6] * sun[1] + cam[10] * sun[2]);
   const shadow = joints ? SHADOW * globePx[3] : 0;      // 11 — shadows come in with the globe
@@ -1622,7 +1563,6 @@ function render(t) {
 
   // 7 — the lockup comes up once everything is turning steadily
   lockup.style.opacity = smooth(phase(t, T_END, DUR.text)) * (1 - toWhite);
-  showSpot(t);
   const box = lockup.getBoundingClientRect();           // white lettering turns dark where the white has reached it
   const lx = (box.left + box.width / 2) / PIXEL, ly = HGT - (box.top + box.height / 2) / PIXEL;
   lockup.classList.toggle('on-white', Math.hypot(lx - globePx[0], ly - globePx[1]) > globePx[2]);
@@ -1633,115 +1573,18 @@ const params = new URLSearchParams(location.search);
 const LOOP = params.has('loop');
 const FREEZE = params.has('t') ? parseFloat(params.get('t')) : null;
 
-// 15 — turning the world. `roll` is how far round it is; it is pulled toward
-// `aim`, which a tap, a key, a drag or a scroll moves. Let go, it settles on a spot.
-const THING_KINDS = new Float32Array(8);
-SPOTS.forEach((sp, k) => { THING_KINDS[k] = THINGS[sp.thing] || 0; });
-const STEP = Math.PI * 2 / SPOTS.length;
-let t0 = null, tNow = 0, clock = 0;
-let spot = +(params.get('spot') || 0), roll = spot * STEP, aim = roll, turnVel = 0, turnClock = 0;
-let held = null;                                       // a finger or the mouse holding the world
-let wheeling = false, wheelAt = 0, wheelFrom = 0;      // a scroll under way, and the spot it started from
-let touched = false;                                   // whether it has been turned by hand
-const canTurn = () => tNow >= T_BACK + RETURN * 0.5;
-const perPx = () => SCROLL.gain * PIXEL * (UNIT / pxPerUnit) / GLOBE.r;        // radians the world turns per screen pixel
-// where it comes to rest, having started at spot `from` and got (or been thrown) to `at`
-const rest = (from, at) => {
-  const d = at / STEP - from;
-  return (from + (Math.abs(d) > SCROLL.catch ? Math.sign(d) * Math.max(1, Math.round(Math.abs(d))) : 0)) * STEP;
-};
-const settled = () => !held && !wheeling && Math.abs(roll - aim) < 0.07;
-function stepTurn() {
-  let dt = Math.min(0.1, Math.max(0, clock - turnClock));
-  turnClock = clock;
-  if (wheeling && clock - wheelAt > SCROLL.rest) { wheeling = false; aim = rest(wheelFrom, aim); }
-  if (!held) {
-    for (const w = SCROLL.pull; dt > 0; dt -= 0.01) {    // a spring with no bounce
-      const h = Math.min(dt, 0.01);
-      turnVel += (-w * w * (roll - aim) - 2 * w * turnVel) * h;
-      roll += turnVel * h;
-    }
-  }
-  spot = Math.round((held || wheeling ? roll : aim) / STEP);
-}
-
-let sayShow = 0, sayT = 0, sayClock = 0;               // 16: the sky message: its presence, and seconds since it began
-const spotEl = document.getElementById('spot');
-let shownSpot = -1;
-function showSpot(t) {
-  const here = ((spot % SPOTS.length) + SPOTS.length) % SPOTS.length, sp = SPOTS[here];
-  const ready = t >= T_BACK + RETURN * 0.8 && settled();
-  if (ready && shownSpot !== here) {                     // arrived somewhere new: say where
-    shownSpot = here;
-    spotEl.querySelector('.name').textContent = sp.name || '';
-    spotEl.querySelector('.note').textContent = sp.note || '';
-    const go = spotEl.querySelector('.go');
-    if (sp.href) go.setAttribute('href', sp.href); else go.removeAttribute('href');
-  }
-  const on = ready && shownSpot === here && !!sp.name;
-  spotEl.classList.toggle('on', on);
-  spotEl.style.opacity = on ? 1 : 0;
-  canvas.style.cursor = held ? 'grabbing' : canTurn() ? 'grab' : '';
-}
-
-const restart = () => {
-  t0 = null; spot = 0; roll = aim = turnVel = 0; held = null; wheeling = touched = false;
-  shownSpot = -1; sayShow = sayT = 0; reseed();
-};
-function advance(by = 1) {
-  if (tNow < T_BURST + BURST * 0.85) {                   // still in the opening: skip to the white, and so to the planet
-    if (FREEZE === null && tNow > 0.5) t0 = performance.now() - (T_BURST + BURST * 0.9) * 1000;
-    return;
-  }
-  if (!canTurn()) return;                                // not back yet
-  aim = (Math.round(aim / STEP) + by) * STEP; wheeling = false; touched = true;
-}
+let t0 = null, tNow = 0;
+let lastChase = [0, 0];                                // how far round the camera went last frame, and whether the chase is on
+const restart = () => { t0 = null; lastChase = [0, 0]; reseed(); };
 addEventListener('keydown', e => {
   if (e.key === 'r' || e.key === 'R') restart();
-  else if (e.code === 'Space' || e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); advance(); }
-  else if (e.key === 'ArrowLeft' && canTurn()) { e.preventDefault(); advance(-1); }
+  else if (e.code === 'Space' || e.key === 'ArrowRight' || e.key === 'Enter') {     // skip the opening: to the white, and so to the planet
+    e.preventDefault();
+    if (FREEZE === null && tNow > 0.5 && tNow < T_BURST + BURST * 0.85) t0 = performance.now() - (T_BURST + BURST * 0.9) * 1000;
+  }
 });
-
-// Dragging: the ground under the finger goes with it, sideways; a swipe up or
-// down rolls it too, as a page would scroll. Let go and it is thrown a little.
-canvas.addEventListener('pointerdown', e => {
-  if (!e.isPrimary || !canTurn()) return;
-  held = { x: e.clientX, y: e.clientY, roll, from: Math.round(aim / STEP), moved: false, at: performance.now() / 1000, v: 0 };
-  wheeling = false;
-  canvas.setPointerCapture(e.pointerId);
-});
-canvas.addEventListener('pointermove', e => {
-  if (!held || !e.isPrimary) return;
-  const dx = e.clientX - held.x, dy = e.clientY - held.y;
-  if (!held.moved && Math.hypot(dx, dy) < 6) return;     // not yet more than a tap
-  const now = performance.now() / 1000, to = held.roll + (dx - dy) * perPx();
-  held.v = 0.5 * held.v + 0.5 * (to - roll) / Math.max(now - held.at, 0.004);
-  held.at = now; held.moved = true;
-  roll = aim = to; turnVel = 0; touched = true;
-});
-const letGo = e => {
-  if (!held || !e.isPrimary) return;
-  const h = held;
-  held = null;
-  if (!h.moved) return;                                  // a tap does nothing
-  const v = performance.now() / 1000 - h.at > 0.12 ? 0 : h.v;                   // held still before letting go: no throw
-  aim = rest(h.from, roll + v * SCROLL.throw);
-  turnVel = v;
-};
-canvas.addEventListener('pointerup', letGo);
-canvas.addEventListener('pointercancel', letGo);
-// Scrolling: a wheel or two fingers on a trackpad roll it the same way.
-canvas.addEventListener('wheel', e => {
-  e.preventDefault();
-  if (!canTurn() || held) return;
-  if (!wheeling) { wheeling = true; wheelFrom = Math.round(aim / STEP); }
-  aim += (e.deltaY - e.deltaX) * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? HGT : 1) * perPx();
-  wheelAt = performance.now() / 1000; touched = true;
-}, { passive: false });
 
 function tick(now) {
-  clock = now / 1000;
-  stepTurn();
   if (FREEZE !== null) {
     render(tNow = FREEZE);
   } else {

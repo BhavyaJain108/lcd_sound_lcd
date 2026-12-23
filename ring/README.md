@@ -1,18 +1,17 @@
 # Ring
 
-A self-playing opening that ends on a small world the visitor can turn. Built from one sketch,
+A self-playing piece that ends with a figure running round a small world, the camera chasing it. Built from one sketch,
 `ring.png`, and two pages of handwritten instructions. No dependencies: one HTML file, plain WebGL2.
 
 Open `index.html` in a browser. It needs `figures.js` beside it and nothing else.
 
 | Input | What it does |
 | --- | --- |
-| Drag, swipe, scroll | After the opening: roll the world. The ground follows the finger sideways; a swipe up or down, or a wheel, rolls it too. Let go and it settles on the nearest spot. |
-| Space, right arrow | During the opening: skip to the end of it. After it: step to the next spot (left arrow: the one before). |
-| Tap, click | Nothing. |
+| Space, right arrow, Enter | During the opening: skip to the end of it. |
+| Tap, click, drag, scroll | Nothing. |
 | R | Replay from the start. |
 | `?loop` | Start over by itself after the last scene. |
-| `?t=<seconds>` | Freeze at that moment (the static keeps moving). Add `&spot=<n>` to see spot n, `&say=<seconds>` to see the sky message that far in. |
+| `?t=<seconds>` | Freeze at that moment (the static keeps moving). |
 
 ## Files
 
@@ -42,8 +41,8 @@ Times are in seconds from the start and come from the constants at the top of `i
 | 12 | 23.6 | The figure takes the pole, swings up level at its top and waves in and out of the screen. The camera rises to look down and the sun crosses over. |
 | 13 | 29.0 | The shadow glows white as the rest goes black, bursts toward the viewer, and everything fades to white. |
 | 14 | 33.2 | The planet, pole and flag come back, lower, with a breeze and clouds. |
-| 15 | after | The world can be dragged or scrolled round to the next spot. |
-| 16 | after | Over the flag, a message comes through in the sky, one sentence at a time. It goes when the world turns and returns with the flag. |
+| 15 | 39.8 | The figure gets off the flag (the mount in reverse), lands by the pole, turns and runs to the right. |
+| 16 | about 43 | As it leaves the right of the screen the camera goes after it round the planet and settles with it in the middle. It then runs for good; the bare pole comes round once a lap (about 13 s). |
 
 The moments after step 8 are not fixed numbers: when each head is caught depends on where it sits in the
 drawing, so `schedule()` works out everything after that once the crops are measured.
@@ -61,15 +60,14 @@ Each frame goes through these passes, all in `render(t)`:
      by row in `measureFigure` and turned into a lathe), and its reflection.
    - `CROP`: the eight ring figures, which are the crops themselves with a shallow relief made by blurring
      their ink (`reliefTexture`). The head is found as the smaller blob of ink (`findHead`).
-   - `FIGURE`: once the heads are absorbed, the central figure, the pole and anything standing on the other
-     spots. These are not meshes: each pixel's line of sight is walked until it meets one smooth surface
+   - `FIGURE`: once the heads are absorbed, the central figure and the pole. These are not meshes: each pixel's line of sight is walked until it meets one smooth surface
      blended round the rig's bones (`RIG_SDF`).
 3. **Halos** (`BLUR_FRAG`). The halo marks are blurred outward, the central one furthest.
 4. **The final pass** (`SHOW_FRAG`). The static, lit as a globe once it has condensed; white sky with
    clouds outside it; shadows on the globe, found by walking from each point of the globe toward the sun;
    the figures as dark liquid; the particle halos; and the ending (glow, burst, white, return).
 
-The lockup, the spot name and the tap hint are ordinary HTML over the canvas.
+The lockup is ordinary HTML over the canvas.
 
 ## The moving figure
 
@@ -79,27 +77,34 @@ The lockup, the spot name and the tap hint are ordinary HTML over the canvas.
   until it reaches. The wave and the later breeze are added there.
 - The flag poses were worked out from the mechanics of the move, not traced from video.
 
-## The world and its spots
+## The run and the chase
+
+- `runJoints(t)` takes over from `rigJoints(t)` at `T_RUN`. At that moment it gives `POSES.stand` exactly;
+  the run is blended in over `RUN.upTo` seconds while the figure turns to face the way it goes.
+- The legs are not keyed by angle. `footPath(p)` says where a foot is through the stride, in the hips'
+  frame: straight back along the ground for `RUN.stance` of the stride (so a planted foot does not slide;
+  `RUN_SPEED` follows from this), then round through the air by the points in `RUN.swing`. The knee is
+  found from the hip and the foot. `hipHeight(p)` is lowest mid-step and highest in the air.
+- The numbers follow published descriptions of running: a foot on the ground for about a third of the
+  stride, the knee bent about 25 degrees on landing and folded to about 90 or more in the swing, the hip
+  from a little behind the body to about 50 degrees in front.
+- It runs round the globe in the plane of the screen, `RUN.lane` nearer the viewer than the pole, so it
+  passes in front of the pole each lap.
+- The camera is `uRoll` in `sight()`: the eye walked round the globe's middle. In `render`, the chase block
+  finds where on the globe the middle and the right edge of the screen are, when the runner reaches the
+  edge, and from then lets the camera's lag die away (`CHASE.catch`), starting from rest.
+- While the camera travels the clouds slide back (`CHASE.sky`).
+
+## The world
 
 - `GLOBE` is the sphere (far bigger than the screen), `SUN` and `SUN_END` where the light starts and ends,
   `TILT_UP` / `TILT_OVER` how far the camera moves, `LAST` the settings of the last scene.
-- `SPOTS` lists the places on the globe, evenly spaced round the way it rolls. Spot 0 is the flag. Each
-  other spot has a `thing` (its shape, defined in `thing()` inside `RIG_SDF`), a `name`, a `note`, and an
-  optional `href` that makes an ENTER button appear.
-- A spot can also have `say`: a list of sentences that come through in the sky over it (spot 0 has one).
-  The words are drawn once into a mask the size of the screen (`sayMask()`); inside a letter the sky takes
-  the opposite of the cloud pattern there (`cloudAt()`, shared with the churn), so it stays in the sky's
-  range. Every line is spaced out between its words to the same width. The mask also records when each sentence
-  begins, so the sentences arrive in turn. `SAY` holds its size,
-  spacing and timing.
-- `roll` is how far round the world is. It is pulled by a spring toward `aim`, which drags, scrolls, taps
-  and keys move; `rest()` picks the spot it settles on.
-- Turning the world is done by walking the eye round the globe (`uRoll` in `sight()`), so the figure,
-  the things and their shadows all follow without anything else changing.
 
-**The four spots after the flag are stand-ins** (a ring, a cairn, a gate, a monolith, named 02 to 05).
-To make a spot real, edit its entry in `SPOTS`. To add a new shape, add a branch to `thing()` and a name
-to `THINGS`. Up to eight spots.
+## The words
+
+`POEM` in `index.html` holds the four sentences that used to come through in the sky over the flag. They
+are not shown now; they are kept for a typeface that is still to be made. The earlier version, which drew
+them as a mask in the clouds, is in the git history (commit "Ring: sky message spaced between words only").
 
 ## Where to change things
 
@@ -113,9 +118,9 @@ to `THINGS`. Up to eight spots.
 | The pole | `POLE` |
 | The globe, sun, shadows, camera | `GLOBE`, `SUN`, `SUN_END`, `SHADOW`, `TILT_UP`, `TILT_OVER` |
 | The last scene (height, clouds) | `LAST` |
-| The spots | `SPOTS`, `thing()` |
-| How dragging and scrolling feel | `SCROLL`, `stepTurn()`, the pointer and wheel handlers |
-| The message in the sky (words, size, spacing, how solid) | `say` in `SPOTS`, `SAY`, `sayMask()` |
+| Getting off the flag | `BREEZE`, `OFF`, the last entries of `TRACK` |
+| The run | `RUN`, `footPath()`, `hipHeight()`, `runJoints()` |
+| The chase | `CHASE`, the chase block in `render()` |
 
 ## Checking it
 
