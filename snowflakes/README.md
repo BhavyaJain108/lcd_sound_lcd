@@ -17,7 +17,7 @@ Open `index.html` in a browser. Nothing to install or build.
 | Input | What it does |
 |---|---|
 | Click / tap | Send energy in at that point |
-| Arrow keys | Steer: head left, right, up or down |
+| Arrow keys | Move while held (two at once for diagonals); the float then carries on that way |
 | `F` | Hold still / float on |
 | `M` or **State map** | Show every state, the energy it stores, and every transition |
 | `R` or **Restart** | Start again: a fresh reaction, already under way, somewhere else |

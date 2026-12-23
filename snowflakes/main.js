@@ -14,6 +14,7 @@
   const HEAD_START = 20;     // seconds the reaction has already been running when we jump in
   const WORLD = 2;           // the surface is this many screens across, and this many down
   const DRIFT = 2;           // how fast we float over it, spacings per second, zoomed right out
+  const PAN = 0.7;           // holding an arrow key moves this many screen-heights (shorter side) a second
   const OUT = 56;            // zoomed right out, the screen's shorter side shows this many spacings
   const IN = 14;             // and zoomed right in, this many
   // The surface: three quarters open water, the rest rock — fertile ground
@@ -37,6 +38,9 @@
   let view = null, cam = { x: 0, y: 0 }, heading = 0.3, course = 0.3, afloat = true, way = 0;
   // the zoom: 1 is right out. It eases towards zoomTo, about the point `pivot` on screen.
   let base = 0, zoom = 1, zoomTo = 1, pivot = { x: 0, y: 0 };
+  // the arrow keys held down, and how fast they are moving the camera, screen px a second
+  const held = new Set(), push = { x: 0, y: 0 };
+  const ARROWS = { arrowright: [1, 0], arrowleft: [-1, 0], arrowdown: [0, 1], arrowup: [0, -1] };
 
   function build() {
     view = Render.layout(OUT);                 // what the screen shows zoomed right out
@@ -71,6 +75,18 @@
     for (const [swing, every] of SWAY) a += swing * Math.sin(seconds * 6.283 / every + every);
     // the same pace across the screen whatever the zoom
     cam.x += Math.cos(a) * DRIFT / zoom * way * dt; cam.y += Math.sin(a) * DRIFT / zoom * way * dt;
+  }
+
+  // The arrow keys move the camera while they are held, at the same pace
+  // across the screen at any zoom, and the float then carries on that way.
+  function pan(dt) {
+    let x = 0, y = 0;
+    for (const key of held) { x += ARROWS[key][0]; y += ARROWS[key][1]; }
+    const length = Math.hypot(x, y), speed = PAN * Math.min(innerWidth, innerHeight);
+    if (length > 0) { x *= speed / length; y *= speed / length; course = heading = Math.atan2(y, x); }
+    const ease = 1 - Math.exp(-10 * dt);
+    push.x += (x - push.x) * ease; push.y += (y - push.y) * ease;
+    cam.x += push.x * dt / (base * zoom); cam.y += push.y * dt / (base * zoom);
   }
 
   // Zoom by `factor` about the point (x, y) on screen, no further than right in or right out.
@@ -115,6 +131,7 @@
     fps = fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
     if (sim) {
       if (!paused) advance(dt);
+      pan(dt);
       lens(dt);
       Render.draw(sim, seconds, !paused);
       if (!map.hidden) Render.drawMap(map, sim);
@@ -181,14 +198,14 @@
     else if (k === 'r') restart();
     else if (k === 'h') document.body.classList.toggle('bare');
     else if (k === 'f') afloat = !afloat;
-    else if (k.startsWith('arrow')) {
-      course = { arrowright: 0, arrowdown: Math.PI / 2, arrowleft: Math.PI, arrowup: -Math.PI / 2 }[k];
-      afloat = true; e.preventDefault();
-    }
+    else if (ARROWS[k]) { held.add(k); e.preventDefault(); }
     else if (k === 'd') Render.setStyle(Render.R.style === 'drawn' ? 'stylised' : 'drawn');
     else if (k === '=' || k === '+') zoomBy(1.3, innerWidth / 2, innerHeight / 2);
     else if (k === '-') zoomBy(1 / 1.3, innerWidth / 2, innerHeight / 2);
   });
+
+  addEventListener('keyup', e => held.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => held.clear());
 
   let resizeTimer = 0;
   addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(build, 160); });
