@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Snowflake chain reaction</title>
-<meta name="claude:search" content="A full-screen generative animation seen from a camera floating slowly over a surface of fine pixel static: open green water, and large ragged rock-like masses made of thousands of tiny snowflakes packed together. The reaction runs through the rock: energy makes snowflakes grow layers and shed them, patches change colour, and crystals pulse. Click anywhere to send in energy, steer with the arrow keys, and open the state map to see every state with the energy it stores. Light ripples over it as if through water; colours run from green, purple and yellow through pastels to white.">
+<meta name="claude:search" content="A full-screen generative animation seen from a camera floating slowly over a surface of fine pixel static: open green water, and large ragged rock-like masses made of thousands of tiny snowflakes packed together. The reaction runs through the rock: energy makes snowflakes grow layers and shed them, patches change colour, and crystals pulse. Click anywhere to send in energy, zoom with the scroll wheel or a pinch, steer with the arrow keys, and open the state map to see every state with the energy it stores. Light ripples over it as if through water; colours run from green, purple and yellow through pastels to white.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   /* One world, by choice: a full-bleed canvas, a quiet mono HUD in the corners. */
@@ -40,7 +40,7 @@
 <body>
 <canvas id="stage" aria-label="Snowflake chain reaction. Click to send energy in."></canvas>
 <canvas id="map" hidden aria-label="Map of every state and transition"></canvas>
-<div id="hint" class="hud">Click to send energy in · arrows steer · F holds still</div>
+<div id="hint" class="hud">Click to send energy in · scroll or pinch to zoom · arrows steer · F holds still</div>
 <div id="controls" class="hud">
   <button id="map-button" type="button" aria-pressed="false">State map</button>
   <button id="restart-button" type="button">Restart</button>

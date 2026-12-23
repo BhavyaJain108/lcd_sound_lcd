@@ -18,7 +18,9 @@
 // camera floats. The static is kept per screen pixel, so each frame it is
 // slid by however many whole pixels the surface moved underneath, and the
 // strip that comes into view is seeded fresh. The vessel wraps round, so the
-// camera can keep going for ever.
+// camera can keep going for ever. The camera can also ZOOM: the static is then
+// stretched or shrunk about the same point as everything else, and its churn
+// makes the stretched grains fine again within a moment.
 //
 // The layers come from shapes.js (the formalised drawings) or, on request,
 // from the hand-drawn cut-outs in layers.js.
@@ -31,7 +33,7 @@ const Render = (() => {
   const HOT_T = 4.5;          // temperature that reads as white-hot
   const SOFT = 0.16;          // softness of a layer's growing edge, in sprite half-sizes
   const BLUR = 1.2;           // extra softening of the weathered outline when it is drawn
-  const WATER_PX = 85;        // screen px per unit of the water's wave pattern
+  const WATER_SPAN = 4;       // spacings per unit of the water's wave pattern: the water is part of the surface, and zooms with it
   const FACETS = 4.5;         // facets across half a sprite
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
   const RGB = Shapes.RGB;
@@ -46,6 +48,7 @@ const Render = (() => {
     stage: null, gl: null, programs: null,
     field: null, fw: 0, fh: 0, flip: 0, frame: 0, flood: true,
     camPx: [0, 0], staticPx: [0, 0],    // the screen's top-left corner on the surface, in device px: now, and when the static last stepped
+    staticUnit: 0,                      // device px per spacing when the static last stepped
     visible: 0,                         // snowflakes drawn last frame
     cellsTex: null, cells: null, owner: null, ownerDist: null,
     style: 'stylised', layerTex: {}, radii: {}, thumbs: {},
@@ -106,7 +109,8 @@ const Render = (() => {
     precision highp float; precision highp int;
     uniform sampler2D uPrev, uCells;
     uniform ivec2 uSize, uGrid;
-    uniform ivec2 uShift;     // how far the surface slid under the screen since the last step, px
+    uniform float uScale;     // a pixel's place on screen a step ago is its place now (measured from the top-left,
+    uniform vec2 uOffset;     // downwards) times uScale plus uOffset: the camera has floated, and perhaps zoomed
     uniform vec2 uCam;        // where the screen's top-left corner is on the surface, px
     uniform float uCellPx, uStealRadius, uSmear, uReseed, uSteal;
     uniform uint uFrame;
@@ -126,7 +130,8 @@ const Render = (() => {
       ivec2 p = ivec2(gl_FragCoord.xy);
       uvec3 h = pcg(uvec3(p, uFrame));
       float u = float(h.x) / 4294967296.0;
-      ivec2 was = p + uShift;                // where this bit of the surface was on screen a frame ago
+      vec2 down = vec2(gl_FragCoord.x, float(uSize.y) - gl_FragCoord.y) * uScale + uOffset;
+      ivec2 was = ivec2(floor(vec2(down.x, float(uSize.y) - down.y)));   // where this bit of the surface was on screen a step ago
       bool fresh = any(lessThan(was, ivec2(0))) || any(greaterThanEqual(was, uSize));   // it has only just come into view
       if (u < uReseed || fresh) {
         vec2 q = gl_FragCoord.xy + inDisc(h.y, uSmear);   // smeared, so nothing has an edge
@@ -430,11 +435,15 @@ const Render = (() => {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sim.gw * 4, sim.gh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    R.staticPx = R.camPx; R.staticUnit = R.unit * R.dpr;
     flood();
   }
 
   // Re-seed every pixel on the next frame.
   function flood() { R.flood = true; }
+
+  // Zoom: make one spacing this many screen pixels.
+  function scale(unit) { R.unit = unit; }
 
   // Put the screen's top-left corner at (x, y) on the surface, in spacings.
   // It may be anywhere: the vessel wraps round. Snapped to whole pixels, so
@@ -547,7 +556,9 @@ const Render = (() => {
     gl.disable(gl.BLEND);
     gl.bindVertexArray(R.blank);
 
-    if (stepping || R.flood) {
+    // (the static must follow the camera even while everything else is paused)
+    const moved = R.camPx[0] !== R.staticPx[0] || R.camPx[1] !== R.staticPx[1] || R.unit * R.dpr !== R.staticUnit;
+    if (stepping || R.flood || moved) {
       tune(sim);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, R.cellsTex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sim.gw * 4, sim.gh, gl.RGBA, gl.UNSIGNED_BYTE, R.cells);
@@ -558,9 +569,11 @@ const Render = (() => {
       gl.uniform1i(u.uPrev, 0); gl.uniform1i(u.uCells, 1);
       gl.uniform2i(u.uSize, R.fw, R.fh); gl.uniform2i(u.uGrid, sim.gw, sim.gh);
       const cellPx = Sim.CELL * R.unit * R.dpr, wrap = (v, size) => v - Math.floor(v / size) * size;
-      gl.uniform2i(u.uShift, R.camPx[0] - R.staticPx[0], R.staticPx[1] - R.camPx[1]);   // the buffer's y runs upwards
+      const was = R.staticUnit / (R.unit * R.dpr);     // 1 unless the zoom changed
+      gl.uniform1f(u.uScale, was);
+      gl.uniform2f(u.uOffset, R.camPx[0] * was - R.staticPx[0], R.camPx[1] * was - R.staticPx[1]);
       gl.uniform2f(u.uCam, wrap(R.camPx[0], sim.gw * cellPx), wrap(R.camPx[1], sim.gh * cellPx));
-      R.staticPx = R.camPx;
+      R.staticPx = R.camPx; R.staticUnit = R.unit * R.dpr;
       gl.uniform1f(u.uCellPx, cellPx);
       gl.uniform1f(u.uStealRadius, Math.max(3, 0.16 * R.unit * R.dpr));
       gl.uniform1f(u.uSmear, 0.2 * R.unit * R.dpr);
@@ -585,7 +598,7 @@ const Render = (() => {
       gl.useProgram(P.flake.prog);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
       gl.uniform1i(u.uLayers, 0);
-      gl.uniform1f(u.uTime, seconds); gl.uniform1f(u.uWaterScale, 1 / (WATER_PX * R.dpr));
+      gl.uniform1f(u.uTime, seconds); gl.uniform1f(u.uWaterScale, 1 / (WATER_SPAN * R.unit * R.dpr));
       gl.uniform2f(u.uDrift, R.camPx[0], -R.camPx[1]);
       gl.uniform3fv(u.uDeep, Chem.LAYERS.flatMap(name => DEEP[name].map(c => c / 255 * GRAIN_DEPTH)));
       gl.uniform1ui(u.uFrame, R.frame);
@@ -704,5 +717,5 @@ const Render = (() => {
     return y;
   }
 
-  return { loadImages, init, layout, bind, flood, look, draw, drawMap, setStyle, toVessel, R };
+  return { loadImages, init, layout, bind, flood, scale, look, draw, drawMap, setStyle, toVessel, R };
 })();

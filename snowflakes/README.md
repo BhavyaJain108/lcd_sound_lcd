@@ -22,7 +22,8 @@ Open `index.html` in a browser. Nothing to install or build.
 | `M` or **State map** | Show every state, the energy it stores, and every transition |
 | `R` or **Restart** | Start again: a fresh reaction, already under way, somewhere else |
 | `Space` | Pause |
-| `+` / `-` | Zoom out / zoom in (a new surface each time) |
+| Scroll wheel / pinch | Zoom, about the cursor or the fingers. Right out is where it starts; right in is four times closer |
+| `+` / `-` | Zoom in / out, about the middle of the screen |
 | `D` | Switch between the formalised drawings and the hand-drawn originals |
 | `H` | Hide the text |
 
@@ -235,6 +236,11 @@ Named series of progression:
    that sways gently either side of its heading. A snowflake does not move on the
    surface; it crosses the screen only because the camera floats. The surface wraps
    round, so sooner or later you pass the same rock again, changed.
+
+Zooming stays on the same surface, and the point under the cursor stays put. The
+static is stretched or shrunk with everything else and its churn makes the grain
+fine again within a moment. The camera floats at the same pace across the screen
+at any zoom, and a click's energy covers about the same patch of screen.
 
 Everything is drawn in WebGL2. The static is kept per screen pixel, so each frame it
 is slid by however many whole pixels the surface moved under the camera, and the

@@ -13,7 +13,9 @@
   const TICK = 1 / 30;
   const HEAD_START = 20;     // seconds the reaction has already been running when we jump in
   const WORLD = 2;           // the surface is this many screens across, and this many down
-  const DRIFT = 2;           // how fast we float over it, spacings per second
+  const DRIFT = 2;           // how fast we float over it, spacings per second, zoomed right out
+  const OUT = 56;            // zoomed right out, the screen's shorter side shows this many spacings
+  const IN = 14;             // and zoomed right in, this many
   // The surface: three quarters open water, the rest rock — fertile ground
   // packed solid with snowflakes from the start, in masses tens of spacings
   // across with ragged edges, that hold together even where no energy reaches.
@@ -27,15 +29,18 @@
   const mapButton = document.getElementById('map-button');
   const restartButton = document.getElementById('restart-button');
 
-  let sim = null, density = 56, seed = (Date.now() % 100000) | 1;
+  let sim = null, seed = (Date.now() % 100000) | 1;
   let seconds = 0, owed = 0, last = 0, paused = false;
   let fps = 60;
   // the camera: its top-left corner on the surface, the way it is heading and
   // the way it has been told to head (radians, 0 = right), and how fast, 0..1
   let view = null, cam = { x: 0, y: 0 }, heading = 0.3, course = 0.3, afloat = true, way = 0;
+  // the zoom: 1 is right out. It eases towards zoomTo, about the point `pivot` on screen.
+  let base = 0, zoom = 1, zoomTo = 1, pivot = { x: 0, y: 0 };
 
   function build() {
-    view = Render.layout(density);
+    view = Render.layout(OUT);                 // what the screen shows zoomed right out
+    base = Render.R.unit; zoom = zoomTo = 1;
     sim = Sim.create(Math.round(view.width * WORLD), Math.round(view.height * WORLD), seed++, SURFACE);
     Render.bind(sim);
     dive();
@@ -49,9 +54,9 @@
     let best = -1;
     for (let k = 0; k < 12; k++) {
       const x = Math.random() * sim.width, y = Math.random() * sim.height, crowd = Sim.crowd(sim, x, y, reach);
-      if (crowd > best) { best = crowd; cam.x = x - view.width / 2; cam.y = y - view.height / 2; }
+      if (crowd > best) { best = crowd; cam.x = x - view.width / zoom / 2; cam.y = y - view.height / zoom / 2; }
     }
-    Sim.inject(sim, cam.x + view.width / 2, cam.y + view.height / 2, Sim.SPARK * 6, 5);
+    Sim.inject(sim, cam.x + view.width / zoom / 2, cam.y + view.height / zoom / 2, Sim.SPARK * 6, 5);
     Render.look(cam.x, cam.y);
     Render.flood();
     owed = 0;
@@ -64,7 +69,27 @@
     heading += turn * (1 - Math.exp(-0.6 * dt));
     let a = heading;
     for (const [swing, every] of SWAY) a += swing * Math.sin(seconds * 6.283 / every + every);
-    cam.x += Math.cos(a) * DRIFT * way * dt; cam.y += Math.sin(a) * DRIFT * way * dt;
+    // the same pace across the screen whatever the zoom
+    cam.x += Math.cos(a) * DRIFT / zoom * way * dt; cam.y += Math.sin(a) * DRIFT / zoom * way * dt;
+  }
+
+  // Zoom by `factor` about the point (x, y) on screen, no further than right in or right out.
+  function zoomBy(factor, x, y, atOnce = false) {
+    zoomTo = Math.min(OUT / IN, Math.max(1, zoomTo * factor));
+    pivot = { x, y };
+    if (atOnce) lens(1);
+  }
+
+  // Ease the zoom towards where it was sent, keeping the surface under the pivot where it is.
+  function lens(dt) {
+    const before = zoom;
+    zoom += (zoomTo - zoom) * (1 - Math.exp(-12 * dt));
+    if (Math.abs(zoomTo - zoom) < 1e-3 || dt >= 1) zoom = zoomTo;
+    if (zoom !== before) {
+      cam.x += pivot.x / (base * before) - pivot.x / (base * zoom);
+      cam.y += pivot.y / (base * before) - pivot.y / (base * zoom);
+      Render.scale(base * zoom);
+    }
     Render.look(cam.x, cam.y);
   }
 
@@ -75,7 +100,7 @@
 
   function sparkAt(x, y) {
     const [vx, vy] = Render.toVessel(x, y);
-    Sim.inject(sim, vx, vy, Sim.SPARK * 3, 3);
+    Sim.inject(sim, vx, vy, Sim.SPARK * 3 / zoom ** 1.5, 3 / zoom);   // about the same size on screen at any zoom
   }
 
   function advance(dt) {
@@ -90,6 +115,7 @@
     fps = fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
     if (sim) {
       if (!paused) advance(dt);
+      lens(dt);
       Render.draw(sim, seconds, !paused);
       if (!map.hidden) Render.drawMap(map, sim);
     }
@@ -115,7 +141,34 @@
     document.body.classList.toggle('mapping', !map.hidden);
   }
 
-  stage.addEventListener('pointerdown', e => { if (map.hidden) sparkAt(e.clientX, e.clientY); });
+  // A tap or click sends energy in; two fingers pinch to zoom; the wheel zooms about the cursor.
+  const fingers = new Map();
+  let pinched = false, spread = 0;
+  const fingerSpread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  stage.addEventListener('pointerdown', e => {
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size === 1) pinched = false;
+    if (fingers.size === 2) { pinched = true; spread = fingerSpread(); }
+  });
+  stage.addEventListener('pointermove', e => {
+    if (!fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size !== 2) return;
+    const [a, b] = [...fingers.values()], now = fingerSpread();
+    if (spread > 0 && now > 0) zoomBy(now / spread, (a.x + b.x) / 2, (a.y + b.y) / 2, true);
+    spread = now;
+  });
+  const lift = e => {
+    const lone = fingers.size === 1 && fingers.has(e.pointerId) && !pinched;
+    fingers.delete(e.pointerId);
+    if (lone && e.type === 'pointerup' && map.hidden) sparkAt(e.clientX, e.clientY);
+  };
+  stage.addEventListener('pointerup', lift);
+  stage.addEventListener('pointercancel', lift);
+  stage.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoomBy(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), e.clientX, e.clientY);
+  }, { passive: false });
   map.addEventListener('pointerdown', toggleMap);
   mapButton.addEventListener('click', toggleMap);
   restartButton.addEventListener('click', restart);
@@ -133,8 +186,8 @@
       afloat = true; e.preventDefault();
     }
     else if (k === 'd') Render.setStyle(Render.R.style === 'drawn' ? 'stylised' : 'drawn');
-    else if (k === '=' || k === '+') { density = Math.min(80, density + 6); build(); }
-    else if (k === '-') { density = Math.max(20, density - 6); build(); }
+    else if (k === '=' || k === '+') zoomBy(1.3, innerWidth / 2, innerHeight / 2);
+    else if (k === '-') zoomBy(1 / 1.3, innerWidth / 2, innerHeight / 2);
   });
 
   let resizeTimer = 0;
