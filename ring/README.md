@@ -150,12 +150,21 @@ and one that is on is bright static.
   - the planet is so small that its ground soon turns away from a lamp; `LAMP.wrap` lets the light a
     good way round the curve anyway, or the pool would be only a patch at the figure's feet.
 - The light goes round (`LAMP.beam`). The screens are treated as windows onto one ring of screen round the
-  figure. A band of light travels round that ring; a point of a face is bright only while the band is at
-  that point's place on the ring (worked out per pixel in the figure pass, `uBeam`), so the band is seen
-  crossing each screen and passing from one to the next. Each screen's light on the ground, its shadow of
-  the figure and its gleam on the body rise and fall as the band passes it, so they go round too.
-  `rate` is turns a second; every screen flashes once a turn, so keep it slow (flashes faster than about
-  three a second can trigger seizures in people with photosensitive epilepsy).
+  figure. A short chain of lights (`lights`, `gap` apart) races round that ring; a point of a face is
+  bright only while a light is at that point's place on the ring (worked out per pixel in the figure pass,
+  `uBeam`), so the lights are seen crossing each screen and passing from one to the next. Each screen's
+  light on the ground, its shadow of the figure and its gleam on the body rise and fall as the chain
+  passes it, so they go round too.
+- World and sky answer the screens. `blaze` in `render()` is how much of all the screens is alight: at 1
+  the sun's light on the ground is down by `LAMP.dusk` and the sky by `LAMP.sky`; at 0, when the chain is
+  round the open front and no screen shows it, it is full day again.
+- **Flashing.** `rate` is turns a second. At 1.5 the whole picture goes dark and light one and a half
+  times a second, and a point on a screen sees the three lights pass in about a tenth of a second (they
+  overlap, so between two of them a face only falls to about half, not to dark). Flashes of a
+  large part of the picture faster than about three a second can trigger seizures in people with
+  photosensitive epilepsy, so going faster, or making the lights narrower so they separate, is a risk to
+  take knowingly; a warning before it plays would be wise. A visitor whose device asks for reduced motion
+  gets `calm` turns a second instead.
 - Still to come: agreeing how this lighting should look, then putting the screens into the piece.
 
 ## The words

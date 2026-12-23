@@ -128,9 +128,11 @@
       The figure's one shadow from the sun gives way to several, one from
       each screen. The screens themselves never throw shadows (LAMP).
   19. The light goes round: the screens are windows onto one ring of screen
-      round the figure, and a band of light travels round it, so each
-      face flares as the band passes behind it, and the light on the
-      ground, the shadows and the gleam on the body go round with it. `?screens` shows
+      round the figure, and a short chain of lights races round it, so each
+      face flares as they pass behind it, and the light on the ground, the
+      shadows and the gleam on the body go round with them. World and sky
+      answer: darkest while the screens blaze, full day again in the beat
+      when the lights are round the open front and no screen shows them. `?screens` shows
       them: the whole placement, then each on its own (see SCREENS, STUDY).
 
   The words that used to come through in the sky over the flag are kept in
@@ -649,11 +651,11 @@ function runJoints(t, onTheSpot) {                  // onTheSpot: running, but g
 // sheet, `tag` how far above its middle its letter goes.
 // They are not in the piece yet: see STUDY.
 const SCREENS = {
-  A: { tag: 112, x: -150, z: 70,   at: 240, glow: 0.29, span: 360, rise: 22, from: 160 },
-  B: { tag: 132, x: -255, z: -60,  at: 232, glow: 0.33, span: 520, rise: 18, from: -12 },
-  C: { tag: 285, x: 0,    z: -300, at: 274, glow: 0.42, span: 800, rise: 30, from: -28 },
-  D: { tag: 34,  x: 96,   z: 50,   at: 262, glow: 0.08, span: 170, rise: 40, from: 28 },
-  E: { tag: 138, x: 190,  z: -60,  at: 258, glow: 0.29, span: 360, rise: 22, from: 8 }
+  A: { tag: 112, x: -150, z: 70,   at: 240, glow: 0.44, span: 360, rise: 22, from: 160 },
+  B: { tag: 132, x: -255, z: -60,  at: 232, glow: 0.50, span: 520, rise: 18, from: -12 },
+  C: { tag: 285, x: 0,    z: -300, at: 274, glow: 0.63, span: 800, rise: 30, from: -28 },
+  D: { tag: 34,  x: 96,   z: 50,   at: 262, glow: 0.12, span: 170, rise: 40, from: 28 },
+  E: { tag: 138, x: 190,  z: -60,  at: 258, glow: 0.44, span: 360, rise: 22, from: 8 }
 };
 // Each is upright to the planet where it is, not to the figure: its own up,
 // and so its cables, lie along the line out from the middle of the planet
@@ -669,18 +671,23 @@ const AIM = [0, 170, 0];                     // what they face: the middle of th
 const LAMP = { soft: 420 * 420,              // keeps a lamp's light from running away close to it (its size, squared)
                wrap: 0.85,                   // the planet is so small its ground soon turns away from a lamp: how far the light
                                              // is let round the curve all the same (0 = not at all)
-               dusk: 0.50,                   // how much of the day's light on the ground goes as they come on
-               sky: 0.20,                    // how much the sky dims then: a little; it stays light
+               dusk: 0.88,                   // how much of the day's light on the ground goes while the screens are at their brightest
+               sky: 0.60,                    // how much the sky dims then. With the light going round (19), world and sky answer the
+                                             // screens: darkest when the screens blaze, back to full day when the lights are
+                                             // round the open front and no screen has any to show
                edge: 9,                      // how sharp the shadows they throw are (the sun's is 14)
-               glare: 0.85,                  // how strongly a lit face's light spills over what is round it
-               gleam: [0.05, 0.44, 9],       // what of them shows on the figure's wet body: how much as soft light on the side
+               glare: 1.25,                  // how strongly a lit face's light spills over what is round it
+               gleam: [0.05, 0.50, 9],       // what of them shows on the figure's wet body: how much as soft light on the side
                                              // facing a screen, how much as that screen's reflection, and how tight the reflection is
                // 19 — the light goes round. The screens are windows onto one ring of screen round the figure, and a
-               // band of light travels round that ring: a face is bright only where the band is behind it just then.
-               beam: { rate: 0.7,            // turns a second (each screen flashes once a turn: keep this well under 3)
-                       rest: 0.13,           // how bright a face is while the band is elsewhere (1 = no band, all lit all the time)
-                       wide: 0.42 },         // how wide the band is, radians of the ring (as a bell: this is its spread)
-               shadow: 1.9,                  // how dark: a screen's shadow of the figure takes this times its `glow` off the ground there
+               // short chain of lights travels round that ring: a face is bright only where a light is behind it just then.
+               beam: { rate: 1.5,            // turns a second. Fast: see the note on flashing in README.md before going faster
+                       calm: 0.3,            // ... and for a visitor whose device asks for less motion
+                       lights: 3,            // how many lights in the chain
+                       gap: 0.60,            // how far apart they are, radians of the ring
+                       rest: 0.07,           // how bright a face is with no light behind it (1 = all lit all the time)
+                       wide: 0.25 },         // how wide each light is, radians of the ring (as a bell: this is its spread)
+               shadow: 1.3,                  // how dark: a screen's shadow of the figure takes this times its `glow` off the ground there
                wait: 1.5, rise: 1.8 };       // looking them over: seconds before they come on, and seconds it takes
 for (const sc of Object.values(SCREENS)) {
   const fi = sc.x / GLOBE.r, th = -sc.z / GLOBE.r;
@@ -1144,7 +1151,7 @@ uniform float uOpacity, uAbsorb;
 uniform float uPower;                                  // 18: how far the screens are switched on
 uniform vec4 uLamp[5];                                 //     each as a lamp: where its middle is, how strong
 uniform vec3 uLampFace[5];                             //     and the way it faces
-uniform vec3 uBeam;                                    // 19: where round the ring the band of light is, how bright a face is without it, its spread
+uniform vec4 uBeam;                                    // 19: where round the ring the first light of the chain is, how bright a face is without one, a light's spread, the gap between two
 out vec4 o;
 ${HASH}
 ${METAL}
@@ -1192,9 +1199,13 @@ void main() {
   if (sc.y < min(sc.x, min(figure, post))) {             // 17 — a screen's face: marked by carrying no halo; red is its tone
     float seam = 0.5 + 0.5 * smoothstep(0.5 * uMap.z, 1.7 * uMap.z, seamC(p));
     vec3 st = uStage * (p - uStageAt);                   // 19 — where this point of the face is round the ring
-    float off = atan(st.x, st.z) - uBeam.x;
-    off = atan(sin(off), cos(off));
-    float beam = uBeam.y + (1.0 - uBeam.y) * exp(-off * off / (uBeam.z * uBeam.z));
+    float lights = 0.0;
+    for (int k = 0; k < ${LAMP.beam.lights}; k++) {
+      float off = atan(st.x, st.z) - uBeam.x + uBeam.w * float(k);
+      off = atan(sin(off), cos(off));
+      lights += exp(-off * off / (uBeam.z * uBeam.z));
+    }
+    float beam = uBeam.y + (1.0 - uBeam.y) * min(lights, 1.0);
     float tone = mix(clamp(0.34 + 1.6 * lum, 0.0, 1.0) * seam, beam * (0.84 + 0.16 * seam), uPower);
     o = vec4(tone * a, 0.0, 0.0, a);
     return;
@@ -1806,13 +1817,21 @@ function render(t) {
   const turned = -gone, rc = Math.cos(turned), rs = Math.sin(turned);
   // 18 — the screens as lamps (only when they are there, and only the ones that are)
   const lamps = new Float32Array(20), faces = new Float32Array(15);
+  let ablaze = 0, could = 0;                                          // 19 — how much of all the screens is alight just now
   if (look) Object.entries(SCREENS).forEach(([id, sc], k) => {
-    let off = Math.atan2(sc.mid[0], sc.mid[2]) - look.beam;                      // 19 — a screen lights the world as the band passes it
-    off = Math.atan2(Math.sin(off), Math.cos(off));
-    const lit = LAMP.beam.rest + (1 - LAMP.beam.rest) * Math.exp(-off * off / (LAMP.beam.wide * LAMP.beam.wide + 0.2));   // (a screen is wide: a wider bell)
-    lamps.set([...fromStage(STAGE, sc.mid, STAGE.at), !look.id || look.id === id ? sc.lamp * lit : 0], k * 4);
+    let lights = 0;                                                   // a screen lights the world as the chain passes it
+    for (let n = 0; n < LAMP.beam.lights; n++) {
+      let off = Math.atan2(sc.mid[0], sc.mid[2]) - look.beam + LAMP.beam.gap * n;
+      off = Math.atan2(Math.sin(off), Math.cos(off));
+      lights += Math.exp(-off * off / (LAMP.beam.wide * LAMP.beam.wide + 0.2));   // (a screen is wide: a wider bell)
+    }
+    const there = !look.id || look.id === id ? 1 : 0;
+    lights = Math.min(lights, 1);
+    ablaze += sc.glow * lights * there; could += sc.glow * there;
+    lamps.set([...fromStage(STAGE, sc.mid, STAGE.at), sc.lamp * (LAMP.beam.rest + (1 - LAMP.beam.rest) * lights) * there], k * 4);
     faces.set(fromStage(STAGE, sc.rows[2]), k * 3);
   });
+  const blaze = could ? Math.pow(ablaze / could, 0.8) : 0;            // 0 with the lights round the open front, 1 with the screens at their brightest
   // the moving body, the pole and the globe, as both passes below need them
   const up = phase(t, T_POLE, POLE_RISE), poleTop = POLE.top * (0.3 * up + 0.7 * smooth(up));
   const joints = moving > 0 ? (look ? runJoints(T_RUN + 5 + clock, true) : t >= T_RUN ? runJoints(t) : rigJoints(t)).map(j => look && look.id ? [0, -9000, 0] : j).flat() : null;   // (a screen looked at on its own: no figure)
@@ -1844,7 +1863,7 @@ function render(t) {
     gl.uniform1f(FIGURE.uPower, look ? look.power : 0);
     gl.uniform4fv(FIGURE.uLamp, lamps);
     gl.uniform3fv(FIGURE.uLampFace, faces);
-    gl.uniform3f(FIGURE.uBeam, look ? look.beam : 0, LAMP.beam.rest, LAMP.beam.wide);
+    gl.uniform4f(FIGURE.uBeam, look ? look.beam : 0, LAMP.beam.rest, LAMP.beam.wide, LAMP.beam.gap);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, layer.msaa);
@@ -1902,7 +1921,7 @@ function render(t) {
   gl.uniform1f(SHOW.uPower, look ? look.power : 0);
   gl.uniform4fv(SHOW.uLamp, lamps);
   gl.uniform3fv(SHOW.uLampFace, faces);
-  gl.uniform4f(SHOW.uDusk, LAMP.dusk, LAMP.sky, LAMP.edge, LAMP.shadow);
+  gl.uniform4f(SHOW.uDusk, LAMP.dusk * blaze, LAMP.sky * blaze, LAMP.edge, LAMP.shadow);   // 19 — world and sky go down as the screens blaze
   gl.uniform1f(SHOW.uShadow, shadow);
   if (shadow > 0 || look) rigUniforms(SHOW);
 
@@ -1954,6 +1973,7 @@ let t0 = null, tNow = 0;
 // A tap goes on to the next.
 const STUDY = params.has('screens') || window.RING_STUDY === 'screens';
 const VIEWS = ['', 'A', 'B', 'C', 'D', 'E'], VIEW_FOR = 8;
+const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;   // the visitor's device asks for less motion: the lights go round slowly
 const TOUR = params.has('tour');                       // without it, it stays on the placement; with it, it goes round each screen too
 const STAGE = stageAt(RUN_FROM);                        // for now: set down where the figure stands at the top of the world
 let clock = 0, viewAt = +(params.get('screens') || 0) % VIEWS.length || 0, viewSince = 0;
@@ -1961,7 +1981,7 @@ const HOLD = params.has('hold') ? parseFloat(params.get('hold')) : null;      //
 function studyView() {
   const since = HOLD !== null ? HOLD : clock - viewSince, sway = Math.sin(since * 0.75), id = VIEWS[viewAt], sc = SCREENS[id];
   const power = smooth(clamp01((since - LAMP.wait) / LAMP.rise));               // 18 — a moment off, then they come on
-  const beam = params.has('beam') ? +params.get('beam') : Math.PI * 2 * LAMP.beam.rate * clock;   // 19 — where the band of light is (?beam=<radians> holds it)
+  const beam = params.has('beam') ? +params.get('beam') : Math.PI * 2 * (CALM ? LAMP.beam.calm : LAMP.beam.rate) * clock;   // 19 — where the chain of lights is (?beam=<radians> holds it)
   if (!sc)                                               // the whole placement, as the world's own camera sees it
     return { id, power, beam, pivot: [-20, 190, -70], span: [900, 640], cam: M.mul(M.rotX(TILT_UP * DEG), M.rotY((TILT_OVER + 9 * sway) * DEG)) };
   const [e, u, n] = sc.upright.map(v => fromStage(STAGE, v));       // upright as it is
