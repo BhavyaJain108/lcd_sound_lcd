@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring poem typeface</title>
-<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It types out a short four-sentence poem in white letters over a pale, flickering sky of static with slow darker clouds; each word, once typed, swells like balloons pressed together, its growth drawn as flickering static inside a black outline, every surface keeping its own black line where it presses against another, and each letter stopping once its outline is a fifth longer. The full alphabet and a two-word lockup follow. Switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short), and replay the typing. Also called a font specimen or lettering study.">
+<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It types out a short four-sentence poem in white letters over a pale, flickering sky of static with slow darker clouds; each word, once typed, swells like balloons pressed together: the corners of every letter stay put while its edges bow outward as black arcs, with flickering static filling what has grown. The full alphabet and a two-word lockup follow. Switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short), and replay the typing. Also called a font specimen or lettering study.">
 <style>
   /* One visual world: the sky of the Ring piece, a little dimmed, with white lettering laid on it.
      Layout: a single left-aligned column of set text; the two switches stay at the bottom edge. */
@@ -78,12 +78,11 @@
 const CAP = 48;                                   // the most a capital stands, CSS px; long words shrink the line to fit
 const TYPING = { rate: 13,                        // letters typed a second
                  wait: 0.35,                      // seconds a finished word stands before it starts to swell
-                 swell: 5,                        // seconds it takes to fill
-                 reach: 30,                       // how far its edges travel in all, grid units: enough to close the widest bay
-                 out: 3,                          // how far it may swell past its own box, grid units
+                 swell: 5,                        // seconds it takes to swell
+                 grow: 0.4,                       // an edge may get this much longer than the straight line between its corners
+                 out: 5,                          // how far a word may swell past its own box, grid units
                  seam: 1.2,                       // the hairline left clear between two surfaces pressed together, grid units wide
                  edge: 2,                         // the black line that is the balloon's surface, grid units wide
-                 grow: 0.2,                       // a letter stops swelling once its outline is this much longer than it began
                  fuzz: [0.25, 0.6],               // what has grown is static: share of it that is see-through, and how dark its darkest grain
                  flicker: 80,                     // milliseconds between one grain of static and the next
                  gap: 0.6 };                      // seconds between one sentence and the next
@@ -111,93 +110,82 @@ function setAll() {
 for (const b of document.querySelectorAll('.pick button[data-key]')) b.addEventListener('click', () => { state[b.dataset.key] = b.dataset.value; setAll(); });
 document.getElementById('replay').addEventListener('click', () => { setAll(); scrollTo({ top: 0, behavior: still.matches ? 'auto' : 'smooth' }); });
 
-// A typed word swells like balloons cut by the screen: every edge moves outward together, rounding as it goes,
-// into the openings inside the letters and between them. A surface cannot pass through another one, its own
-// included: where two meet they press together and a crease stays, so no letter fuses with itself or its
-// neighbour. The creases lie where the room is as far from one wall as from the wall facing it. The word may
-// pass its own box only a little. The letter itself stays white; what has grown round it is flickering static,
-// and the surface is drawn black, so the growth can be told from the letter.
-// The surface only ever gets longer. Where two stretches of it meet, each stops and keeps its own black line,
-// with a hairline between them; and where it is pushed into a corner or a closing counter it folds, the fold
-// being two more stretches pressed together. So the creases are every line along which the room is equally
-// far from two walls, corners' bisectors included, and each is drawn double.
-// Each letter is its own balloon and may only stretch so far: its outline is measured as it swells, and it
-// stops once that is `grow` longer than it began, however much room is left.
+// A typed word swells like balloons cut by the screen. Every corner of every letter stays where it is. Each
+// straight edge between two corners bows outward into an arc of a circle through them, and all the edges
+// lengthen in step, up to `grow` longer than they began. An edge cannot pass through another: where two meet
+// they press together, each keeps its own black line, and a hairline stays between them. The word may bow
+// past its own box only a little. The letter itself stays white; what has grown is flickering static.
+//
+// For every pixel: which edge's arc gets there first, and how bowed that arc is when it does (its rise over
+// its span). The lines along which that edge changes are where two arcs meet.
+let most = 0.5;                                   // rise over span of an arc `grow` longer than its chord (half-angle a: a / sin a = 1 + grow)
+{ let lo = 1e-3, hi = Math.PI / 2 - 1e-3;
+  for (let i = 0; i < 40; i++) { const a = (lo + hi) / 2; if (a / Math.sin(a) < 1 + TYPING.grow) lo = a; else hi = a; }
+  most = Math.tan(lo / 2) / 2; }
 function swelling(w, laid) {
   const unit = Math.min(laid.ux, laid.uy), out = TYPING.out * unit, m = Math.ceil(out) + 2;
   const W = w.x1 - w.x0 + 2 * m, H = w.y1 - w.y0 + 2 * m + laid.tail, N = W * H;
   const off = document.createElement('canvas'); off.width = W; off.height = H;
   const ox = off.getContext('2d', { willReadFrequently: true });
-  // every letter on its own: how far each pixel is from it, and so which letter each pixel is nearest
-  const base = new Uint8Array(N), dist = new Float32Array(N).fill(1e9), near = new Uint8Array(N), n = w.glyphs.length;
-  w.glyphs.forEach((g, k) => {
-    const x0 = k > 0 ? w.glyphs[k - 1].X - w.x0 + m : 0, x1 = k + 2 < n ? w.glyphs[k + 2].X - w.x0 + m : W, sw = x1 - x0;
-    ox.clearRect(0, 0, W, H);
-    laid.paint(ox, g, m - w.x0, m - w.y0);
-    const px = ox.getImageData(x0, 0, sw, H).data, mask = new Uint8Array(sw * H);
-    for (let y = 0, j = 0; y < H; y++) for (let x = 0, i = y * W + x0; x < sw; x++, i++, j++) {
-      const a = px[j * 4 + 3];
-      if (a > base[i]) base[i] = a;
-      mask[j] = a > 127 ? 1 : 0;
+  for (const g of w.glyphs) laid.paint(ox, g, m - w.x0, m - w.y0);
+  const px = ox.getImageData(0, 0, W, H).data, base = new Uint8Array(N);
+  for (let i = 0; i < N; i++) base[i] = px[i * 4 + 3];
+  const first = new Float32Array(N).fill(Infinity), which = new Int32Array(N).fill(-1), U = new Float32Array(N), V = new Float32Array(N);
+  const span = [];                                // each edge's length
+  for (const g of w.glyphs) for (const [x0, y0, x1, y1, ox_, oy_] of TYPE.outline(g.c, state.shape)) {
+    const gx = g.X - w.x0 + m, gy = g.Y - w.y0 + m;
+    const ax = gx + Math.round(x0 * laid.ux), ay = gy + Math.round(y0 * laid.uy), bx = gx + Math.round(x1 * laid.ux), by = gy + Math.round(y1 * laid.uy);
+    const c = Math.hypot(bx - ax, by - ay);
+    if (c < 1) continue;
+    const tx = (bx - ax) / c, ty = (by - ay) / c, way = (-ty * ox_ + tx * oy_) < 0 ? -1 : 1, nx = -ty * way, ny = tx * way;
+    const far = most * c + 1.5, id = span.length, cx = (ax + bx) / 2, cy = (ay + by) / 2, q = c * c / 4;
+    span.push(c);
+    const X0 = Math.max(0, Math.floor(Math.min(ax, bx, ax + nx * far, bx + nx * far))), X1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, ax + nx * far, bx + nx * far)));
+    const Y0 = Math.max(0, Math.floor(Math.min(ay, by, ay + ny * far, by + ny * far))), Y1 = Math.min(H - 1, Math.ceil(Math.max(ay, by, ay + ny * far, by + ny * far)));
+    for (let y = Y0; y <= Y1; y++) for (let x = X0, i = y * W + X0; x <= X1; x++, i++) {
+      if (base[i] >= 128) continue;
+      const rx = x + 0.5 - cx, ry = y + 0.5 - cy, u = rx * tx + ry * ty, v = rx * nx + ry * ny;
+      if (v <= 0 || Math.abs(u) >= c / 2) continue;
+      const k = (q - u * u - v * v) / (2 * v), R = Math.sqrt(q + k * k), rise = (k >= 0 ? q / (R + k) : R - k) / c;      // the arc through both corners and here
+      if (rise < first[i] && rise <= most + 1.5 / c) { first[i] = rise; which[i] = id; U[i] = u; V[i] = v; }
     }
-    const d = TYPE.distance(mask, sw, H);
-    for (let y = 0, j = 0; y < H; y++) for (let x = 0, i = y * W + x0; x < sw; x++, i++, j++) if (d[j] < dist[i]) { dist[i] = d[j]; near[i] = k; }
-  });
-  // where facing walls are equally far, the distance stops rising: its slope, 1 everywhere else, falls toward 0
+  }
   const ridge = new Uint8Array(N);
-  for (let y = 1; y < H - 1; y++) for (let x = 1, i = y * W + 1; x < W - 1; x++, i++) {
-    if (dist[i] < 1) continue;
-    const gx = (dist[i + 1] - dist[i - 1]) / 2, gy = (dist[i + W] - dist[i - W]) / 2;
-    if (gx * gx + gy * gy < 0.62) ridge[i] = 1;      // down to walls at a right angle, whose slope is 0.71
+  for (let y = 0; y < H - 1; y++) for (let x = 0, i = y * W; x < W - 1; x++, i++) {
+    if (which[i] < 0) continue;
+    if ((which[i + 1] >= 0 && which[i + 1] !== which[i]) || (which[i + W] >= 0 && which[i + W] !== which[i])) ridge[i] = 1;
   }
   const half = Math.max(0.5, TYPING.seam * unit / 2 - 0.5), crease = TYPE.distance(ridge, W, H);
-  const bx = W - m - 1, by = m + (w.y1 - w.y0) - 1, edge = Math.max(2, TYPING.edge * unit);
-  // how long each letter's outline is at each stage of the swell: the black line's area over its width
-  const STEPS = 40, reach = TYPING.reach * Math.max(laid.ux, laid.uy), long = new Float32Array(n * (STEPS + 1));
-  const at = q => q === 0 ? edge : edge + (reach - edge) * q / STEPS;        // stage 0: the outline as it starts
-  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
-    if (base[i] >= 128) continue;
-    const fx = Math.max(m - x, x - bx, 0), fy = Math.max(m - y, y - by, 0), wall = Math.sqrt(fx * fx + fy * fy), fold = crease[i] - half + 0.5;
-    for (let q = 0; q <= STEPS; q++) {
-      const r = at(q), in1 = Math.min(r - dist[i] + 1, Math.min(r, out) - wall + 0.5, fold);
-      if (in1 > 0 && in1 < edge) long[near[i] * (STEPS + 1) + q]++;
-    }
-  }
-  const cap = new Float32Array(n).fill(reach);
-  for (let k = 0; k < n; k++) {
-    const most = long[k * (STEPS + 1)] * (1 + TYPING.grow);
-    for (let q = 1; q <= STEPS; q++) {
-      const now = long[k * (STEPS + 1) + q];
-      if (now > most) {
-        const was = long[k * (STEPS + 1) + q - 1];
-        cap[k] = at(q - 1) + (at(q) - at(q - 1)) * Math.max(0, most - was) / Math.max(1, now - was);
-        break;
-      }
-    }
-  }
-  const img = new ImageData(W, H);
-  return { x: w.x0 - m, y: w.y0 - m, W, H, m, out, edge, base, dist, near, cap, crease, half, img, bx, by };
+  return { x: w.x0 - m, y: w.y0 - m, W, H, m, out, edge: Math.max(2, TYPING.edge * unit), base, which, U, V, span, crease, half,
+           R: new Float32Array(span.length), K: new Float32Array(span.length), img: new ImageData(W, H), bx: W - m - 1, by: m + (w.y1 - w.y0) - 1 };
 }
-function swell(cx, s, r, tick) {                  // r: how far the edges have moved, canvas px
-  const { W, H, m, out, edge, base, dist, near, cap, crease, half, img, bx, by } = s, d = img.data;
+function swell(cx, s, rise, tick) {               // rise: how bowed every edge is, rise over span
+  const { W, H, m, out, edge, base, which, U, V, span, crease, half, R, K, img, bx, by } = s, d = img.data;
   const cell = Math.max(1, Math.round(Math.min(devicePixelRatio || 1, 3)));
   const [clear, dark] = TYPING.fuzz;
+  for (let e = 0; e < span.length; e++) {         // each edge's arc now: its radius, and how far below the edge its centre is
+    const c = span[e], h = Math.max(1e-4, rise) * c;
+    R[e] = (c * c / 4 + h * h) / (2 * h); K[e] = R[e] - h;
+  }
   for (let y = 0, i = 0; y < H; y++) {
     const oy = Math.max(m - y, y - by, 0), cy = Math.imul((y / cell) | 0, 668265263) ^ Math.imul(tick, 974634777);
     for (let x = 0; x < W; x++, i++) {
       let a = base[i], v = 255;
       if (a < 128) {
-        const ox = Math.max(m - x, x - bx, 0);
-        const mine = Math.min(r, cap[near[i]]);                                            // this letter's own swell
-        const in1 = Math.min(mine - dist[i] + 1, Math.min(mine, out) - Math.sqrt(ox * ox + oy * oy) + 0.5, crease[i] - half + 0.5);    // how far inside the surface, px
-        if (in1 > 0) {
-          if (in1 < edge) { v = 0; a = 255 * Math.min(1, in1); }                           // the surface: black
-          else {                                                                           // grown: static
-            let h = Math.imul((x / cell) | 0, 374761393) ^ cy;
-            h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
-            const n = (h & 1023) / 1023, n2 = ((h >>> 10) & 1023) / 1023;
-            a = n < clear ? 0 : 255;
-            v = 255 * (dark + (1 - dark) * n2);
+        a = 0;
+        const e = which[i];
+        if (e >= 0) {
+          const ox = Math.max(m - x, x - bx, 0), up = V[i] + K[e];
+          const in1 = Math.min(R[e] - Math.sqrt(U[i] * U[i] + up * up) + 0.5, out - Math.sqrt(ox * ox + oy * oy) + 0.5, crease[i] - half + 0.5);    // how far inside the surface, px
+          if (in1 > 0) {
+            if (in1 < edge) { v = 0; a = 255 * Math.min(1, in1); }                         // the surface: black
+            else {                                                                         // grown: static
+              let h = Math.imul((x / cell) | 0, 374761393) ^ cy;
+              h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+              const n = (h & 1023) / 1023, n2 = ((h >>> 10) & 1023) / 1023;
+              a = n < clear ? 0 : 255;
+              v = 255 * (dark + (1 - dark) * n2);
+            }
           }
         }
       } else a = 255;
@@ -217,7 +205,7 @@ function type(now) {
       return;
     }
     if (!seen) return;
-    const t = (now - L.t0) / 1000, { laid, cx } = L, reach = TYPING.reach * Math.max(laid.ux, laid.uy);
+    const t = (now - L.t0) / 1000, { laid, cx } = L;
     for (const w of laid.words) {
       const into = (t - w.end - TYPING.wait) / TYPING.swell;
       if (into <= 0) {
@@ -227,7 +215,7 @@ function type(now) {
       } else if (into < 1 || w.tick !== tick) {     // still swelling, or full and due its next grain of static
         w.s = w.s || swelling(w, laid);
         const e = Math.min(1, into);
-        swell(cx, w.s, reach * e * e * (3 - 2 * e), tick);
+        swell(cx, w.s, most * e * e * (3 - 2 * e), tick);
         w.tick = tick;
       }
     }

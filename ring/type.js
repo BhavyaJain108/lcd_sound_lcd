@@ -22,8 +22,12 @@
   word and letter landed, and a paint() that draws one letter, so a page can
   type the text out and work on it word by word.
 
-  TYPE.distance(mask, w, h) gives, for every pixel, how far the nearest inked
-  pixel is: what a word needs to swell like a balloon cut by the screen.
+  TYPE.distance(mask, w, h) gives, for every pixel, how far the nearest marked
+  pixel is.
+
+  TYPE.outline(letter, shape) gives the letter's true outline as straight edges
+  between its corner points, each with the side the open air is on: what a word
+  needs to swell like a balloon cut by the screen.
 */
 const TYPE = (() => {
   const H = 48, GAP = 6, SPACE = 24, LINE = 1.25;      // box height; between letters; between words; line pitch, in cap heights
@@ -176,5 +180,60 @@ const TYPE = (() => {
     return out;
   }
 
-  return { set, distance, glyphs: Object.keys(G) };
+  // A letter's outline: [[x0, y0, x1, y1, nx, ny], ...] in grid units, (nx, ny) pointing away from the ink.
+  // The block and its cuts are several polygons; an edge of any of them is outline only where it has ink
+  // on exactly one side, so each is split where the others touch or cross it and every piece is tested.
+  const outlines = {};
+  function outline(c, shape) {
+    const key = shape + c;
+    if (outlines[key]) return outlines[key];
+    const g = G[c], alt = shape === 'cut' && g.cut || {};
+    const outs = alt.out || g.out || [r(0, 0, g.w, H)], cuts = alt.cuts || g.cuts || [];
+    const inside = (poly, x, y) => {
+      let hit = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, yi] = poly[i], [xj, yj] = poly[j];
+        if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) hit = !hit;
+      }
+      return hit;
+    };
+    const ink = (x, y) => outs.some(p => inside(p, x, y)) && !cuts.some(p => inside(p, x, y));
+    const segs = [];
+    for (const poly of [...outs, ...cuts]) poly.forEach((a, i) => segs.push([a, poly[(i + 1) % poly.length]]));
+    const found = [], seen = new Set();
+    for (const [a, b] of segs) {
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy), cutsAt = [0, 1];
+      for (const [p, q] of segs) {
+        const ex = q[0] - p[0], ey = q[1] - p[1], den = dx * ey - dy * ex;
+        if (Math.abs(den) > 1e-9) {                        // they cross, or one ends on the other
+          const t = ((p[0] - a[0]) * ey - (p[1] - a[1]) * ex) / den, u = ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / den;
+          if (t > 1e-6 && t < 1 - 1e-6 && u > -1e-6 && u < 1 + 1e-6) cutsAt.push(t);
+        } else if (Math.abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) < 1e-9) {      // they lie along each other
+          for (const e of [p, q]) { const t = ((e[0] - a[0]) * dx + (e[1] - a[1]) * dy) / (len * len); if (t > 1e-6 && t < 1 - 1e-6) cutsAt.push(t); }
+        }
+      }
+      cutsAt.sort((x, y) => x - y);
+      const nx = dy / len, ny = -dx / len;
+      let run = null;                                       // pieces in a row that are outline, facing the same way, are one edge
+      for (let i = 0; i + 1 < cutsAt.length; i++) {
+        const t0 = cutsAt[i], t1 = cutsAt[i + 1];
+        if (t1 - t0 < 1e-6) continue;
+        const mx = a[0] + dx * (t0 + t1) / 2, my = a[1] + dy * (t0 + t1) / 2;
+        const one = ink(mx + nx * 0.2, my + ny * 0.2), other = ink(mx - nx * 0.2, my - ny * 0.2);
+        const side = one === other ? 0 : one ? -1 : 1;      // which way the open air is
+        if (run && side && run.side === side) run.t1 = t1;
+        else { if (run) found.push(run); run = side ? { t0, t1, side } : null; }
+      }
+      if (run) found.push(run);
+      while (found.length && !Array.isArray(found[found.length - 1])) {
+        const k = found.findIndex(f => !Array.isArray(f)), f = found[k];
+        const edge = [a[0] + dx * f.t0, a[1] + dy * f.t0, a[0] + dx * f.t1, a[1] + dy * f.t1, nx * f.side, ny * f.side];
+        const name = edge.slice(0, 4).map(v => v.toFixed(3)).join(), back = [edge[2], edge[3], edge[0], edge[1]].map(v => v.toFixed(3)).join();
+        if (seen.has(name) || seen.has(back)) found.splice(k, 1); else { seen.add(name); found[k] = edge; }
+      }
+    }
+    return outlines[key] = found;
+  }
+
+  return { set, distance, outline, glyphs: Object.keys(G) };
 })();

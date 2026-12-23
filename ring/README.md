@@ -262,14 +262,11 @@ set in, on the piece's sky (dimmed a little so white lettering shows).
   shape and proportion. Capitals stand 48 px at most on a 60 px line and shrink
   so the longest word fits the column.
 - The poem types itself out a sentence at a time as it comes into view. A word
-  that has been typed swells like a balloon cut by the screen: its edges move
-  outward together (`TYPE.distance` gives how far each pixel is from the ink)
-  into its openings. Surfaces never pass through each other: where two meet a
-  crease stays (found where the distance to the ink stops rising), so no letter
-  fuses with itself or its neighbour. The letter stays white, what has grown
-  is flickering static, and the surface is black. Its length never shrinks:
-  surfaces that meet each keep their own line, and a surface pushed into a
-  corner or a closing counter folds along the bisector. Each letter is its own
-  balloon and stops once its outline is `TYPING.grow` (20%) longer than it began. `TYPING` in `type.html` holds the typing
-  rate, the wait, how long the swell takes, how far it goes and the crease's width.
+  that has been typed swells like balloons cut by the screen. Every corner of
+  every letter stays where it is (`TYPE.outline` gives the edges between
+  corners); each edge bows outward into an arc through its two corners, all in
+  step, up to `TYPING.grow` (40%) longer than the straight edge. Edges never pass
+  through each other: where two meet, each keeps its own black line with a
+  hairline between. The letter stays white and what has grown is flickering
+  static. `TYPING` in `type.html` holds the rates and widths.
 - Not yet used by `index.html`.
