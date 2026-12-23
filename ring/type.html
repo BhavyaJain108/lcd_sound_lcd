@@ -76,14 +76,13 @@ const TYPING = { rate: 13,                        // letters typed a second
 // out at points a `step` apart and joined up. And a noisy one: each point's height is the sine times a random
 // size, plus a random push, and some points spike. It does not travel. Every point stays where it is and
 // its height swells and sinks, each at its own rate, so the whole line flashes up and dies down unevenly.
-const WAVE = { step: 1.1,                         // length of one straight stretch, grid units
-               length: 4.4,                       // the sine's wavelength, grid units
-               height: 8.5,                       // a usual peak, grid units
+const WAVE = { step: 2.5,                         // length of one straight stretch, grid units
+               length: 11,                        // the sine's wavelength, grid units
+               height: 4.5,                       // a usual peak, grid units
                size: [0.2, 1.6],                  // each peak is the sine times a random size between these
                push: 0.9,                         // and is knocked up or down at random by as much as this (1 = a usual peak)
                spike: [0.16, 2.4],                // share of points that spike, and how many times taller
-               most: 2.4,                         // no point goes further than this many usual peaks
-               fuzz: 7,                           // the border is not a clean line: grains of it are thrown this far either side, grid units
+               most: 3,                           // no point goes further than this many usual peaks
                pulse: [1.5, 5],                   // each point swells and sinks between this many times a second
                low: 0.08,                         // how much of its height a point keeps at its lowest
                shared: 0.7 };                     // the wave on a boundary two surfaces share, against the wave on a free one
@@ -124,7 +123,7 @@ function setAll() {
     let laid = TYPE.set(c, c.dataset.text, how);
     if (!live) continue;
     // room all round for the swell and its wave, which reach well past the letters: laid out once to learn the size, then again with the margin
-    const room = (TYPING.out + WAVE.most * WAVE.height + WAVE.fuzz) * Math.min(laid.ux, laid.uy) / Math.min(devicePixelRatio || 1, 2);
+    const room = (TYPING.out + WAVE.most * WAVE.height) * Math.min(laid.ux, laid.uy) / Math.min(devicePixelRatio || 1, 2);
     laid = TYPE.set(c, c.dataset.text, { ...how, inset: Math.ceil(room) + 4 });
     let n = 0;
     for (const w of laid.words) { w.at = n / TYPING.rate; n += w.glyphs.length + 1; w.end = (n - 2) / TYPING.rate; }
@@ -152,7 +151,7 @@ let most = 0.5;                                   // rise over span of an arc `g
   for (let i = 0; i < 40; i++) { const a = (lo + hi) / 2; if (a / Math.sin(a) < 1 + TYPING.grow) lo = a; else hi = a; }
   most = Math.tan(lo / 2) / 2; }
 function swelling(w, laid) {
-  const unit = Math.min(laid.ux, laid.uy), out = TYPING.out * unit, leap = (WAVE.most * WAVE.height + WAVE.fuzz) * unit, m = Math.ceil(out + leap) + 2;
+  const unit = Math.min(laid.ux, laid.uy), out = TYPING.out * unit, leap = WAVE.most * WAVE.height * unit, m = Math.ceil(out + leap) + 2;
   const W = w.x1 - w.x0 + 2 * m, H = w.y1 - w.y0 + 2 * m + laid.tail, N = W * H;
   const off = document.createElement('canvas'); off.width = W; off.height = H;
   const ox = off.getContext('2d', { willReadFrequently: true });
@@ -222,7 +221,6 @@ function swell(s, rise, time) {                   // rise: how bowed every edge 
   const { W, H, m, out, base, which, U, V, span, pair, side, along, half, R, K, img, bx, by } = s, d = img.data;
   const live = Math.min(1, rise / (0.15 * most));          // the wave comes up as the swell starts
   const st = WAVE.step * s.unit, tall = WAVE.height * s.unit * live, soft = 2 * s.unit, points = [], between = [];
-  const fuzz = WAVE.fuzz * s.unit * live, cell = Math.max(1, Math.round(Math.min(devicePixelRatio || 1, 2))), flick = Math.floor(time * 30);
   for (let e = 0; e < span.length; e++) {         // each edge's arc now: its radius, and how far below the edge its centre is
     const c = span[e], h = Math.max(1e-4, rise) * c;
     R[e] = (c * c / 4 + h * h) / (2 * h); K[e] = R[e] - h;
@@ -231,7 +229,7 @@ function swell(s, rise, time) {                   // rise: how bowed every edge 
     points.push(p); between.push(q);
   }
   for (let y = 0, i = 0; y < H; y++) {
-    const oy = Math.max(m - y, y - by, 0), gy = Math.imul((y / cell) | 0, 668265263) ^ Math.imul(flick, 974634777);
+    const oy = Math.max(m - y, y - by, 0);
     for (let x = 0; x < W; x++, i++) {
       let a = base[i];
       if (a < 128) {
@@ -250,13 +248,7 @@ function swell(s, rise, time) {                   // rise: how bowed every edge 
             fold = Math.abs(side[i] - (q[kb] + (q[kb + 1] - q[kb]) * (bt - kb)) * touch) - half + 0.5;      // the one line between them, wandering
           }
           const in1 = Math.min(front + 0.5 + crackle * (1 - touch), fold);
-          if (in1 >= fuzz) a = 255;                                                        // grown: white, like the letter
-          else if (in1 > -fuzz) {                                                          // near the border: grains, thick close to it and thinning away
-            let h = Math.imul((x / cell) | 0, 374761393) ^ gy;
-            h = Math.imul(h ^ (h >>> 13), 1274126177);
-            const n = ((h ^ (h >>> 16)) & 65535) / 32767.5 - 1;
-            if (in1 + n * Math.abs(n) * fuzz > 0) a = 255;
-          }
+          if (in1 > 0) a = 255 * Math.min(1, in1);                                         // grown: white, like the letter
         }
       } else a = 255;
       const j = i * 4;
