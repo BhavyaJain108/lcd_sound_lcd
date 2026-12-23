@@ -294,6 +294,25 @@ clump shifts gently rather than sweeping. Layers
 come and go through a soft edge that travels outwards or inwards. Crystals are not
 outlined; they show only as the static around them pulsing paler.
 
+## What is in the world
+
+Each of these is one file in `features/`, listed on screen with `L` or the Features
+button, where it can be switched off or moved up and down the drawing order.
+
+| Feature | Key | What it adds |
+|---|---|---|
+| `ground`, `edges` | | The height of the ground, and the lit and shaded edges between its levels |
+| `shadows` | | The shadow each tier of snowflake layers throws on what is below |
+| `water` | | The light through rippling water on the snowflakes |
+| `float` | `F` | The camera's slow drift |
+| `currents` | `W` | Slow eddies in the open water, shown as about 2,600 faint streaks of paler and deeper green, that also carry heat downstream |
+| `creatures` | `C` | About 40 schools of small grain dashes that swim in the open water, turn away from the shore, lean towards warmth and scatter from a large burst nearby |
+| `arcs` | `A` | When a burst lands on a crowd that is already very hot, a forked, flickering discharge of pale grain jumps 3 to 20 spacings of open water and carries half that patch's heat to the rock it lands on |
+| `sound` | `S` | The reaction made audible with the Web Audio API, after the first click: a hiss for the static, a plucked note for each burst on screen, a swell on the crystals' pulse, ticks for growing and shedding |
+| `burst-rings` | `B` | Off by default: a faint mark where each burst lands. The worked example for writing a feature |
+
+Each file's opening comment says exactly what it does and lists its tunable constants.
+
 ## Adding a feature
 
 Everything in the picture beyond the static and the vessel is a *feature*: one
