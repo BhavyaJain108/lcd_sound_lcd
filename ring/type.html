@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ring poem typeface</title>
+<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It sets a short four-sentence poem, the full alphabet and a two-word lockup in white letters over a pale, flickering sky of static with slow darker clouds. Two switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short). Also called a font specimen or lettering study.">
+<style>
+  /* One visual world: the sky of the Ring piece, a little dimmed, with white lettering laid on it.
+     Layout: a single left-aligned column of set text; the two switches stay at the bottom edge. */
+  :root {
+    --sky: #b9b9b6;            /* what the page is before the sky has drawn */
+    --ink: #ffffff;            /* the lettering */
+    --chip: rgba(18, 18, 18, 0.82);   /* labels and switches sit on this, so they stay readable on a light sky */
+    --chip-on: #ffffff;
+    --chip-text: #f2f2ef;
+    --chip-text-on: #121212;
+    --label: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    color-scheme: light;
+  }
+  html, body { margin: 0; min-height: 100%; background: var(--sky); color: var(--ink); }
+  #sky { position: fixed; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; z-index: 0; }
+  main { position: relative; z-index: 1; max-width: 720px; margin: 0 auto; padding: 28px 16px 132px;
+         display: flex; flex-direction: column; gap: 44px; }
+  section { display: flex; flex-direction: column; gap: 22px; align-items: flex-start; }
+  .poem { gap: 34px; }
+  canvas.set { display: block; width: 100%; }
+  .tag { margin: 0; font: 600 11px/1 var(--label); letter-spacing: 0.08em; text-transform: uppercase;
+         color: var(--chip-text); background: var(--chip); padding: 7px 9px; }
+  .facts { margin: 0; font: 500 12px/1.55 var(--label); color: var(--chip-text); background: var(--chip);
+           padding: 10px 12px; max-width: 46ch; }
+  .bar { position: fixed; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px 14px;
+         justify-content: center; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .pick { display: flex; background: var(--chip); padding: 3px; gap: 3px; }
+  .pick button { appearance: none; border: 0; margin: 0; padding: 9px 12px; min-height: 40px; cursor: pointer;
+                 font: 600 12px/1 var(--label); letter-spacing: 0.04em; color: var(--chip-text); background: transparent; }
+  .pick button[aria-pressed="true"] { background: var(--chip-on); color: var(--chip-text-on); }
+  .pick button:focus-visible { outline: 2px solid var(--chip-on); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<main>
+  <section class="poem" aria-label="The poem">
+    <p class="tag">Poem typeface, first draft</p>
+    <canvas class="set" role="img" data-text="I have been hypnotized by screens."></canvas>
+    <canvas class="set" role="img" data-text="Comforted, sedated, behaved &amp; organized by my apps and algorithms."></canvas>
+    <canvas class="set" role="img" data-text="In moments of escape I have been able to create a few pieces."></canvas>
+    <canvas class="set" role="img" data-text="Explore the most premium of propaganda"></canvas>
+  </section>
+  <section aria-label="Alphabet">
+    <h2 class="tag">Alphabet</h2>
+    <canvas class="set" role="img" data-spread data-text="ABCDEFGHIJKLMNOPQRSTUVWXYZ&amp;.,'-!"></canvas>
+  </section>
+  <section aria-label="Lockup">
+    <h2 class="tag">Lockup</h2>
+    <canvas class="set" role="img" data-text="Premium propaganda"></canvas>
+  </section>
+  <section aria-label="Measurements">
+    <h2 class="tag">Measurements</h2>
+    <p class="facts" id="facts"></p>
+  </section>
+</main>
+<nav class="bar" aria-label="Typeface options">
+  <div class="pick" role="group" aria-label="Letter shape">
+    <button type="button" id="shape-block" data-key="shape" data-value="block">Square cuts</button>
+    <button type="button" id="shape-cut" data-key="shape" data-value="cut">Slanted cuts</button>
+  </div>
+  <div class="pick" role="group" aria-label="Proportion">
+    <button type="button" id="proportion-tall" data-key="proportion" data-value="tall">Tall 48 &times; 60</button>
+    <button type="button" id="proportion-short" data-key="proportion" data-value="short">Short 60 &times; 48</button>
+  </div>
+</nav>
+<script src="type.js"></script>
+<script>
+// ---- the lettering -------------------------------------------------------------------------------
+const CAP = 48;                                   // the most a capital stands, CSS px; long words shrink the line to fit
+const state = { shape: 'cut', proportion: 'tall' };
+const FACTS = {
+  tall:  'Each capital fills a box 48 wide and 60 high. Stems are two fifths of the width, so a letter such as O is 48 parts ink to 12 parts opening. Slits are a tenth of the width. Lines sit a quarter of a capital apart.',
+  short: 'Each capital fills a box 60 wide and 48 high. Stems are two fifths of the width, so a letter such as O is 48 parts ink to 12 parts opening. Slits are a tenth of the width. Lines sit a quarter of a capital apart.',
+};
+function setAll() {
+  for (const c of document.querySelectorAll('canvas.set')) {
+    c.setAttribute('aria-label', c.dataset.text.toUpperCase());
+    TYPE.set(c, c.dataset.text, { ...state, cap: CAP, spread: 'spread' in c.dataset });
+  }
+  for (const b of document.querySelectorAll('.pick button')) b.setAttribute('aria-pressed', String(state[b.dataset.key] === b.dataset.value));
+  document.getElementById('facts').textContent = FACTS[state.proportion];
+}
+for (const b of document.querySelectorAll('.pick button')) b.addEventListener('click', () => { state[b.dataset.key] = b.dataset.value; setAll(); });
+function start(saved) {
+  if (saved && FACTS[saved.proportion]) state.proportion = saved.proportion;
+  if (saved && (saved.shape === 'block' || saved.shape === 'cut')) state.shape = saved.shape;
+  setAll();
+}
+window.claude?.hot?.snapshot?.(() => state);
+if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
+let wideWas = innerWidth;
+addEventListener('resize', () => { if (innerWidth !== wideWas) { wideWas = innerWidth; setAll(); } });
+
+// ---- the sky: the last scene of the Ring piece, without the planet ----------------------------------
+// A field of static in which a pixel now and then takes the value of another nearby, and now and then
+// the value of a slow drifting pattern of billows, so darker clouds grow in it and stay as soft as it is.
+const SKY = { dim: 0.72,          // how much of the sky's light is left, so white lettering shows on it
+              clouds: 0.36,       // how dark the clouds are against the sky
+              grow: 0.035,        // share of pixels steered toward the cloud pattern each frame
+              reach: 20,          // how far a pixel reaches to take a value
+              swap: 0.316,        // chance per frame that it does
+              drift: 0.05 };      // how fast the clouds drift
+const sky = document.getElementById('sky');
+const gl = sky.getContext('webgl2', { antialias: false, alpha: false });
+const HASH = `
+uvec3 pcg3d(uvec3 v) {
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return v;
+}
+float lattice(ivec2 q, uint s) { return float(pcg3d(uvec3(uvec2(q + 4096), s)).x) / 4294967296.0; }
+float vnoise(vec2 p, uint s) {
+  ivec2 i = ivec2(floor(p));
+  vec2 f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(lattice(i, s), lattice(i + ivec2(1, 0), s), u.x),
+             mix(lattice(i + ivec2(0, 1), s), lattice(i + ivec2(1, 1), s), u.x), u.y);
+}
+float cloudAt(vec2 at, vec3 sky) {
+  vec2 q = at / (min(sky.x, sky.y) / 2.6) - vec2(sky.z, 0.0);
+  float billow = 0.62 * vnoise(q + vec2(0.0, sky.z * 0.21), 11u) + 0.38 * vnoise(q * 2.2 - vec2(sky.z * 0.55, 3.0), 12u);
+  return 1.0 - 0.86 * smoothstep(0.50, 0.66, billow);
+}`;
+const FULL = `#version 300 es
+void main() { gl_Position = vec4(float((gl_VertexID << 1) & 2) * 2.0 - 1.0, float(gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }`;
+const CHURN = `#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D uPrev;
+uniform uint uFrame;
+uniform vec3 uSky;            // screen size, and how far the clouds have drifted
+uniform vec3 uHow;            // reach, chance of a swap, share steered to the clouds (1 = all: the first frame)
+out vec4 o;
+${HASH}
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), src = p;
+  vec3 r = vec3(pcg3d(uvec3(uvec2(p), uFrame))) / 4294967296.0;
+  if (float(pcg3d(uvec3(uvec2(p), uFrame + 7919u)).x) / 4294967296.0 < uHow.z) { o = vec4(vec3(cloudAt(gl_FragCoord.xy, uSky)), 1.0); return; }
+  if (r.x < uHow.y) {
+    float a = r.y * 6.2831853, d = uHow.x * sqrt(r.z);
+    src = clamp(p + ivec2(round(vec2(cos(a), sin(a)) * d)), ivec2(0), textureSize(uPrev, 0) - 1);
+  }
+  o = texelFetch(uPrev, src, 0);
+}`;
+const SHOW = `#version 300 es
+precision highp float;
+uniform sampler2D uField;
+uniform vec2 uLook;           // how dark the clouds are; how much of the light is left
+out vec4 o;
+void main() {
+  float t = texelFetch(uField, ivec2(gl_FragCoord.xy), 0).r;
+  o = vec4((vec3(0.965) - uLook.x * (1.0 - t)) * uLook.y, 1.0);
+}`;
+function program(fs, names) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, FULL], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  for (const n of names) p[n] = gl.getUniformLocation(p, n);
+  return p;
+}
+if (gl) {
+  const churn = program(CHURN, ['uPrev', 'uFrame', 'uSky', 'uHow']), show = program(SHOW, ['uField', 'uLook']);
+  const vao = gl.createVertexArray();
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let field = null, W = 0, H = 0, frame = 0, began = performance.now();
+  function target() {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return { tex, fbo };
+  }
+  function size() {
+    const w = Math.max(1, sky.clientWidth), h = Math.max(1, sky.clientHeight);
+    if (w === W && h === H) return;
+    W = sky.width = w; H = sky.height = h;
+    if (field) for (const f of field) { gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fbo); }
+    field = [target(), target()];
+    frame = 0;
+  }
+  function step(steer) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, field[1].fbo);
+    gl.viewport(0, 0, W, H);
+    gl.useProgram(churn);
+    gl.bindTexture(gl.TEXTURE_2D, field[0].tex);
+    gl.uniform1i(churn.uPrev, 0);
+    gl.uniform1ui(churn.uFrame, frame++);
+    gl.uniform3f(churn.uSky, W, H, (performance.now() - began) / 1000 * SKY.drift);
+    gl.uniform3f(churn.uHow, SKY.reach, SKY.swap, steer);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    field.reverse();
+  }
+  function draw() {
+    size();
+    gl.bindVertexArray(vao);
+    if (frame === 0) { step(1); for (let i = 0; i < 24; i++) step(SKY.grow); }     // the clouds are there from the first frame
+    else if (!still.matches) step(SKY.grow);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    gl.useProgram(show);
+    gl.bindTexture(gl.TEXTURE_2D, field[0].tex);
+    gl.uniform1i(show.uField, 0);
+    gl.uniform2f(show.uLook, SKY.clouds, SKY.dim);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>

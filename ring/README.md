@@ -246,3 +246,19 @@ them as a mask in the clouds, is in the git history (commit "Ring: sky message s
 It has only ever been checked as still frames from a headless browser (square and phone-sized), by
 loading `index.html?t=<seconds>` and taking a screenshot. Nobody has confirmed how it plays on a real
 phone beyond the owner's own viewing.
+
+## The poem's typeface (`type.html`, `type.js`)
+
+A separate page from the animation: a specimen of the typeface the poem will be
+set in, on the piece's sky (dimmed a little so white lettering shows).
+
+- `type.js` holds the letters and `TYPE.set(canvas, text, options)`, which lays
+  text out on a 2D canvas. Every capital is a solid block told apart only by what
+  is cut out of it. Grid of 6: box 60 x 48, stems 24, counters 12, slits 6.
+- Two shapes: `block` (every cut square) and `cut` (slanted cuts on the letters
+  that have diagonals). Two proportions: `tall` (48 wide, 60 high) and `short`
+  (60 wide, 48 high).
+- `type.html` sets the poem, the alphabet and the lockup, with two switches for
+  shape and proportion. Capitals stand 48 px at most on a 60 px line and shrink
+  so the longest word fits the column.
+- Not yet used by `index.html`.
