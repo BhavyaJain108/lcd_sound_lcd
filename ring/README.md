@@ -149,6 +149,13 @@ and one that is on is bright static.
   - the screens themselves throw no shadows, on or off: the sun's shadows are of the figure and the pole only;
   - the planet is so small that its ground soon turns away from a lamp; `LAMP.wrap` lets the light a
     good way round the curve anyway, or the pool would be only a patch at the figure's feet.
+- The light goes round (`LAMP.beam`). The screens are treated as windows onto one ring of screen round the
+  figure. A band of light travels round that ring; a point of a face is bright only while the band is at
+  that point's place on the ring (worked out per pixel in the figure pass, `uBeam`), so the band is seen
+  crossing each screen and passing from one to the next. Each screen's light on the ground, its shadow of
+  the figure and its gleam on the body rise and fall as the band passes it, so they go round too.
+  `rate` is turns a second; every screen flashes once a turn, so keep it slow (flashes faster than about
+  three a second can trigger seizures in people with photosensitive epilepsy).
 - Still to come: agreeing how this lighting should look, then putting the screens into the piece.
 
 ## The words
