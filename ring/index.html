@@ -721,7 +721,8 @@ const PHONES = { count: 12,                  // how many
                  lift: 2,                    // how far above the middle of the head the ring rides
                  half: [9.5, 19, 2],         // a phone: half its width, height and thickness (the size of a phone in the figure's hand)
                  spin: 0.05,                 // the ring drifts round: turns a second
-                 bob: 3,                     // each phone rises and falls a little, drawing px
+                 bob: [5, 2.8],              // they hover together: the whole ring rises and falls this far, drawing px, once in this many seconds
+                 ease: 0.35,                 // ... and follows the head smoothly, not step by step: seconds it lags
                  glow: 0.22,                 // the ring's light on the ground, as five lamps round it: each one's share at the figure's feet
                  dims: 0.4 };                // phones are small lights: how much of the screens' darkening of world and sky they bring
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
@@ -834,7 +835,7 @@ vec2 phoneRing(vec3 st) {
   if (rough > gNear) return vec2(rough);
   float step = ${f(Math.PI * 2 / PHONES.count)}, k = floor((atan(r.x, r.z) - uRing.w) / step + 0.5), c = k * step + uRing.w;
   // this phone's own space: x along the ring, y up, z in toward the middle
-  vec3 q = vec3(r.x * cos(c) - r.z * sin(c), r.y - ${f(PHONES.bob)} * sin(uRing.w * 44.0 + k * 1.9), ${f(PHONES.out)} - (r.x * sin(c) + r.z * cos(c)));
+  vec3 q = vec3(r.x * cos(c) - r.z * sin(c), r.y, ${f(PHONES.out)} - (r.x * sin(c) + r.z * cos(c)));
   float slab = box(q, vec3(${f(PHONES.half[0])}, ${f(PHONES.half[1])}, ${f(PHONES.half[2])}), 2.0);
   float face = box(q - vec3(0.0, 0.0, ${f(PHONES.half[2] + 0.3)}), vec3(${f(PHONES.half[0] - 1.5)}, ${f(PHONES.half[1] - 1.5)}, 0.8), 0.6);
   return vec2(slab, face);
@@ -1870,7 +1871,11 @@ function render(t) {
   };
   if (phones && joints) {
     const d = v3.sub(joints.slice(0, 3), STAGE.at), [e, u, n] = STAGE.frame;
-    ring = [v3.dot(d, e), v3.dot(d, u) + PHONES.lift, v3.dot(d, n), Math.PI * 2 * PHONES.spin * clock];
+    const head = [v3.dot(d, e), v3.dot(d, u) + PHONES.lift, v3.dot(d, n)];
+    const k = ringAt ? 1 - Math.exp(-Math.min(0.1, Math.max(0, clock - ringClock)) / PHONES.ease) : 1;   // the ring eases after the head
+    ringAt = ringAt ? ringAt.map((v, i) => v + (head[i] - v) * k) : head;
+    ringClock = clock;
+    ring = [ringAt[0], ringAt[1] + PHONES.bob[0] * Math.sin(Math.PI * 2 * clock / PHONES.bob[1]), ringAt[2], Math.PI * 2 * PHONES.spin * clock];
     for (let k = 0; k < 5; k++) {                                     // five lamps round the ring stand for its phones
       const a = Math.PI * 2 * k / 5, out = [Math.sin(a), 0, Math.cos(a)];
       const mid = v3.add(ring.slice(0, 3), v3.mul(out, PHONES.out)), face = v3.unit([-out[0], -0.6, -out[2]]);   // facing in, and a little down
@@ -2028,6 +2033,7 @@ const STUDY = params.has('screens') || window.RING_STUDY === 'screens';
 const VIEWS = ['', 'A', 'B', 'C', 'D', 'E'], VIEW_FOR = 8;
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;   // the visitor's device asks for less motion: the lights go round slowly
 const TOUR = params.has('tour');                       // without it, it stays on the placement; with it, it goes round each screen too
+let ringAt = null, ringClock = 0;                       // 20 — where the ring of phones has eased to
 const STAGE = stageAt(RUN_FROM);                        // for now: set down where the figure stands at the top of the world
 let clock = 0, viewAt = +(params.get('screens') || 0) % VIEWS.length || 0, viewSince = 0;
 const HOLD = params.has('hold') ? parseFloat(params.get('hold')) : null;      // ?hold=<seconds into the view> stops the sway there
