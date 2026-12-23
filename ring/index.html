@@ -15,12 +15,19 @@
         text-shadow: 0 0 8px rgba(0, 0, 0, .3); transition: color .35s, text-shadow .35s; }
   #pp.on-white { color: #0c0c0d; text-shadow: none; }   /* once the white reaches it */
   #pp span { display: block; }
+  /* 17: looking the screens over */
+  #study { display: none; position: fixed; inset: 0; pointer-events: none; user-select: none; color: #0c0c0d;
+           font-family: 'Helvetica Neue', Arial, sans-serif; }
+  #study b { position: absolute; left: max(5vw, 18px); top: max(4vh, 18px); font-weight: 800; font-size: clamp(22px, 6vmin, 44px); letter-spacing: -0.02em; }
+  #study i { position: absolute; right: max(5vw, 18px); top: max(4vh, 18px); font-style: normal; font-weight: 700; font-size: 12px; letter-spacing: 0.2em; line-height: clamp(22px, 6vmin, 44px); }
+  #study span { position: absolute; transform: translate(-50%, -100%); font-weight: 800; font-size: 15px; transition: opacity .3s; }
   #pp .p2 { letter-spacing: 0.2em; margin-right: -0.2em; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="pp"><span class="p1">PREMIUM</span><span class="p2">PROPAGANDA</span></div>
+<div id="study"><b></b><i></i><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span></div>
 <!--
   Ring — animation built from ring.png (sketch + instructions).
 
@@ -97,7 +104,8 @@
   15. After a beat in the breeze the figure gets off the flag: it swings
       down the way it went up, lands by the pole, lets go, turns to its
       left (our right) and runs. On the way down it thins out into a
-      runner: lean limbs, a narrow trunk (RIG_RUN). The run is a cycle
+      runner only in that, seen side on, it is a little thinner front to
+      back (RUN.side); front on it is as drawn. The run is a cycle
       worked out from how runners move (see RUN): a full stride, each foot
       on the ground for under a third of it and never sliding; the leg
       straight as it pushes off and out behind, folded as it swings
@@ -110,11 +118,18 @@
       From then on it runs for good, the clouds sliding back past it. The
       pole is left behind and does not come round again.
 
+  17. Not in the piece yet: the five screens of Screens.psd (A to E), each
+      rebuilt from its drawing as an object of this world and hung round
+      the figure as on the sheet, every cable and arm coming down out of
+      the void. They are not switched on. `?screens` shows
+      them: the whole placement, then each on its own (see SCREENS, STUDY).
+
   The words that used to come through in the sky over the flag are kept in
   POEM, unused, for the typeface that is to come.
 
   Space / right arrow / Enter: skip the opening.   R: replay.   ?loop  loops.
-  ?t=<seconds>  freezes a frame.   A tap does nothing.
+  ?t=<seconds>  freezes a frame.   A tap does nothing.   ?screens  looks the
+  screens over instead of playing (a tap there goes to the next view).
   See README.md for how it is built.
   No dependencies; plain WebGL2.
 -->
@@ -225,10 +240,11 @@ const PIVOT     = [60, 235, 0];            // the camera moves about the place t
 // leans in. Lengths are drawing px, angles degrees.
 const RUN = { rate: 1.4,                     // strides a second
               stance: 0.30,                  // share of a stride a foot spends on the ground
-              ahead: 50, behind: 76,         // how far in front of the hips it lands, and how far behind it leaves: a full stride
-              lift: 8,                       // the heel coming up as it pushes off
+              ahead: 46, behind: 69,         // how far in front of the hips it lands, and how far behind it leaves: a full stride
+              lift: 7,                       // the heel coming up as it pushes off
               bounce: 4,                     // how far the hips rise and fall about their middle height
               lean: 13,                      // the trunk's lean into the run
+              side: 0.74,                    // seen from the side the body is this much of its drawn thickness (front on it is as drawn)
               arm: [6, 1.0],                 // each arm moves with the opposite thigh: its angle when that thigh is at the middle of
                                              // its swing, and how far it goes per degree of thigh
               elbow: [58, 0.95, 14, 112],    // the elbow opens as the arm goes back and closes as it comes forward: its bend at the
@@ -239,7 +255,7 @@ const RUN = { rate: 1.4,                     // strides a second
               turn: 0.5,                     // seconds to turn from facing us to facing the way it runs
               // where the foot goes while off the ground, hips' frame: [share of the swing, ahead, height].
               // Straight out behind first, then folded through under the hips, then reaching out in front.
-              swing: [[0.12, -100, 46], [0.32, -78, 84], [0.52, -12, 64], [0.74, 58, 52], [0.90, 74, 30]] };
+              swing: [[0.12, -91, 52], [0.32, -71, 86], [0.52, -11, 64], [0.74, 53, 57], [0.90, 67, 36]] };
 // 16 — the chase. The camera stays where it is until the runner reaches the
 // edge of the screen, then goes after it round the planet and settles with it
 // in the middle.
@@ -386,7 +402,7 @@ function buildLathe(profile, segs) {
 // (293 tall): x from its axis, y up from the ground, z toward the viewer. The
 // body frame sits at the middle of the shoulders with y along the spine.
 // Side A is the one nearer the pole.
-const RIG_DRAWN = {
+const RIG = {
   head: 41, headR: 22,                       // the head: how far above the shoulders, and its radius
   shoulderHalf: 34,                          // the arms start inside the drawn shoulder mass, this far out
   chest: -8, waist: -70, torsoR: 30,         // the trunk, from the top of the shoulders down into the hips
@@ -395,13 +411,6 @@ const RIG_DRAWN = {
   armR: 22, arm: 30,                         // arms as thick as legs, each half this long; raised, they just clear the head
   blend: 26                                  // how far the limbs flow into the trunk where they meet
 };
-// 15 — as it gets off the flag it thins out into a runner: the same height
-// and the same bones, with lean limbs (longer by what they lose in
-// thickness), a narrow trunk and less flowing together.
-const RIG_RUN = { ...RIG_DRAWN, head: 38, headR: 20, shoulderHalf: 26, chest: -2, torsoR: 18, hipHalf: 13, legR: 12.5,
-                  thigh: 68.5, shin: 68.5, armR: 10.5, arm: 35, blend: 11 };
-const RIG = { ...RIG_DRAWN };                // the sizes right now (see setRig)
-function setRig(lean) { for (const k in RIG) RIG[k] = RIG_DRAWN[k] + (RIG_RUN[k] - RIG_DRAWN[k]) * lean; }
 const POLE = { x: -104, r: 13, top: 366, gripLo: 268, gripHi: 336 };         // slim, and well clear to the left
 POLE.hold = POLE.x + POLE.r + 14;            // where a hand sits when it has the pole
 const DEG = Math.PI / 180;
@@ -523,8 +532,8 @@ function loopCurve(keys) {
     return out;
   };
 }
-const FOOT_UP = RIG_RUN.legR - 1.5;           // a foot's middle when it is on the ground
-const LEG_MAX = (RIG_RUN.thigh + RIG_RUN.shin) * 0.985;
+const FOOT_UP = RIG.legR * RUN.side - 1.5;    // a foot's middle when it is on the ground (the leg is thinner from the side)
+const LEG_MAX = (RIG.thigh + RIG.shin) * 0.985;
 // where a foot is through the stride, hips' frame: [ahead, height]. On the ground it goes straight back.
 const footPath = (() => {
   const s = RUN.stance, keys = [];
@@ -543,7 +552,7 @@ const RUN_HIP = (() => {
 const hipHeight = p => RUN_HIP + RUN.bounce * Math.cos(Math.PI * 2 * (p * 2 - 0.9));
 const RUN_STRIDE = (RUN.ahead + RUN.behind) / RUN.stance;          // ground covered in one stride, so no foot slides
 const RUN_SPEED = RUN_STRIDE * RUN.rate;                           // drawing px a second
-const STAND_HIP = 230 - RIG_RUN.hipDrop;                               // as in POSES.stand
+const STAND_HIP = 230 - RIG.hipDrop;                               // as in POSES.stand
 const RUN_R = (GLOBE.r - GLOBE.rise) / Math.cos(Math.asin(-GLOBE.x / GLOBE.r));   // the ground it runs on, from the globe's middle
 const RUN_FROM = Math.asin(-GLOBE.x / GLOBE.r);                    // where on the globe it stands (radians round from the top)
 // how far it has run, and how fast it is going (both as a share of full speed), `since` seconds after setting off
@@ -557,6 +566,7 @@ const runAngle = t => RUN_FROM + RUN_SPEED * runGone(Math.max(0, t - T_RUN)).gon
 // moment it sets off this is POSES.stand exactly; from there the run is
 // blended in as it turns and gathers speed.
 let STAND_ARM = null;
+let bodySide = [1, 0, 0, 1];                  // the body's left-right axis, and how thin it is front to back (1 = as drawn)
 function runJoints(t) {
   const since = Math.max(0, t - T_RUN), { w, gone } = runGone(since);
   const mix = (a, b) => a + (b - a) * w;
@@ -601,11 +611,156 @@ function runJoints(t) {
   const face = Math.PI / 2 * smooth(clamp01(since / RUN.turn)), cf = Math.cos(face), sf = Math.sin(face);
   const at = RUN_FROM + RUN_SPEED * gone / RUN_R, up = at - RUN_FROM * (1 - w), cu = Math.cos(up), su = Math.sin(up);
   const base = [GLOBE.x + RUN_R * Math.sin(at), GLOBE.rise - GLOBE.r + RUN_R * Math.cos(at)];
+  bodySide = [cf * cu, -cf * su, -sf, 1 - (1 - RUN.side) * smooth(clamp01(since / RUN.turn))];   // thinner as it turns side on
   return local.map(([x, y, z]) => {
     const fx = x * cf + z * sf, fz = -x * sf + z * cf;
     return [base[0] + fx * cu + y * su, base[1] - fx * su + y * cu, fz];
   });
 }
+
+/* ----------------------------------------------------------------- screens */
+// 17 — the screens (Screens.psd): five of them, A to E, each rebuilt from its
+// drawing as an object of this world. None stands on the planet: every one
+// hangs, its cables, rails or arm coming straight down out of the void above,
+// as in the sheet's small placement sketch. So they are placed in a frame of
+// their own, the stage, which can be set down round the figure wherever it
+// is: `x` is how far to the figure's right (our right), `z` how far toward
+// us, `at` how high its middle is, drawing px; `turn` is which way it faces
+// (0 = at us, 90 = to the right). All face more or less toward us but A,
+// which hangs in front of B with its back to us; C is the wall behind; D is
+// the small one on an arm by the figure's head; E hangs to the right.
+// For looking one over on its own: `span` is how much to take in, `rise` how
+// far above its middle to look, `from` the side it is drawn from on the
+// sheet, `tag` how far above its middle its letter goes.
+// They are not in the piece yet: see STUDY.
+const SCREENS = {
+  A: { tag: 108, x: -265, z: 80,   turn: 160, at: 240, span: 400, rise: 60, from: 160 },
+  B: { tag: 182, x: -400, z: -150, turn: 22,  at: 222, span: 720, rise: 30, from: -12 },
+  C: { tag: 292, x: 20,   z: -300, turn: -4,  at: 300, span: 800, rise: 40, from: -28 },
+  D: { tag: 72,  x: 82,   z: 14,   turn: -28, at: 252, span: 310, rise: 85, from: 28 },
+  E: { tag: 138, x: 345,  z: -60,  turn: -20, at: 258, span: 440, rise: 60, from: 8 }
+};
+// The stage set down where the figure stands, `round` radians round the globe
+// from its top: where its floor is, and its own right, up and toward-us.
+function stageAt(round) {
+  const up = [Math.sin(round), Math.cos(round), 0];
+  return { at: [GLOBE.x + GLOBE.r * up[0], GLOBE.rise - GLOBE.r + GLOBE.r * up[1], 0], frame: [[up[1], -up[0], 0], up, [0, 0, 1]] };
+}
+const screenMiddle = (sc, stage) => v3.add(stage.at, v3.add(v3.mul(stage.frame[0], sc.x), v3.add(v3.mul(stage.frame[1], sc.at), v3.mul(stage.frame[2], sc.z))));
+const SCREEN_SDF = (() => {
+  const f = v => (Math.round(v * 1e4) / 1e4).toFixed(4), vec = a => `vec3(${a.map(f).join(', ')})`;
+  let frames = '';
+  for (const [id, sc] of Object.entries(SCREENS)) {                  // a point of the stage, in that screen's own space
+    const c = f(Math.cos(sc.turn * DEG)), n = f(Math.sin(sc.turn * DEG));
+    frames += `vec3 in${id}(vec3 st) { vec3 d = st - vec3(${f(sc.x)}, 0.0, ${f(sc.z)}); return vec3(d.x * ${c} - d.z * ${n}, d.y, d.x * ${n} + d.z * ${c}); }\n`;
+  }
+  // D's arm reaches up and away to our right whichever way D faces: its joints, in D's own space
+  const D = SCREENS.D, e = [Math.cos(D.turn * DEG), 0, Math.sin(D.turn * DEG)], H = D.at;
+  const go = (a, along, upBy) => [a[0] + e[0] * along, a[1] + upBy, a[2] + e[2] * along];
+  const a0 = [0, H + 6, -5], a1 = go(a0, 38, 8), a2 = go(a1, -4, 70), a3 = go(a2, 52, 66), a4 = go(a3, -8, 64), a5 = go(a4, 760, 1090);
+  const off = v3.mul([e[0] * 1090 / 1329, -760 / 1329, e[2] * 1090 / 1329], 4.6);   // the long reach is two rails
+  const H_ = id => f(SCREENS[id].at);
+  return frames + `
+float box(vec3 p, vec3 b, float r) { vec3 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r; }
+vec2 askew(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }
+float gNear = 14.0;           // how far from a screen a point must be before its rough outline will do
+// Each gives two distances: to everything solid but the face, and to the face.
+// A — hanging from its cables, a plain dark slab from behind.
+vec2 screenA(vec3 q) {
+  const float H = ${H_('A')};
+  float rough = min(length(q - vec3(0.0, H, 0.0)) - 150.0, rod(q, vec3(0.0, H, 0.0), vec3(0.0, H + 1800.0, 0.0), 95.0));
+  if (rough > gNear) return vec2(rough);
+  vec3 s = q - vec3(0.0, H, 0.0);
+  s.xy = askew(s.xy, 0.05);
+  float slab = box(s, vec3(112.0, 78.0, 7.0), 9.0);
+  float face = box(s - vec3(0.0, 0.0, 7.5), vec3(101.0, 67.0, 1.5), 1.0);
+  float top = H + 74.0;
+  float c = rod(q, vec3(-20.0, top, 0.0), vec3(-36.0, top + 1800.0, 0.0), 3.2);
+  c = min(c, rod(q, vec3(-11.0, top, 0.0), vec3(-24.0, top + 1800.0, 0.0), 3.2));
+  c = min(c, (rod(q, vec3(2.0, top, 0.0), vec3(6.0, top + 1800.0, 0.0), 5.0) + 2.0 * sin(q.y * 0.62)) * 0.6);   // the coiled one
+  c = min(c, rod(q, vec3(15.0, top, 0.0), vec3(64.0, top + 1800.0, 0.0), 3.2));
+  c = min(c, rod(q, vec3(20.0, top, 0.0), vec3(80.0, top + 1800.0, 0.0), 3.2));
+  return vec2(min(slab, c), face);
+}
+// B — wide, thin-framed, bowed toward whoever stands in front of it; hung by a pair of cables near each end.
+vec2 screenB(vec3 q) {
+  const float H = ${H_('B')};
+  float rough = min(length(q - vec3(0.0, H, 20.0)) - 345.0, rod(q, vec3(0.0, H, 20.0), vec3(0.0, H + 1800.0, 20.0), 250.0));
+  if (rough > gNear) return vec2(rough);
+  vec3 s = q - vec3(0.0, H, 0.0);
+  s.z -= 0.00058 * s.x * s.x;
+  float slab = box(s, vec3(292.0, 152.0, 6.0), 3.0) * 0.8;
+  float face = box(s - vec3(0.0, 0.0, 6.5), vec3(281.0, 141.0, 1.5), 1.0) * 0.8;
+  vec3 h = vec3(abs(q.x) - 205.0, q.y, q.z - 24.0);                               // the same each side
+  float c = min(rod(h, vec3(-7.0, H + 150.0, 0.0), vec3(-7.0, H + 1800.0, 0.0), 3.0), rod(h, vec3(7.0, H + 150.0, 0.0), vec3(7.0, H + 1800.0, 0.0), 3.0));
+  return vec2(min(slab, c), face);
+}
+// C — the wall: five panels by five, on a frame held off its back by rungs; the frame's uprights hang it.
+vec2 screenC(vec3 q) {
+  const float H = ${H_('C')};
+  float rough = min(length(q - vec3(0.0, H, -30.0)) - 412.0, rod(q, vec3(0.0, H, -64.0), vec3(0.0, H + 1800.0, -64.0), 330.0));
+  if (rough > gNear) return vec2(rough);
+  vec3 s = q - vec3(0.0, H, 0.0);
+  float face = box(s, vec3(300.0, 260.0, 3.0), 0.5);
+  float slab = box(s + vec3(0.0, 0.0, 6.0), vec3(300.0, 260.0, 3.0), 0.5);
+  vec3 b = s + vec3(0.0, 0.0, 64.0);
+  float frame = max(box(b, vec3(300.0, 260.0, 7.0), 1.0), -box(b, vec3(286.0, 246.0, 20.0), 1.0));
+  vec3 r1 = vec3(mod(s.x + 60.0, 120.0) - 60.0, abs(s.y) - 253.0, s.z + 35.0);    // along the top and the bottom
+  vec3 r2 = vec3(abs(s.x) - 293.0, mod(s.y + 52.0, 104.0) - 52.0, s.z + 35.0);    // up the sides
+  float rungs = max(min(box(r1, vec3(7.0, 7.0, 30.0), 1.0), box(r2, vec3(7.0, 7.0, 30.0), 1.0)), box(s, vec3(301.0, 261.0, 90.0), 0.0));
+  vec3 h = vec3(abs(s.x) - 293.0, s.y, s.z + 64.0);                               // its two uprights carry on up into the void
+  float rails = rod(h, vec3(0.0, 250.0, 0.0), vec3(0.0, 2000.0, 0.0), 7.0);
+  return vec2(min(slab, min(frame, min(rungs, rails))), face);
+}
+// D — small and upright, thick-framed, held by a jointed arm.
+vec2 screenD(vec3 q) {
+  const float H = ${H_('D')};
+  vec3 s = q - vec3(0.0, H, 0.0);
+  float rough = min(length(s) - 72.0, rod(q, ${vec(a1)}, ${vec(a5)}, 70.0));
+  if (rough > gNear) return vec2(rough);
+  float slab = box(s, vec3(31.0, 49.0, 4.0), 4.0);
+  float face = box(s - vec3(0.0, 0.0, 4.5), vec3(22.0, 40.0, 1.2), 1.0);
+  float arm = min(rod(q, ${vec(a0)}, ${vec(a1)}, 4.0), rod(q, ${vec(a1)}, ${vec(a2)}, 4.0));
+  arm = min(arm, min(rod(q, ${vec(a2)}, ${vec(a3)}, 4.5), rod(q, ${vec(a3)}, ${vec(a4)}, 4.5)));
+  arm = min(arm, min(rod(q, ${vec(v3.add(a4, off))}, ${vec(v3.add(a5, off))}, 3.3), rod(q, ${vec(v3.sub(a4, off))}, ${vec(v3.sub(a5, off))}, 3.3)));
+  arm = min(arm, min(length(q - ${vec(a2)}), min(length(q - ${vec(a3)}), length(q - ${vec(a4)}))) - 7.5);
+  return vec2(min(slab, arm), face);
+}
+// E — hanging askew from its cables, in a heavy frame.
+vec2 screenE(vec3 q) {
+  const float H = ${H_('E')};
+  float rough = min(length(q - vec3(0.0, H, 0.0)) - 175.0, rod(q, vec3(0.0, H, 0.0), vec3(0.0, H + 1800.0, 0.0), 80.0));
+  if (rough > gNear) return vec2(rough);
+  vec3 s = q - vec3(0.0, H, 0.0);
+  s.xy = askew(s.xy, 0.22);
+  float slab = box(s, vec3(128.0, 95.0, 8.0), 7.0);
+  float face = box(s - vec3(0.0, 0.0, 8.5), vec3(104.0, 72.0, 1.5), 1.0);
+  float top = H + 84.0;
+  float c = rod(q, vec3(2.0, top, 0.0), vec3(-44.0, top + 1800.0, 0.0), 2.8);
+  c = min(c, rod(q, vec3(8.0, top, 0.0), vec3(-30.0, top + 1800.0, 0.0), 2.8));
+  c = min(c, (rod(q, vec3(18.0, top, 0.0), vec3(18.0, top + 1800.0, 0.0), 5.0) + 2.0 * sin(q.y * 0.62)) * 0.6);
+  c = min(c, rod(q, vec3(28.0, top, 0.0), vec3(34.0, top + 1800.0, 0.0), 2.8));
+  c = min(c, rod(q, vec3(33.0, top, 0.0), vec3(42.0, top + 1800.0, 0.0), 2.8));
+  c = min(c, rod(q, vec3(38.0, top, 0.0), vec3(52.0, top + 1800.0, 0.0), 2.8));
+  return vec2(min(slab, c), face);
+}
+vec2 screens(vec3 p) {
+  vec3 st = uStage * (p - uStageAt);
+  vec2 d = vec2(1e5);
+  if (uScreens < 1.5 || uScreens == 2.0) d = min(d, screenA(inA(st)));
+  if (uScreens < 1.5 || uScreens == 3.0) d = min(d, screenB(inB(st)));
+  if (uScreens < 1.5 || uScreens == 4.0) d = min(d, screenC(inC(st)));
+  if (uScreens < 1.5 || uScreens == 5.0) d = min(d, screenD(inD(st)));
+  if (uScreens < 1.5 || uScreens == 6.0) d = min(d, screenE(inE(st)));
+  return max(d, vec2(uBall.w - length(p - uBall.xyz)));               // only what is above the ground
+}
+// C's face is made of panels: how near a point on it is to a seam between two, drawing px
+float seamC(vec3 p) {
+  vec3 q = inC(uStage * (p - uStageAt));
+  vec2 g = abs(fract(vec2(q.x + 300.0, q.y - ${H_('C')} + 260.0) / vec2(120.0, 104.0) + 0.5) - 0.5) * vec2(120.0, 104.0);
+  return abs(screenC(q).y - screens(p).y) < 0.05 ? min(g.x, g.y) : 1e5;
+}`;
+})();
 
 /* ------------------------------------------------------------------ matrices */
 const M = {
@@ -853,6 +1008,10 @@ uniform float uEye;           // how far off the eye stands
 uniform vec3 uJ[15];          // the joints (see rigJoints)
 uniform vec4 uSize;           // radii: trunk, leg, arm, head
 uniform float uBlend;         // how far limbs and trunk flow together
+uniform vec4 uSide;           // the body's left-right axis, and how thin the body is front to back (1 = round, as drawn)
+uniform float uScreens;       // 17: whether the screens hang in the world: 0 none, 1 all, 2 to 6 only A to E
+uniform mat3 uStage;          //     the stage they hang in: into its own right, up and toward-us
+uniform vec3 uStageAt;        //     and where its floor is, under the figure
 uniform vec4 uPole;           // x, bottom, top, radius (0 = no pole yet)
 uniform vec4 uBall;           // the globe: middle, radius
 uniform mat3 uRoll;           // 16: how far round the world the camera has gone (about the globe's middle)
@@ -868,16 +1027,23 @@ float rod(vec3 p, vec3 a, vec3 b, float r) {
   vec3 pa = p - a, ba = b - a;
   return length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0)) - r;
 }
+float limbRod(vec3 p, vec3 a, vec3 b, float r) {       // a rod of the body: round, or thinner front to back
+  vec3 pa = p - a, ba = b - a;
+  vec3 v = pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+  float across = dot(v, uSide.xyz);
+  vec3 deep = v - across * uSide.xyz;
+  return (sqrt(across * across + dot(deep, deep) / (uSide.w * uSide.w)) - r) * uSide.w;
+}
 float blend(float a, float b, float k) {               // union with the crease filled in, no edge left
   float h = max(k - abs(a - b), 0.0) / k;
   return min(a, b) - h * h * h * k / 6.0;
 }
 float limb(vec3 p, vec3 a, vec3 b, vec3 c, float r) {  // two bones, one piece
-  return blend(rod(p, a, b, r), rod(p, b, c, r), 6.0);
+  return blend(limbRod(p, a, b, r), limbRod(p, b, c, r), 6.0);
 }
 float body(vec3 p) {
   float K = uBlend, LEG = uSize.y, ARM = uSize.z;
-  float d = rod(p, uJ[1], uJ[2], uSize.x);
+  float d = limbRod(p, uJ[1], uJ[2], uSize.x);
   d = blend(d, limb(p, uJ[3], uJ[5], uJ[6], ARM), K);
   d = blend(d, limb(p, uJ[4], uJ[7], uJ[8], ARM), K);
   d = blend(d, blend(limb(p, uJ[9], uJ[11], uJ[13], LEG), limb(p, uJ[10], uJ[12], uJ[14], LEG), K), K);
@@ -888,15 +1054,21 @@ float pole(vec3 p) {
   float d = rod(p, vec3(uPole.x, uPole.y, 0.0), vec3(uPole.x, uPole.z, 0.0), uPole.w);
   return max(d, uBall.w - length(p - uBall.xyz));      // only what is above the globe's surface
 }
-float scene(vec3 p) { return min(body(p), pole(p)); }
+${SCREEN_SDF}
+float scene(vec3 p) {
+  float d = min(body(p), pole(p));
+  if (uScreens > 0.5) { vec2 s = screens(p); d = min(d, min(s.x, s.y)); }
+  return d;
+}
 
 // The stretch of a line that could meet anything at all: the pole's corner of
 // the world, or wherever the body is. False if it passes both by.
 bool reach(vec3 ro, vec3 rd, out float from, out float to) {
   from = 1e9; to = -1.0;
-  for (int k = 0; k < 2; k++) {
-    vec3 c = k == 0 ? vec3(uPole.x, 160.0, 0.0) : uJ[2];
-    float r = k == 0 ? 235.0 : 215.0;
+  for (int k = 0; k < 3; k++) {
+    if (k == 2 && uScreens < 0.5) break;
+    vec3 c = k == 0 ? vec3(uPole.x, 160.0, 0.0) : k == 1 ? uJ[2] : uStageAt + 700.0 * vec3(uStage[0].y, uStage[1].y, uStage[2].y);   // the last: all the screens and what they hang from
+    float r = k == 0 ? 235.0 : k == 1 ? 215.0 : 1500.0;
     vec3 oc = ro - c;
     float b = dot(oc, rd), h = b * b - dot(oc, oc) + r * r;
     if (h < 0.0 || sqrt(h) - b < 0.0) continue;
@@ -925,7 +1097,8 @@ void main() {
 
   float near = 1e5, tNear = t;
   bool hit = false;
-  for (int i = 0; i < 64; i++) {
+  for (int i = 0; i < 110; i++) {
+    if (i >= 64 && uScreens < 0.5) break;
     float d = scene(ro + rd * t);
     if (d < near) { near = d; tNear = t; }
     if (d < 0.2) { hit = true; break; }
@@ -939,7 +1112,14 @@ void main() {
   vec3 n = normalize(e.xyy * scene(p + e.xyy) + e.yyx * scene(p + e.yyx) + e.yxy * scene(p + e.yxy) + e.xxx * scene(p + e.xxx));
   a *= uOpacity;
   float lum = metal(transpose(uRot) * (transpose(uRoll) * n), 0.0, 0.5, 0.0, 0.0, uAbsorb);
-  o = vec4(lum * a, pole(p) < body(p) ? vec2(0.0, a) : vec2(a, 0.0), a);
+  float figure = body(p), post = pole(p);
+  vec2 sc = uScreens > 0.5 ? screens(p) : vec2(1e5);
+  if (sc.y < min(sc.x, min(figure, post))) {             // 17 — a screen's face: marked by carrying no halo; red is its tone
+    float tone = clamp(0.34 + 1.6 * lum, 0.0, 1.0) * (0.5 + 0.5 * smoothstep(0.5 * uMap.z, 1.7 * uMap.z, seamC(p)));
+    o = vec4(tone * a, 0.0, 0.0, a);
+    return;
+  }
+  o = vec4(lum * a, min(post, sc.x) < figure ? vec2(0.0, a) : vec2(a, 0.0), a);
 }`;
 
 // Spreads the two halo sources outward: one direction per pass, each source by
@@ -992,11 +1172,13 @@ float sunlight(vec3 from) {
   if (!reach(from, uSun, first, end)) return 1.0;                         // nothing between here and the light
   float open = 1.0, t = max(first, 5.0);
   for (int i = 0; i < 44; i++) {
+    gNear = max(14.0, t / 11.0);
     float d = scene(from + uSun * t);
     open = min(open, 14.0 * d / t);
     if (open < 0.02 || t > end) break;
     t += clamp(d, 3.0, 70.0);
   }
+  gNear = 14.0;
   return clamp(open, 0.0, 1.0);
 }
 
@@ -1042,7 +1224,10 @@ void main() {
   // a body is dark liquid: smooth, with only a trace of the static's grain left in it
   vec3 wet = mix(mix(uLow, uHigh, 1.0 - t), (uLow + uHigh) * 0.75, uLiquid);
   vec3 body = wet * room * min(1.0, uFloor + uGain * lum);
-  vec3 col = mix(field, body, cov);
+  // 17 — a screen's face, not switched on: the static seen dimly through dark glass
+  float face = uScreens > 0.5 && cov > 0.001 ? 1.0 - clamp((fig.g + fig.b) / cov, 0.0, 1.0) : 0.0;
+  vec3 glass = mix(uLow, uHigh, 0.25 + 0.5 * t) * room * (0.22 + 0.55 * lum);
+  vec3 col = mix(field, mix(body, glass, face), cov);
 
   vec2 halo = clamp(texture(uGlow, gl_FragCoord.xy / uRes).rg * 2.0, 0.0, 1.0);   // 1 at an edge, 0 away
   float pd = distance(gl_FragCoord.xy, uPulse.xy) / max(uPulse.z, 1.0);
@@ -1088,7 +1273,7 @@ function program(vert, frag, names) {
 }
 const BODY  = program(VERT, FRAG, ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
   'uGrad', 'uSpin', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve', 'uSheen', 'uHalo']);
-const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uPole', 'uBall', 'uRoll', 'uOpacity', 'uAbsorb']);
+const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uPole', 'uBall', 'uRoll', 'uOpacity', 'uAbsorb']);
 const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uCenter', 'uLocal', 'uUV', 'uAngle', 'uUnit', 'uScale', 'uTex',
   'uOpacity', 'uAbsorb', 'uPart', 'uGone']);
 const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR', 'uFirst']);
@@ -1096,7 +1281,7 @@ const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch', 'uGlobe', 'uSky']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -1429,22 +1614,29 @@ function render(t) {
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
   // 12 — as the flag waves the camera moves up a little and looks down
   const tilt = smooth(phase(t, T_KICK + 0.6, 2.6));
-  const cam = M.mul(M.rotX(TILT_UP * DEG * tilt), M.rotY(TILT_OVER * DEG * tilt));
-  const scale = UNIT / pxPerUnit;                       // drawing pixels per screen pixel
-  const mapX = -W / 2 * scale - AXIS_X * UNIT;
-  const mapY = -HGT / 2 * scale - GROUND * UNIT + (last ? LAST.lower : 0);   // 14 — the planet comes back a little lower
+  let cam = M.mul(M.rotX(TILT_UP * DEG * tilt), M.rotY(TILT_OVER * DEG * tilt));
+  let scale = UNIT / pxPerUnit;                         // drawing pixels per screen pixel
+  let mapX = -W / 2 * scale - AXIS_X * UNIT;
+  let mapY = -HGT / 2 * scale - GROUND * UNIT + (last ? LAST.lower : 0);   // 14 — the planet comes back a little lower
+  let pivot = PIVOT;
+  const look = STUDY ? studyView() : null;              // 17 — looking the screens over: a camera of its own
+  if (look) {
+    cam = look.cam; pivot = look.pivot;
+    scale = Math.max(look.span[0] / (W * 0.9), look.span[1] / (HGT * 0.62));
+    mapX = pivot[0] - W / 2 * scale; mapY = pivot[1] - (HGT * 0.46) * scale;
+  }
 
   // 11 — the globe: its top is the ground under the figure. Seen through the
   // same camera, this is where its outline falls on the screen.
   const condensed = phase(t, T_POLE, GLOBE.condense);
   let globePx = [W / 2, HGT / 2, 1e6, 0];
   if (condensed > 0) {
-    const d = [GLOBE.x - PIVOT[0], GLOBE.rise - GLOBE.r - PIVOT[1], -PIVOT[2]];
+    const d = [GLOBE.x - pivot[0], GLOBE.rise - GLOBE.r - pivot[1], -pivot[2]];
     const v = [cam[0] * d[0] + cam[4] * d[1] + cam[8] * d[2], cam[1] * d[0] + cam[5] * d[1] + cam[9] * d[2],
                cam[2] * d[0] + cam[6] * d[1] + cam[10] * d[2]];
-    const near = EYE / (EYE - v[2]);                    // further off, so a little smaller
+    const near = EYE / (EYE - pivot[2] - v[2]);         // further off, so a little smaller
     const rEnd = GLOBE.r * near / scale, rStart = 1.6 * Math.hypot(W, HGT);
-    globePx = [(PIVOT[0] + v[0] * near - mapX) / scale, (PIVOT[1] + v[1] * near - mapY) / scale,
+    globePx = [(pivot[0] + v[0] * near - mapX) / scale, (pivot[1] + v[1] * near - mapY) / scale,
                rStart * Math.pow(rEnd / rStart, smooth(condensed)), smooth(condensed)];
   }
 
@@ -1464,10 +1656,10 @@ function render(t) {
   // of the screen's middle the runner is when it reaches the edge; from the
   // moment it gets there the camera's lag behind it dies away, starting from rest.
   const seen = at => {                                                // a point at hip height, `at` radians round: where on screen
-    const d = [GLOBE.x + (RUN_R + RUN_HIP) * Math.sin(at) - PIVOT[0], GLOBE.rise - GLOBE.r + (RUN_R + RUN_HIP) * Math.cos(at) - PIVOT[1], -PIVOT[2]];
+    const d = [GLOBE.x + (RUN_R + RUN_HIP) * Math.sin(at) - pivot[0], GLOBE.rise - GLOBE.r + (RUN_R + RUN_HIP) * Math.cos(at) - pivot[1], -pivot[2]];
     const vx = cam[0] * d[0] + cam[4] * d[1] + cam[8] * d[2], vy = cam[1] * d[0] + cam[5] * d[1] + cam[9] * d[2];
     const near = EYE / (EYE - (cam[2] * d[0] + cam[6] * d[1] + cam[10] * d[2]));
-    return [(PIVOT[0] + vx * near - mapX) / scale, (PIVOT[1] + vy * near - mapY) / scale];
+    return [(pivot[0] + vx * near - mapX) / scale, (pivot[1] + vy * near - mapY) / scale];
   };
   let gone = 0, chasing = 0;                                          // how far round the camera has gone, and whether it is under way
   if (t > T_RUN) {
@@ -1489,17 +1681,22 @@ function render(t) {
   const turned = -gone, rc = Math.cos(turned), rs = Math.sin(turned);
   // the moving body, the pole and the globe, as both passes below need them
   const up = phase(t, T_POLE, POLE_RISE), poleTop = POLE.top * (0.3 * up + 0.7 * smooth(up));
-  setRig(smooth(phase(t, T_OFF, OFF)));                               // 15 — lean by the time it is on its feet
-  const joints = moving > 0 ? (t >= T_RUN ? runJoints(t) : rigJoints(t)).flat() : null;   // 10, 12, 15 — the body
+  const joints = moving > 0 ? (t >= T_RUN ? runJoints(t) : rigJoints(t)).map(j => look && look.id ? [0, -9000, 0] : j).flat() : null;   // (a screen looked at on its own: no figure)
+  //   // 10, 12, 15 — the body
   const rigUniforms = to => {
     gl.uniform3f(to.uMap, mapX, mapY, scale);
     gl.uniformMatrix3fv(to.uRot, false, [cam[0], cam[4], cam[8], cam[1], cam[5], cam[9], cam[2], cam[6], cam[10]]);
-    gl.uniform3fv(to.uPivot, PIVOT);
+    gl.uniform3fv(to.uPivot, pivot);
     gl.uniform1f(to.uEye, EYE);
     gl.uniform3fv(to.uJ, joints);
     gl.uniform4f(to.uSize, RIG.torsoR, RIG.legR, RIG.armR, RIG.headR);
     gl.uniform1f(to.uBlend, RIG.blend);
-    gl.uniform4f(to.uPole, POLE.x, poleTop - POLE.top - 60, poleTop, up > 0 && gone < CHASE.poleGone ? POLE.r : 0);   // 11 — the pole comes up
+    gl.uniform4fv(to.uSide, t >= T_RUN ? bodySide : [1, 0, 0, 1]);
+    gl.uniform1f(to.uScreens, !look ? 0 : look.id ? 1 + VIEWS.indexOf(look.id) : 1);
+    const [se, su, ss] = STAGE.frame;
+    gl.uniformMatrix3fv(to.uStage, false, [se[0], su[0], ss[0], se[1], su[1], ss[1], se[2], su[2], ss[2]]);
+    gl.uniform3fv(to.uStageAt, STAGE.at);
+    gl.uniform4f(to.uPole, POLE.x, poleTop - POLE.top - 60, poleTop, up > 0 && gone < CHASE.poleGone && !STUDY ? POLE.r : 0);   // 11 — the pole comes up
     gl.uniform4f(to.uBall, GLOBE.x, GLOBE.rise - GLOBE.r, 0, GLOBE.r);
     gl.uniformMatrix3fv(to.uRoll, false, [rc, rs, 0, -rs, rc, 0, 0, 0, 1]);   // 16 — the camera, gone round the world
   };
@@ -1520,7 +1717,7 @@ function render(t) {
   gl.bindVertexArray(bareVao);
   gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
   const gw = Math.ceil(W / 2), gh = Math.ceil(HGT / 2);
-  const reachC = GLOW_CENTER * pxPerUnit * 0.375, reachR = GLOW_RING * pxPerUnit * 0.375;
+  const reachC = GLOW_CENTER * UNIT / scale * 0.375, reachR = GLOW_RING * UNIT / scale * 0.375;
   gl.viewport(0, 0, gw, gh);
   gl.useProgram(BLUR.prog);
   gl.uniform1i(BLUR.uSrc, 0);
@@ -1575,10 +1772,10 @@ function render(t) {
   const ball = [GLOBE.x, GLOBE.rise - GLOBE.r, 0];
   const mid = [POLE.hold + (FLAG_S[0] + 40 - POLE.hold) * Math.cos(rigYaw), FLAG_S[1], (FLAG_S[0] + 40 - POLE.hold) * Math.sin(rigYaw)];
   const oc = v3.sub(mid, ball), bb = -v3.dot(oc, sun), hh = bb * bb - v3.dot(oc, oc) + GLOBE.r * GLOBE.r;
-  const falls = v3.sub(v3.add(v3.add(oc, v3.mul(sun, bb + Math.sqrt(Math.max(hh, 0)))), ball), PIVOT);
+  const falls = v3.sub(v3.add(v3.add(oc, v3.mul(sun, bb + Math.sqrt(Math.max(hh, 0)))), ball), pivot);
   const fx = cam[0] * falls[0] + cam[4] * falls[1] + cam[8] * falls[2], fy = cam[1] * falls[0] + cam[5] * falls[1] + cam[9] * falls[2];
   const fz = cam[2] * falls[0] + cam[6] * falls[1] + cam[10] * falls[2], near = EYE / (EYE - fz);
-  gl.uniform3f(SHOW.uBurst, (PIVOT[0] + fx * near - mapX) / scale, (PIVOT[1] + fy * near - mapY) / scale,
+  gl.uniform3f(SHOW.uBurst, (pivot[0] + fx * near - mapX) / scale, (pivot[1] + fy * near - mapY) / scale,
     1 + 26 * Math.pow(burst, 3.2));
   gl.uniform2f(SHOW.uEnd, toWhite, whiteOut);
   gl.uniform2f(SHOW.uRes, W, HGT);
@@ -1590,7 +1787,12 @@ function render(t) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   // 7 — the lockup comes up once everything is turning steadily
-  lockup.style.opacity = smooth(phase(t, T_END, DUR.text)) * (1 - toWhite);
+  lockup.style.opacity = STUDY ? 0 : smooth(phase(t, T_END, DUR.text)) * (1 - toWhite);
+  if (look) studyLabels(look, p => {
+    const d = v3.sub(p, pivot), vz = cam[2] * d[0] + cam[6] * d[1] + cam[10] * d[2], near = EYE / (EYE - pivot[2] - vz);
+    return [(pivot[0] + (cam[0] * d[0] + cam[4] * d[1] + cam[8] * d[2]) * near - mapX) / scale * PIXEL,
+            (HGT - (pivot[1] + (cam[1] * d[0] + cam[5] * d[1] + cam[9] * d[2]) * near - mapY) / scale) * PIXEL];
+  });
   const box = lockup.getBoundingClientRect();           // white lettering turns dark where the white has reached it
   const lx = (box.left + box.width / 2) / PIXEL, ly = HGT - (box.top + box.height / 2) / PIXEL;
   lockup.classList.toggle('on-white', Math.hypot(lx - globePx[0], ly - globePx[1]) > globePx[2]);
@@ -1602,6 +1804,37 @@ const LOOP = params.has('loop');
 const FREEZE = params.has('t') ? parseFloat(params.get('t')) : null;
 
 let t0 = null, tNow = 0;
+
+// 17 — looking the screens over, before they go into the piece: `?screens`
+// (or window.RING_STUDY = 'screens') stops on the planet with the figure
+// standing and the five screens round it, and goes from the whole placement
+// to each screen in turn, the camera swaying so each is seen in the round.
+// A tap goes on to the next.
+const STUDY = params.has('screens') || window.RING_STUDY === 'screens';
+const VIEWS = ['', 'A', 'B', 'C', 'D', 'E'], VIEW_FOR = 8;
+const STAGE = stageAt(RUN_FROM);                        // for now: set down where the figure stands at the top of the world
+let clock = 0, viewAt = +(params.get('screens') || 0) % VIEWS.length || 0, viewSince = 0;
+const HOLD = params.has('hold') ? parseFloat(params.get('hold')) : null;      // ?hold=<seconds into the view> stops the sway there
+function studyView() {
+  const since = HOLD !== null ? HOLD : clock - viewSince, sway = Math.sin(since * 0.75), id = VIEWS[viewAt], sc = SCREENS[id];
+  if (!sc)                                               // the whole placement, as the world's own camera sees it
+    return { id, pivot: [-60, 300, -80], span: [1330, 980], cam: M.mul(M.rotX(TILT_UP * DEG), M.rotY((TILT_OVER + 9 * sway) * DEG)) };
+  const [e, u, n] = STAGE.frame, level = [e[0], u[0], n[0], 0, e[1], u[1], n[1], 0, e[2], u[2], n[2], 0, 0, 0, 0, 1];
+  return { id, pivot: v3.add(screenMiddle(sc, STAGE), v3.mul(u, sc.rise)), span: [sc.span, sc.span * 0.95],
+           cam: M.mul(M.mul(M.rotX(11 * DEG), M.rotY((sc.from - sc.turn + 34 * sway) * DEG)), level) };
+}
+const studyEl = document.getElementById('study');
+function studyLabels(look, onScreen) {
+  studyEl.style.display = 'block';
+  studyEl.querySelector('b').textContent = look.id || 'PLACEMENT';
+  studyEl.querySelector('i').textContent = (viewAt + 1) + ' / ' + VIEWS.length;
+  for (const tag of studyEl.querySelectorAll('span')) {  // on the placement, each screen carries its letter
+    const sc = SCREENS[tag.textContent], at = onScreen(v3.add(screenMiddle(sc, STAGE), v3.mul(STAGE.frame[1], sc.tag)));
+    tag.style.display = look.id ? 'none' : 'block';
+    tag.style.left = at[0] + 'px'; tag.style.top = at[1] + 'px';
+  }
+}
+canvas.addEventListener('pointerdown', () => { if (STUDY) { viewAt = (viewAt + 1) % VIEWS.length; viewSince = clock; } });
 let lastChase = [0, 0];                                // how far round the camera went last frame, and whether the chase is on
 const restart = () => { t0 = null; lastChase = [0, 0]; reseed(); };
 addEventListener('keydown', e => {
@@ -1613,6 +1846,13 @@ addEventListener('keydown', e => {
 });
 
 function tick(now) {
+  clock = now / 1000;
+  if (STUDY) {                                           // 17 — the figure standing, just down from the flag
+    if (HOLD === null && clock - viewSince > VIEW_FOR) { viewAt = (viewAt + 1) % VIEWS.length; viewSince = clock; }
+    render(tNow = T_RUN - 0.002);
+    requestAnimationFrame(tick);
+    return;
+  }
   if (FREEZE !== null) {
     render(tNow = FREEZE);
   } else {
@@ -1637,7 +1877,7 @@ async function init() {
   REFL_LEN  = H / 3;
   VIEW_HALF = FIG.ringOuter * 1.32 / UNIT;
 
-  HEAD_C    = [FIG.center.x + fig.axis, FIG.center.y + fig.top + RIG_DRAWN.headR];
+  HEAD_C    = [FIG.center.x + fig.axis, FIG.center.y + fig.top + RIG.headR];
 
   lathe = makeMesh(buildLathe(resample(fig.pts, 1).map(([r, y]) => [r / UNIT, y / UNIT]), 128));
   gl.useProgram(BODY.prog);

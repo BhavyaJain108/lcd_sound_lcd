@@ -12,6 +12,7 @@ Open `index.html` in a browser. It needs `figures.js` beside it and nothing else
 | R | Replay from the start. |
 | `?loop` | Start over by itself after the last scene. |
 | `?t=<seconds>` | Freeze at that moment (the static keeps moving). |
+| `?screens` | Do not play; look the five screens over (see below). A tap goes to the next view. `?screens=<0-5>&hold=<seconds>` stops on one view. |
 
 ## Files
 
@@ -41,7 +42,7 @@ Times are in seconds from the start and come from the constants at the top of `i
 | 12 | 23.6 | The figure takes the pole, swings up level at its top and waves in and out of the screen. The camera rises to look down and the sun crosses over. |
 | 13 | 29.0 | The shadow glows white as the rest goes black, bursts toward the viewer, and everything fades to white. |
 | 14 | 33.2 | The planet, pole and flag come back, lower, with a breeze and clouds. |
-| 15 | 39.8 | The figure gets off the flag (the mount in reverse), thinning into a lean runner on the way down, lands by the pole, turns and runs to the right. |
+| 15 | 39.8 | The figure gets off the flag (the mount in reverse), lands by the pole, turns and runs to the right. It is the drawn body; side on it is a little thinner front to back. |
 | 16 | about 43 | As it leaves the right of the screen the camera goes after it round the planet and settles with it in the middle. It then runs for good. The pole is left behind and does not come back. |
 
 The moments after step 8 are not fixed numbers: when each head is caught depends on where it sits in the
@@ -71,7 +72,7 @@ The lockup is ordinary HTML over the canvas.
 
 ## The moving figure
 
-- `RIG` holds its sizes at the moment; until the run they are `RIG_DRAWN`, read off the central crop so that at rest it matches the drawn figure.
+- `RIG` holds its sizes, read off the central crop so that at rest it matches the drawn figure.
 - `POSES` are the key poses; `TRACK` (built in `schedule()`) says when each is reached.
 - `rigJoints(t)` returns fifteen joints. A hand on the pole never lets go: the shoulders are pulled in
   until it reaches. The wave and the later breeze are added there.
@@ -90,8 +91,8 @@ The lockup is ordinary HTML over the canvas.
   swing, the hip from behind the body to about 55 degrees in front.
 - Each arm is driven by the opposite leg: its angle follows that thigh's angle degree for degree
   (`RUN.arm`, `RUN.elbow`), so arms and legs cannot drift apart.
-- `RIG_DRAWN` holds the sizes that match the drawing and `RIG_RUN` the lean runner's; `setRig()` moves
-  `RIG` from one to the other while the figure gets off the flag.
+- The body keeps its drawn sizes (`RIG`). `RUN.side` makes it thinner front to back as it turns side on
+  (`uSide`, `limbRod()` in the shader); seen from the front nothing changes.
 - Once the camera has gone `CHASE.poleGone` round, the pole, by then out of sight, is taken away, so it
   does not come round again.
 - The camera is `uRoll` in `sight()`: the eye walked round the globe's middle. In `render`, the chase block
@@ -103,6 +104,33 @@ The lockup is ordinary HTML over the canvas.
 
 - `GLOBE` is the sphere (far bigger than the screen), `SUN` and `SUN_END` where the light starts and ends,
   `TILT_UP` / `TILT_OVER` how far the camera moves, `LAST` the settings of the last scene.
+
+## The screens (not in the piece yet)
+
+`Screens.psd` is a sheet of five screens, A to E, with a small sketch of where they go round the figure.
+Each is rebuilt as an object of this world: frames, cables and arms are the same dark liquid as the figure,
+with the same particle halo; a face that is not switched on is the static seen dimly through dark glass.
+
+| | What it is | Where |
+| --- | --- | --- |
+| A | A plain slab hanging from five cables, one of them coiled. Drawn from behind. | Left, in front of B, its back to us |
+| B | Wide, thin-framed, bowed toward the figure, hung by a pair of cables near each end. | Left, behind A |
+| C | A wall of five panels by five on a frame held off its back by rungs; the frame's two uprights carry on up and hang it. | Behind the figure |
+| D | Small and upright in a thick frame, on a jointed arm reaching up and away. | By the figure's head |
+| E | In a heavy frame, hanging askew from six cables, one coiled. | Right |
+
+- None stands on the planet: every cable, rail and arm comes straight down out of the void above. All face
+  more or less toward the viewer except A.
+- They are placed in a frame of their own, the stage (`uStage`, `uStageAt`; `stageAt()` in the script), so
+  the whole set can be put down round the figure wherever it is. `SCREENS` gives each one's place in it:
+  `x` to the figure's right, `z` toward the viewer, `at` how high, `turn` which way it faces.
+- Their shapes are the `screenA()` to `screenE()` functions generated in `SCREEN_SDF`; each returns the
+  distance to its solid parts and to its face. They join `scene()` only when `uScreens` is on, so the piece
+  itself does not pay for them. A face is told apart in the figure layer by carrying no halo mark.
+- `?screens` (or `window.RING_STUDY = 'screens'` before the script) shows them: `studyView()` picks the
+  camera, `studyLabels()` the letters.
+- Still to come, in this order: switching them on, how their light falls in this world (the figure's
+  shadow multiplying, one per screen), then putting them into the piece.
 
 ## The words
 
@@ -118,7 +146,7 @@ them as a mask in the clouds, is in the git history (commit "Ring: sky message s
 | How dark or bright the static is | `DIM_LOW`, `DIM_HIGH` |
 | How dark, glossy or smooth the figures are | `FIG_FLOOR`, `FIG_GAIN`, `LIQUID`, `ABSORB` |
 | The particle halos | `GLOW_CENTER`, `GLOW_RING`, `GLOW_DENSITY` |
-| The figure's proportions or poses | `RIG_DRAWN` (as drawn), `RIG_RUN` (the runner), `POSES` |
+| The figure's proportions or poses | `RIG`, `POSES`; `RUN.side` for its thickness seen side on |
 | The pole | `POLE` |
 | The globe, sun, shadows, camera | `GLOBE`, `SUN`, `SUN_END`, `SHADOW`, `TILT_UP`, `TILT_OVER` |
 | The last scene (height, clouds) | `LAST` |
