@@ -270,7 +270,9 @@ set in: white on plain black.
   through each other: where two meet, each keeps its own black line with a
   hairline between. The letter stays white and what has grown is flickering
   static. The surface carries a wave (`WAVE` in `type.html`): a sine worked out
-  only at points a step apart and joined by straight lines, each point's height
-  randomised at every flicker, held to nothing at the corners. The page shows
+  only at points a step apart and joined by straight lines, with random heights.
+  It does not travel: each point swells and sinks in place at its own rate. It
+  is held to nothing at the corners, and where two surfaces press together they
+  share one wave: the line between them wanders and both follow it. The page shows
   the wave on its own above the word. `TYPING` holds the rates and widths.
 - Not yet used by `index.html`.
