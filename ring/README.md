@@ -164,6 +164,14 @@ and one that is on is bright static.
   picture faster than about three a second can trigger seizures in people with photosensitive epilepsy,
   so going much faster is a risk to take knowingly; a warning before it plays would be wise. A visitor
   whose device asks for reduced motion gets `calm` turns a second instead.
+- **The ring of phones** (`SHOWING = 'phones'`, the current choice; `'screens'` brings A to E back).
+  Twelve phones float in a ring round the figure's head with nothing holding them, each facing in
+  (`PHONES`: how many, how far out, their size, the ring's slow drift, each one's small bob). They are one
+  phone repeated round the ring (`phoneRing()`), and the ring's middle is the head joint, so it goes where
+  the head goes. The columns of light go round this ring as they did round the screens. For the ground
+  light, the shadows and the gleam, five lamps spaced round the ring stand for the phones. Because the
+  ring is closed there is always light behind some phone, so the world's darkening is steady, and it is
+  scaled down (`PHONES.dims`) since phones are small lights.
 - Still to come: agreeing how this lighting should look, then putting the screens into the piece.
 
 ## The words

@@ -134,6 +134,11 @@
       body go round with them. World and sky answer: darker the more of
       the screens is alight, lighter the less.
 
+  20. In the screens' place for now (SHOWING): a ring of phones floating
+      round the figure's head, nothing holding them, each facing in. The
+      columns of light go round this ring instead, and the ring goes where
+      the head goes.
+
   The words that used to come through in the sky over the flag are kept in
   POEM, unused, for the typeface that is to come.
 
@@ -706,6 +711,19 @@ for (const sc of Object.values(SCREENS)) {
   const d = v3.len(sc.mid), l = v3.mul(sc.mid, 1 / d);
   sc.lamp = sc.glow / (Math.max((l[1] + LAMP.wrap) / (1 + LAMP.wrap), 0) * Math.max(-v3.dot(sc.rows[2], l), 0) / (d * d + LAMP.soft));
 }
+// 20 — in their place for now: a ring of phones floating round the figure's
+// head. No arm, no cables: they hang in the air, facing in at the head, and
+// go where the head goes. The five screens above are kept; SHOWING says
+// which of the two is looked at.
+const SHOWING = 'phones';                    // 'phones' (the ring round the head) or 'screens' (A to E)
+const PHONES = { count: 12,                  // how many
+                 out: 96,                    // how far from the middle of the head, drawing px
+                 lift: 2,                    // how far above the middle of the head the ring rides
+                 half: [9.5, 19, 2],         // a phone: half its width, height and thickness (the size of a phone in the figure's hand)
+                 spin: 0.05,                 // the ring drifts round: turns a second
+                 bob: 3,                     // each phone rises and falls a little, drawing px
+                 glow: 0.22,                 // the ring's light on the ground, as five lamps round it: each one's share at the figure's feet
+                 dims: 0.4 };                // phones are small lights: how much of the screens' darkening of world and sky they bring
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
                                              // to nothing by this far: it comes out of the blur just above the device
 // The stage set down where the figure stands, `round` radians round the globe
@@ -809,8 +827,21 @@ vec2 screenD(vec3 q) {
     arm = min(arm, min(rod(q, ${vec(v3.add(a4, off))}, ${vec(v3.add(a5, off))}, 1.6), rod(q, ${vec(v3.sub(a4, off))}, ${vec(v3.sub(a5, off))}, 1.6)));
   return vec2(min(slab, arm), face);
 }
+// 20 — the ring of phones: one phone, repeated round the ring. Each faces in at the middle.
+vec2 phoneRing(vec3 st) {
+  vec3 r = st - uRing.xyz;
+  float rough = length(vec2(length(r.xz) - ${f(PHONES.out)}, r.y)) - 30.0;
+  if (rough > gNear) return vec2(rough);
+  float step = ${f(Math.PI * 2 / PHONES.count)}, k = floor((atan(r.x, r.z) - uRing.w) / step + 0.5), c = k * step + uRing.w;
+  // this phone's own space: x along the ring, y up, z in toward the middle
+  vec3 q = vec3(r.x * cos(c) - r.z * sin(c), r.y - ${f(PHONES.bob)} * sin(uRing.w * 44.0 + k * 1.9), ${f(PHONES.out)} - (r.x * sin(c) + r.z * cos(c)));
+  float slab = box(q, vec3(${f(PHONES.half[0])}, ${f(PHONES.half[1])}, ${f(PHONES.half[2])}), 2.0);
+  float face = box(q - vec3(0.0, 0.0, ${f(PHONES.half[2] + 0.3)}), vec3(${f(PHONES.half[0] - 1.5)}, ${f(PHONES.half[1] - 1.5)}, 0.8), 0.6);
+  return vec2(slab, face);
+}
 vec2 screens(vec3 p) {
   vec3 st = uStage * (p - uStageAt);
+  if (uScreens > 6.5) return max(phoneRing(st), vec2(uBall.w - length(p - uBall.xyz)));
   vec2 d = vec2(1e5);
   if (uScreens < 1.5 || uScreens == 2.0) d = min(d, screenA(inA(st)));
   if (uScreens < 1.5 || uScreens == 3.0) d = min(d, screenB(inB(st)));
@@ -1074,9 +1105,10 @@ uniform vec3 uJ[15];          // the joints (see rigJoints)
 uniform vec4 uSize;           // radii: trunk, leg, arm, head
 uniform float uBlend;         // how far limbs and trunk flow together
 uniform vec4 uSide;           // the body's left-right axis, and how thin the body is front to back (1 = round, as drawn)
-uniform float uScreens;       // 17: whether the screens hang in the world: 0 none, 1 all, 2 to 6 only A to E
+uniform float uScreens;       // 17: whether the screens hang in the world: 0 none, 1 all, 2 to 6 only A to E, 7 the ring of phones instead
 uniform mat3 uStage;          //     the stage they hang in: into its own right, up and toward-us
 uniform vec3 uStageAt;        //     and where its floor is, under the figure
+uniform vec4 uRing;           // 20: the ring of phones: its middle, in the stage's space, and how far it has turned
 uniform vec4 uPole;           // x, bottom, top, radius (0 = no pole yet)
 uniform vec4 uBall;           // the globe: middle, radius
 uniform mat3 uRoll;           // 16: how far round the world the camera has gone (about the globe's middle)
@@ -1201,6 +1233,7 @@ void main() {
   if (sc.y < min(sc.x, min(figure, post))) {             // 17 — a screen's face: marked by carrying no halo; red is its tone
     float seam = 0.5 + 0.5 * smoothstep(0.5 * uMap.z, 1.7 * uMap.z, seamC(p));
     vec3 st = uStage * (p - uStageAt);                   // 19 — where this point of the face is round the ring
+    if (uScreens > 6.5) st.xz -= uRing.xz;               // (the ring of phones is round the head, not the feet)
     float lights = 0.0;
     for (int k = 0; k < ${LAMP.beam.sides * LAMP.beam.lights}; k++) {     // every column, on every side of the ring
       float off = atan(st.x, st.z) - uBeam.x + uBeam.w * float(k % ${LAMP.beam.lights}) + ${(Math.PI * 2 / LAMP.beam.sides).toFixed(5)} * float(k / ${LAMP.beam.lights});
@@ -1411,7 +1444,7 @@ function program(vert, frag, names) {
 }
 const BODY  = program(VERT, FRAG, ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
   'uGrad', 'uSpin', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve', 'uSheen', 'uHalo']);
-const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uPole', 'uBall', 'uRoll', 'uOpacity', 'uAbsorb', 'uPower', 'uLamp', 'uLampFace', 'uBeam']);
+const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uPole', 'uBall', 'uRoll', 'uOpacity', 'uAbsorb', 'uPower', 'uLamp', 'uLampFace', 'uBeam']);
 const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uCenter', 'uLocal', 'uUV', 'uAngle', 'uUnit', 'uScale', 'uTex',
   'uOpacity', 'uAbsorb', 'uPart', 'uGone']);
 const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR', 'uFirst']);
@@ -1419,7 +1452,7 @@ const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch', 'uGlobe', 'uSky']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds', 'uPower', 'uLamp', 'uLampFace', 'uDusk']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds', 'uPower', 'uLamp', 'uLampFace', 'uDusk']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -1817,27 +1850,44 @@ function render(t) {
   }
   lastChase = [gone, chasing];
   const turned = -gone, rc = Math.cos(turned), rs = Math.sin(turned);
-  // 18 — the screens as lamps (only when they are there, and only the ones that are)
-  const lamps = new Float32Array(20), faces = new Float32Array(15);
-  let ablaze = 0, could = 0;                                          // 19 — how much of all the screens is alight just now
-  if (look) Object.entries(SCREENS).forEach(([id, sc], k) => {
-    let lights = 0;                                                   // a screen lights the world as a column passes it
-    for (let n = 0; n < LAMP.beam.sides * LAMP.beam.lights; n++) {
-      let off = Math.atan2(sc.mid[0], sc.mid[2]) - look.beam + LAMP.beam.gap * (n % LAMP.beam.lights) + Math.PI * 2 / LAMP.beam.sides * Math.floor(n / LAMP.beam.lights);
-      off = Math.atan2(Math.sin(off), Math.cos(off));
-      lights += Math.exp(-off * off / (LAMP.beam.wide * LAMP.beam.wide + 0.2));   // (a screen is wide: a wider bell)
-    }
-    const there = !look.id || look.id === id ? 1 : 0;
-    lights = Math.min(lights, 1);
-    ablaze += sc.glow * lights * there; could += sc.glow * there;
-    lamps.set([...fromStage(STAGE, sc.mid, STAGE.at), sc.lamp * (LAMP.beam.rest + (1 - LAMP.beam.rest) * lights) * there], k * 4);
-    faces.set(fromStage(STAGE, sc.rows[2]), k * 3);
-  });
-  const blaze = could ? Math.pow(ablaze / could, 0.8) : 0;            // 0 with the lights round the open front, 1 with the screens at their brightest
   // the moving body, the pole and the globe, as both passes below need them
   const up = phase(t, T_POLE, POLE_RISE), poleTop = POLE.top * (0.3 * up + 0.7 * smooth(up));
   const joints = moving > 0 ? (look ? runJoints(T_RUN + 5 + clock, true) : t >= T_RUN ? runJoints(t) : rigJoints(t)).map(j => look && look.id ? [0, -9000, 0] : j).flat() : null;   // (a screen looked at on its own: no figure)
   //   // 10, 12, 15 — the body
+  // 18 — what is switched on, as lamps: the screens (only the ones that are there), or the ring of phones
+  const lamps = new Float32Array(20), faces = new Float32Array(15);
+  const phones = !!look && !look.id && SHOWING === 'phones';
+  let ring = [0, 0, 0, 0];                                            // 20 — the ring's middle (the head, in the stage's space) and its turn
+  let ablaze = 0, could = 0;                                          // 19 — how much of all of them is alight just now
+  const columns = at => {                                             // how much light the columns put at that place on the ring
+    let lights = 0;
+    for (let n = 0; n < LAMP.beam.sides * LAMP.beam.lights; n++) {
+      let off = at - look.beam + LAMP.beam.gap * (n % LAMP.beam.lights) + Math.PI * 2 / LAMP.beam.sides * Math.floor(n / LAMP.beam.lights);
+      off = Math.atan2(Math.sin(off), Math.cos(off));
+      lights += Math.exp(-off * off / (LAMP.beam.wide * LAMP.beam.wide + 0.2));   // (a screen is wide: a wider bell)
+    }
+    return Math.min(lights, 1);
+  };
+  if (phones && joints) {
+    const d = v3.sub(joints.slice(0, 3), STAGE.at), [e, u, n] = STAGE.frame;
+    ring = [v3.dot(d, e), v3.dot(d, u) + PHONES.lift, v3.dot(d, n), Math.PI * 2 * PHONES.spin * clock];
+    for (let k = 0; k < 5; k++) {                                     // five lamps round the ring stand for its phones
+      const a = Math.PI * 2 * k / 5, out = [Math.sin(a), 0, Math.cos(a)];
+      const mid = v3.add(ring.slice(0, 3), v3.mul(out, PHONES.out)), face = v3.unit([-out[0], -0.6, -out[2]]);   // facing in, and a little down
+      const far = v3.len(mid), l = v3.mul(mid, 1 / far), lights = columns(a);
+      const lamp = PHONES.glow / (Math.max((l[1] + LAMP.wrap) / (1 + LAMP.wrap), 0) * Math.max(-v3.dot(face, l), 0) / (far * far + LAMP.soft));
+      ablaze += lights; could += 1;
+      lamps.set([...fromStage(STAGE, mid, STAGE.at), lamp * (LAMP.beam.rest + (1 - LAMP.beam.rest) * lights)], k * 4);
+      faces.set(fromStage(STAGE, face), k * 3);
+    }
+  } else if (look) Object.entries(SCREENS).forEach(([id, sc], k) => {
+    const lights = columns(Math.atan2(sc.mid[0], sc.mid[2]));         // a screen lights the world as a column passes it
+    const there = !look.id || look.id === id ? 1 : 0;
+    ablaze += sc.glow * lights * there; could += sc.glow * there;
+    lamps.set([...fromStage(STAGE, sc.mid, STAGE.at), sc.lamp * (LAMP.beam.rest + (1 - LAMP.beam.rest) * lights) * there], k * 4);
+    faces.set(fromStage(STAGE, sc.rows[2]), k * 3);
+  });
+  const blaze = (could ? Math.pow(ablaze / could, 0.8) : 0) * (phones ? PHONES.dims : 1);   // 0 with no light behind any of them, 1 with all the screens at their brightest
   const rigUniforms = to => {
     gl.uniform3f(to.uMap, mapX, mapY, scale);
     gl.uniformMatrix3fv(to.uRot, false, [cam[0], cam[4], cam[8], cam[1], cam[5], cam[9], cam[2], cam[6], cam[10]]);
@@ -1847,7 +1897,8 @@ function render(t) {
     gl.uniform4f(to.uSize, RIG.torsoR, RIG.legR, RIG.armR, RIG.headR);
     gl.uniform1f(to.uBlend, RIG.blend);
     gl.uniform4fv(to.uSide, t >= T_RUN || look ? bodySide : [1, 0, 0, 1]);
-    gl.uniform1f(to.uScreens, !look ? 0 : look.id ? 1 + VIEWS.indexOf(look.id) : 1);
+    gl.uniform1f(to.uScreens, !look ? 0 : look.id ? 1 + VIEWS.indexOf(look.id) : phones ? 7 : 1);
+    gl.uniform4fv(to.uRing, ring);
     const [se, su, ss] = STAGE.frame;
     gl.uniformMatrix3fv(to.uStage, false, [se[0], su[0], ss[0], se[1], su[1], ss[1], se[2], su[2], ss[2]]);
     gl.uniform3fv(to.uStageAt, STAGE.at);
@@ -1985,7 +2036,9 @@ function studyView() {
   const power = smooth(clamp01((since - LAMP.wait) / LAMP.rise));               // 18 — a moment off, then they come on
   const beam = params.has('beam') ? +params.get('beam') : Math.PI * 2 * (CALM ? LAMP.beam.calm : LAMP.beam.rate) * clock;   // 19 — where the first column of light is (?beam=<radians> holds it)
   if (!sc)                                               // the whole placement, as the world's own camera sees it
-    return { id, power, beam, pivot: [-20, 190, -70], span: [900, 640], cam: M.mul(M.rotX(TILT_UP * DEG), M.rotY((TILT_OVER + 9 * sway) * DEG)) };
+    return SHOWING === 'phones'
+      ? { id, power, beam, pivot: [10, 190, 0], span: [470, 470], cam: M.mul(M.rotX((TILT_UP - 10) * DEG), M.rotY((TILT_OVER + 14 * sway) * DEG)) }
+      : { id, power, beam, pivot: [-20, 190, -70], span: [900, 640], cam: M.mul(M.rotX(TILT_UP * DEG), M.rotY((TILT_OVER + 9 * sway) * DEG)) };
   const [e, u, n] = sc.upright.map(v => fromStage(STAGE, v));       // upright as it is
   const level = [e[0], u[0], n[0], 0, e[1], u[1], n[1], 0, e[2], u[2], n[2], 0, 0, 0, 0, 1];
   return { id, power, beam, pivot: v3.add(fromStage(STAGE, sc.mid, STAGE.at), v3.mul(u, sc.rise)), span: [sc.span, sc.span * 0.95],
@@ -1994,11 +2047,11 @@ function studyView() {
 const studyEl = document.getElementById('study');
 function studyLabels(look, onScreen) {
   studyEl.style.display = 'block';
-  studyEl.querySelector('b').textContent = look.id || 'PLACEMENT';
+  studyEl.querySelector('b').textContent = look.id || (SHOWING === 'phones' ? '' : 'PLACEMENT');
   studyEl.querySelector('i').textContent = TOUR ? (viewAt + 1) + ' / ' + VIEWS.length : '';
   for (const tag of studyEl.querySelectorAll('span')) {  // on the placement, each screen carries its letter
     const sc = SCREENS[tag.textContent], at = onScreen(fromStage(STAGE, v3.add(sc.mid, v3.mul(sc.upright[1], sc.tag)), STAGE.at));
-    tag.style.display = look.id ? 'none' : 'block';
+    tag.style.display = look.id || SHOWING === 'phones' ? 'none' : 'block';
     tag.style.left = at[0] + 'px'; tag.style.top = at[1] + 'px';
   }
 }
