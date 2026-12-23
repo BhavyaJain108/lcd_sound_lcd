@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gradient pour</title>
+<meta name="claude:search" content="A demo: a rock made of fuzzy snowflakes in green pixel static, with a colour gradient pouring out of the largest central snowflake and spreading across the others in repeated waves, its lightest bands shining. Number keys or a click change the gradient.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; --panel: rgba(8, 8, 12, 0.72); --text-strong: #ecebf4;
+          --font-ui: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  html, body { margin: 0; height: 100%; background: #020203; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: pointer; touch-action: none; }
+  .hud { position: fixed; left: 16px; font: 11px/1.7 var(--font-ui); letter-spacing: 0.06em; color: var(--text-strong);
+         background: var(--panel); padding: 2px 9px; border-radius: 6px; pointer-events: none; user-select: none; }
+  #hint { top: 14px; } #status { bottom: 12px; max-width: calc(100% - 50px); }
+  #strip { position: fixed; left: 16px; right: 16px; bottom: 44px; height: 10px; border-radius: 5px; pointer-events: none;
+           outline: 1px solid rgba(200, 200, 215, 0.25); }
+  .bare .hud, .bare #strip { display: none; }
+</style>
+</head>
+<body>
+<canvas id="stage" aria-label="A rock of snowflakes with a gradient pouring across it. Click to change the gradient."></canvas>
+<div id="hint" class="hud">Click or 1–8: change gradient · N: new rock · Space: pause · H: hide text</div>
+<div id="strip"></div>
+<div id="status" class="hud" role="status"></div>
+<script src="../../layers.js"></script>
+<script src="../../shapes.js"></script>
+<script src="../../chemistry.js"></script>
+<script src="../../sim.js"></script>
+<script src="gradients.js"></script>
+<script src="render.js"></script>
+<script src="pour.js"></script>
+</body>
+</html>
