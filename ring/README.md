@@ -258,7 +258,7 @@ set in: white on plain black.
 - Two shapes: `block` (every cut square) and `cut` (slanted cuts on the letters
   that have diagonals). Two proportions: `tall` (48 wide, 60 high) and `short`
   (60 wide, 48 high).
-- `type.html` sets one word of the poem (the rest, the alphabet and the
+- `type.html` sets the first sentence of the poem (the rest, the alphabet and the
   lockup were taken off to work on it; they are in the history), with switches
   for shape and proportion. Type is twice the size at which the longest word
   fills a line, so long words break.
