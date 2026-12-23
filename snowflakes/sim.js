@@ -18,10 +18,6 @@
 //     most of the pair's potential to kindle again, and the newcomer inherits
 //     a little less than they had. So a structure packs tightly, keeps
 //     spawning at its edge, and spreads more slowly the larger it gets.
-//   - HARDENING: a particle that rests in a crystal, or holds many layers,
-//     slowly sets. The further set, the less it reacts; fully set it is
-//     ROCK, and for a while nothing happens to it at all. Then it crumbles
-//     back to an ordinary particle.
 //   - A lone single layer eventually EVAPORATES, which is how particles end.
 //   - Where particles are crowded they CRYSTALLISE: members no longer
 //     evaporate, they bank some of the heat that reaches them, and give it
@@ -63,9 +59,6 @@ const Sim = (() => {
   const ELBOW_ROOM = 0.5;      // shed layers need this much clear space to land
   const EVAPORATE_HZ = 0.1;    // how often a single layer evaporates, unless it is in a crystal that is being fed
   const SIZE = [0.4, 0.15];    // relative size: this much, plus this much per layer
-  const GENE = [0.7, 2.6];     // ...times the snowflake's own scale, smallest to largest
-  const HARDEN_HZ = 0.035;  // how fast a fully solid snowflake at rest hardens towards rock
-  const ROCK_SECONDS = [15, 45]; // how long it then stays rock: no change at all
   const CRYSTAL_RADIUS = 0.8;  // particles this close count as neighbours
   const CRYSTAL_NEEDS = [2, 5]; // neighbours where crystallising begins, and is complete
   const CRYSTAL_SOAK = 0.5;    // share of nearby heat a crystal member banks per second, between pulses
@@ -113,8 +106,6 @@ const Sim = (() => {
       crystal: new Float32Array(cap),    // 0..1, how locked into a crystal it is
       bank: new Float32Array(cap),       // q of heat a crystal member is holding
       near: new Uint8Array(cap),         // how many neighbours it had at the last count
-      hard: new Float32Array(cap),       // 0..1, how far it has set; at 1 it turns to rock
-      rock: new Float32Array(cap),       // seconds of rock left
       potential: new Float32Array(cap),  // 0..1, how ready it is to kindle a neighbour
       born: new Float32Array(cap),       // the potential it started with
       tick: 0,
@@ -160,8 +151,7 @@ const Sim = (() => {
     sim.x[i] = x; sim.y[i] = y;
     sim.potential[i] = sim.born[i] = potential;
     sim.turn[i] = sim.rand() * 6.283;
-    sim.gene[i] = GENE[0] + (GENE[1] - GENE[0]) * sim.rand() ** 3;   // mostly small, now and then a big one
-    sim.hard[i] = 0; sim.rock[i] = 0;
+    sim.gene[i] = 0.7 + sim.rand() * 0.6;
     sim.size[i] = sim.gene[i] * (SIZE[0] + SIZE[1] * state.layers.length);
     sim.lost += sim.bank[i];               // anything a vanished crystal member still held is gone
     sim.crystal[i] = 0; sim.bank[i] = 0;
@@ -293,18 +283,18 @@ const Sim = (() => {
   function kindle(sim, dt) {
     const { cap, x, y, absent, potential, born, rand } = sim;
     for (let i = 0; i < cap; i++) {
-      if (absent[i] || sim.rock[i] > 0) continue;            // rock kindles nothing
+      if (absent[i]) continue;
       potential[i] = Math.min(born[i], potential[i] + KINDLE_RECOVER * dt);
       if (potential[i] < 0.02) continue;
       // its ready neighbours (each pair is tried from its lower-numbered member)
       let total = 0;
       for (let j = i + 1; j < cap; j++) {
-        if (!absent[j] && !(sim.rock[j] > 0) && (x[i] - x[j]) ** 2 + (y[i] - y[j]) ** 2 < KINDLE_RADIUS * KINDLE_RADIUS) total += potential[j];
+        if (!absent[j] && (x[i] - x[j]) ** 2 + (y[i] - y[j]) ** 2 < KINDLE_RADIUS * KINDLE_RADIUS) total += potential[j];
       }
       if (total <= 0 || rand() >= 1 - Math.exp(-KINDLE_HZ * potential[i] * total * dt)) continue;
       let pick = rand() * total, j = i + 1;
       for (; j < cap; j++) {
-        if (!absent[j] && !(sim.rock[j] > 0) && (x[i] - x[j]) ** 2 + (y[i] - y[j]) ** 2 < KINDLE_RADIUS * KINDLE_RADIUS && (pick -= potential[j]) <= 0) break;
+        if (!absent[j] && (x[i] - x[j]) ** 2 + (y[i] - y[j]) ** 2 < KINDLE_RADIUS * KINDLE_RADIUS && (pick -= potential[j]) <= 0) break;
       }
       if (j >= cap) continue;
       // the two spots that make a tight triangle with the pair; take the roomier
@@ -412,40 +402,29 @@ const Sim = (() => {
       if (!waiting) sim.emerging = false;
     }
 
-    // 3. Resting particles set a little harder, and try what they can do.
+    // 3. Resting particles try what they can do.
     for (let i = 0; i < cap; i++) {
       if (absent[i] || trans[i]) continue;
       const here = C.STATES[state[i]];
-      if (sim.rock[i] > 0) {                                  // rock: nothing happens to it
-        if ((sim.rock[i] -= dt) <= 0) { sim.rock[i] = 0; sim.hard[i] = -1; }  // ...until it crumbles, and is slow to set again
-        continue;
-      }
-      if (sim.bursting) {
-        const solid = Math.max(sim.crystal[i], 0.8 * (here.layers.length - 1) / (C.LAYERS.length - 1));
-        sim.hard[i] = Math.min(1, sim.hard[i] + HARDEN_HZ * solid * dt);
-        if (sim.hard[i] >= 1) { sim.rock[i] = ROCK_SECONDS[0] + (ROCK_SECONDS[1] - ROCK_SECONDS[0]) * rand(); continue; }
-      }
-      const loose = 1 - 0.8 * Math.max(0, sim.hard[i]);       // the harder set, the less it reacts
       const [near] = heatNear(sim, i);
       const T = temperature(sim, i);
       let total = 0;
-      for (const t of here.out) total += odds(t, T, near) * loose;
+      for (const t of here.out) total += odds(t, T, near);
       // a single layer evaporates unless it is in a crystal that still has energy.
       // (Nothing evaporates before the first spark.)
       const fed = Math.min(1, sim.bank[i] / FED[0] + T / FED[1]);
-      const fade = here.layers.length === 1 && sim.bursting ? EVAPORATE_HZ * (1 - sim.crystal[i] * fed) * loose : 0;
+      const fade = here.layers.length === 1 && sim.bursting ? EVAPORATE_HZ * (1 - sim.crystal[i] * fed) : 0;
       total += fade;
       if (total <= 0 || rand() >= 1 - Math.exp(-total * dt)) continue;
       let pick = rand() * total - fade;
       if (pick < 0) { evaporate(sim, i); continue; }
       let chosen = null;
       for (const t of here.out) {
-        const r = odds(t, T, near) * loose;
+        const r = odds(t, T, near);
         if (r <= 0) continue;
         chosen = t;
         if ((pick -= r) <= 0) break;
       }
-      sim.hard[i] *= 0.3;                                     // changing shakes most of the set out of it
       if (chosen.sign > 0) grow(sim, i, chosen); else shed(sim, i, chosen);
     }
 
