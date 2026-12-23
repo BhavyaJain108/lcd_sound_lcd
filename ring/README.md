@@ -265,6 +265,11 @@ set in: white on plain black.
   each edge bows out into an arc 40% longer (`SWELL.grow`). Edges never pass
   through each other: where two meet a solid black line stays between them, thin
   inside a word and thicker between words (`SWELL.seam`).
+- The words fight for the room (`FIGHT`): each has a push that rises and falls
+  on its own slow beat; a word's width is its share of the pushes in its line
+  and a line's height its share among the lines, so the block's size never
+  changes. The whole field is worked out afresh for every drawing, and the
+  canvas is drawn coarser if the device cannot keep up.
 - The border carries a wave (`WAVE`): a sine worked out only at points a step
   apart and joined by straight lines, with random heights. It does not travel:
   each point swells and sinks in place at its own rate. It is held to nothing at
