@@ -165,6 +165,9 @@
       head, grain by grain, and then come on. From there it runs on in
       their light, everything on the beat.
 
+  26. The figure's body too: with the rings round it, it slowly turns from
+      dark liquid to the same buzzing static, and slowly back, again and again.
+
   The words that used to come through in the sky over the flag are kept in
   POEM, unused, for the typeface that is to come.
 
@@ -784,6 +787,11 @@ const EARTH = { shade: 0.30, light: 0.55,    // 22 — a television's or a phone
                                              // whatever that is (a phone, the figure, the sky), so the phones are seen through it
                 back: 0.9,                   // the travelling light shows through a body too, so it is seen from behind: how strongly
                 dark: 0.2 };                 // a screen with no light behind it is black, but fuzzy: how bright its specks of noise are
+// 26 — the figure too: once the rings are round it, its body slowly turns from dark liquid to the same
+// buzzing static as the televisions and phones, and slowly back, over and over.
+const FUZZ = { every: 14,                    // seconds from liquid to fuzzy and back again
+               most: 0.92,                   // how far it goes (1 = wholly the static)
+               wait: 3 };                    // seconds after the rings come on before it first begins
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
                                              // to nothing by this far: it comes out of the blur just above the device
 // The stage set down where the figure stands, `round` radians round the globe
@@ -1416,6 +1424,7 @@ uniform vec3 uPulse;                                   // a burst of particles: 
 uniform uint uFrame;
 uniform vec2 uEnd;                                     // the ending: the shadow to white and the rest to black; then all to white
 uniform float uClouds;                                 // how dark the sky's darker pixels are: a trace of texture, later clouds
+uniform float uFuzz;                                   // 26: how far the figure's body has turned from liquid to static
 uniform float uPower;                                  // 18: how far the screens are switched on
 uniform vec4 uLamp[5];                                 //     each screen as a lamp: where its middle is, and how strong (0 = not there)
 uniform vec3 uLampFace[5];                             //     and the way it faces
@@ -1529,7 +1538,11 @@ void main() {
   float glowing = prop * smoothstep(0.5, 0.95, lum);       // 23 — a body with the travelling light behind it: white
   vec3 earth = mix(mix(uLow, uHigh, mix(t, fizz.x, ${EARTH.buzz.toFixed(2)})) * room * (${EARTH.shade.toFixed(2)} + ${EARTH.light.toFixed(2)} * min(lum, 0.5) * 2.0), vec3(1.0), glowing);
   float alight = max(glowing, face * uPower * smoothstep(0.25, 0.7, lum)); // where the light is, it is solid; elsewhere screens are fuzzy as bodies are
-  float there = cov * (1.0 - max(prop, face) * (1.0 - alight) * step(fizz.y, ${EARTH.through.toFixed(2)}));
+  // 26 — the figure's own body goes the same way and comes back: its static is lit by what light the liquid caught
+  float self = uFuzz > 0.0 && cov > 0.001 ? uFuzz * clamp(fig.g / cov, 0.0, 1.0) : 0.0;
+  vec3 selfEarth = mix(uLow, uHigh, mix(t, fizz.x, ${EARTH.buzz.toFixed(2)})) * room * (0.16 + 0.75 * min(1.0, uFloor + uGain * lum));
+  body = mix(body, selfEarth, self);
+  float there = cov * (1.0 - max(max(prop, face) * (1.0 - alight), self) * step(fizz.y, ${EARTH.through.toFixed(2)}));
   vec3 col = mix(field, mix(mix(body, earth, prop), glass, face), there);
 
   vec3 spread = texture(uGlow, gl_FragCoord.xy / uRes).rgb;
@@ -1587,7 +1600,7 @@ const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch', 'uGlobe', 'uSky']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uBounce', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds', 'uPower', 'uLamp', 'uLampFace', 'uDusk']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uBounce', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds', 'uPower', 'uLamp', 'uLampFace', 'uDusk', 'uFuzz']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -2126,6 +2139,8 @@ function render(t) {
     cam[1] * sun[0] + cam[5] * sun[1] + cam[9] * sun[2], cam[2] * sun[0] + cam[6] * sun[1] + cam[10] * sun[2]);
   const shadow = joints ? SHADOW * globePx[3] : 0;      // 11 — shadows come in with the globe
   gl.uniform1f(SHOW.uPower, power * appear);
+  const fuzzing = look ? clock - LAMP.wait - LAMP.rise - FUZZ.wait : t - T_ON - LAMP.rise - FUZZ.wait;      // 26 — seconds since its body began to turn
+  gl.uniform1f(SHOW.uFuzz, phones && fuzzing > 0 ? FUZZ.most * (0.5 - 0.5 * Math.cos(Math.PI * 2 * fuzzing / FUZZ.every)) : 0);
   gl.uniform4fv(SHOW.uLamp, lamps);
   gl.uniform3fv(SHOW.uLampFace, faces);
   gl.uniform4f(SHOW.uDusk, LAMP.dusk * blaze, LAMP.sky * blaze, LAMP.edge, LAMP.shadow);   // 19 — world and sky go down as the screens blaze

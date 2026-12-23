@@ -204,6 +204,9 @@ and one that is on is bright static.
   and each television by `after[1]`, so a bounce runs round in quick succession. The figure runs to the
   beat: `RUN.rate` is half of it, so one foot comes down every beat (in the screens study the first
   footfall is put on beat 0). The rings no longer hover slowly; the bounce replaces that.
+- **The figure turns fuzzy and back** (`FUZZ`). Once the rings are on, its body goes slowly from dark
+  liquid to the same buzzing, not-quite-solid static as the televisions and phones, and slowly back, once
+  every `every` seconds (`uFuzz` in the final pass, on pixels carrying the figure's halo mark).
 - **The light shows through.** The travelling light is full white. It is worked out for any point of a
   television or phone, not only its screen (`beamAt()`), so a body shows it too (`EARTH.back`): a lit
   television seen from behind glows, and where one overlaps the figure the part with the light behind it
