@@ -116,7 +116,7 @@ and one that is on is bright static.
 | --- | --- | --- |
 | A | A thin-framed monitor hung by five cables, one of them coiled. Drawn from behind. | Left, in front of B, its back to us |
 | B | Wide, thin-framed, bowed toward the figure, hung by a pair of cables near each end. | Left, behind A |
-| C | A wall of five panels by five on a frame held off its back by rungs. It sits on the ground. | Behind the figure |
+| C | A wall of five panels by five on a frame held off its back by rungs. It stands clear of the ground on five posts with feet, longer toward its ends where the ground curves away. | Behind the figure |
 | D | The phone, the size of a phone beside the figure, on a jointed arm reaching up and away. | By the figure's head |
 | E | The same monitor as A, seen from the front, hanging askew. | Right |
 
