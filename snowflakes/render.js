@@ -54,6 +54,10 @@ const Render = (() => {
   const GEO_SPAN = 3.2;       // the longest way along a shape that the texture can hold, in half-widths
   const POUR = { every: 2.8, speed: 1.8, band: 0.8 };   // a pour: seconds between waves, spacings a second, the share of the gap a wave fills
   const OIL = { run: 1.3, every: 9 };                   // oil: spacings one run of the gradient covers, seconds a run takes to pass
+  // A bloom also stains the sea round it, more faintly, in far broader bands with wavering, blurred edges:
+  // how far past the coral's own reach (times, plus spacings); spacings one run of the gradient covers;
+  // seconds a run takes to pass; how far a grain of sea goes towards the gradient's colour; how much of that colour is greyed
+  const SEA = { reach: [2, 5], run: 8, every: 22, strength: 0.62, greyed: 0.2 };
   // The colours come from the Palette (palette.js) and can change while the
   // page runs. DEEP: each layer's colour, and the water's, as the static's
   // grains start out before they pale. RGB: a lighter ink of each, for the
@@ -136,6 +140,12 @@ const Render = (() => {
     uniform vec2 uCam;        // where the screen's top-left corner is on the surface, px
     uniform float uCellPx, uStealRadius, uSmear, uReseed, uSteal;
     uniform uint uFrame;
+    // blooms stain the sea round them (see SEA)
+    uniform sampler2D uGradients;
+    uniform float uTime, uUnitPx;
+    uniform vec2 uDrift;              // how far the camera has floated, px
+    uniform int uBlooms;
+    uniform vec4 uBloomAt[${BLOOMS}], uBloomIs[${BLOOMS}];
     out vec4 colour;
     uvec3 pcg(uvec3 v) {
       v = v * 1664525u + 1013904223u;
@@ -143,6 +153,13 @@ const Render = (() => {
       v ^= v >> 16u;
       v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
       return v;
+    }
+    float smoothNoise(vec2 p) {                  // 0..1, one cell per unit
+      vec2 i = floor(p), f = fract(p), w = f * f * (3.0 - 2.0 * f);
+      ivec2 c = ivec2(i) + 65536;
+      float a = float(pcg(uvec3(c, 57u)).x), b = float(pcg(uvec3(c + ivec2(1, 0), 57u)).x);
+      float d = float(pcg(uvec3(c + ivec2(0, 1), 57u)).x), e = float(pcg(uvec3(c + ivec2(1, 1), 57u)).x);
+      return mix(mix(a, b, w.x), mix(d, e, w.x), w.y) / 4294967296.0;
     }
     vec2 inDisc(uint bits, float radius) {       // a random offset inside a disc
       float a = float(bits & 0xffffu) / 65535.0 * 6.2831853;
@@ -160,6 +177,37 @@ const Render = (() => {
         ivec2 cell = ivec2(floor((uCam + vec2(q.x, float(uSize.y) - q.y)) / uCellPx));
         cell = ((cell % uGrid) + uGrid) % uGrid;          // the surface wraps round
         vec4 seed = texelFetch(uCells, ivec2(cell.x * 4 + int(h.z & 3u), cell.y), 0);
+        // A bloom stains the sea round it: the same gradient, fainter, in
+        // bands several times as broad, whose edges waver widely and slowly;
+        // and since the static only takes a new colour a few grains at a
+        // time, those edges are blurred as well.
+        if (uBlooms > 0) {
+          vec2 spot = (q + uDrift) / uUnitPx;
+          float most = 0.0, at = 0.0, row = 0.0;
+          for (int k = 0; k < ${BLOOMS}; k++) {
+            if (k >= uBlooms) break;
+            vec4 B = uBloomAt[k], I = uBloomIs[k];
+            float reach = I.x * ${SEA.reach[0].toFixed(2)} + ${SEA.reach[1].toFixed(1)}, away = length(q - B.xy) / uUnitPx;
+            if (away > reach * 1.3) continue;
+            float age = uTime - B.z;
+            // the distance from the source, pushed about by broad swells and smaller ones
+            float wavy = away + 11.0 * (smoothNoise(spot * 0.1 + vec2(0.0, uTime * 0.015) + B.z) - 0.5)
+                              + 4.5 * (smoothNoise(spot * 0.27 - vec2(uTime * 0.02, 0.0)) - 0.5);
+            wavy = max(wavy, 0.0);
+            float seeped = reach * (1.0 - exp(-age / 5.0));
+            float here = (1.0 - smoothstep(seeped - 3.0, seeped, wavy)) * (1.0 - smoothstep(0.45, 1.0, wavy / reach))
+                       * (1.0 - smoothstep(I.z - 5.0, I.z, age));
+            if (here > most) {
+              most = here; row = I.y;
+              at = 1.0 - abs(fract((wavy / ${SEA.run.toFixed(1)} - age / ${SEA.every.toFixed(1)}) * 0.5) * 2.0 - 1.0);
+            }
+          }
+          if (most > 0.0) {
+            vec3 stain = texture(uGradients, vec2(at, row)).rgb;
+            stain = mix(stain, vec3(dot(stain, vec3(0.299, 0.587, 0.114))), ${SEA.greyed.toFixed(2)});
+            seed.rgb = mix(seed.rgb, stain, ${SEA.strength.toFixed(2)} * most);
+          }
+        }
         // from the colour, through pastels, to white; heat pushes every grain lighter
         float pale = float[8](0.0, 0.0, 0.0, 0.18, 0.18, 0.42, 0.68, 0.94)[(h.z >> 2u) & 7u];
         pale += (1.0 - pale) * 0.55 * seed.a;
@@ -562,9 +610,9 @@ const Render = (() => {
   // snowflakes' shader draws it. Each is { x, y (spacings), kind: 'pour' or
   // 'oil', reach (spacings), gradient (a name), start (ctx.seconds), lasts (seconds) }.
   const blooms = {
-    list: [], at: new Float32Array(BLOOMS * 4), is: new Float32Array(BLOOMS * 4), MOST: BLOOMS,
+    list: [], at: new Float32Array(BLOOMS * 4), is: new Float32Array(BLOOMS * 4), MOST: BLOOMS, going: 0,
     add(bloom) { if (this.list.length >= BLOOMS) this.list.shift(); this.list.push(bloom); },
-    clear() { this.list.length = 0; },
+    clear() { this.list.length = 0; this.going = 0; },
     // Set the gradients blooms may use: a list of { name, stops: [{ position 0..1, color [r, g, b] }] }.
     gradients(list) {
       const gl = R.gl, rows = Math.max(1, list.length), data = new Uint8Array(256 * rows * 4);
@@ -606,7 +654,7 @@ const Render = (() => {
         this.is[n * 4] = b.reach; this.is[n * 4 + 1] = R.gradRows[b.gradient]; this.is[n * 4 + 2] = b.lasts; this.is[n * 4 + 3] = 0;
         n++;
       }
-      this.list.length = n;
+      this.list.length = n; this.going = n;
       return n;
     },
   };
@@ -1077,6 +1125,15 @@ const Render = (() => {
       gl.uniform1f(u.uStealRadius, Math.max(3, 0.16 * R.unit * R.dpr));
       gl.uniform1f(u.uSmear, 0.2 * R.unit * R.dpr);
       gl.uniform1f(u.uReseed, R.flood ? 1 : RESEED); gl.uniform1f(u.uSteal, STEAL);
+      // the blooms going on (as the snowflakes' shader was last given them), to stain the sea
+      if (!R.gradTex) blooms.gradients([]);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, R.gradTex);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(u.uGradients, 2);
+      gl.uniform1f(u.uTime, seconds); gl.uniform1f(u.uUnitPx, R.unit * R.dpr);
+      gl.uniform2f(u.uDrift, R.camPx[0], -R.camPx[1]);
+      gl.uniform1i(u.uBlooms, blooms.going);
+      if (blooms.going) { gl.uniform4fv(u.uBloomAt, blooms.at); gl.uniform4fv(u.uBloomIs, blooms.is); }
       gl.uniform1ui(u.uFrame, R.frame++);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       R.flip = 1 - R.flip; R.flood = false;

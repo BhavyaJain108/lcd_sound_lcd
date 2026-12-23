@@ -52,7 +52,7 @@ const Palette = (() => {
   };
   // the gradients (gradients.js) each scheme's corals burst in
   const BLOOMS = {
-    reef: ['coral', 'anemone', 'sea fan', 'ember'],
+    reef: ['coral', 'anemone', 'sea fan', 'ember', 'print 1', 'print 2', 'print 3', 'print 4', 'print 5', 'print 6', 'print 7'],
     ocean: ['lagoon', 'glow'],
     deep: ['glow', 'ember', 'anemone'],
     lagoon: ['coral', 'sea fan', 'saved 1', 'saved 3'],

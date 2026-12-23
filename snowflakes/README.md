@@ -306,7 +306,7 @@ ready-made schemes:
 - **Lagoon**: turquoise shallows over sand.
 - **Drawing**: the colours of the original sheet, with green water; its corals burst in the eight gradients saved in `../gradients/`.
 
-Each scheme also names the gradients its corals burst in (`BLOOMS` in `palette.js`); the panel shows them as strips. The gradients themselves are in `gradients.js`: six made for this piece and the eight saved ones.
+Each scheme also names the gradients its corals burst in (`BLOOMS` in `palette.js`); the panel shows them as strips. The gradients themselves are in `gradients.js`: six made for this piece, the eight saved ones, and seven taken from the coloured poem strips of a set of woodblock-printed pages (`print 1` to `print 7`, in the Reef scheme).
 
 | Colour | What takes it |
 |---|---|
@@ -337,7 +337,7 @@ button, where it can be switched off or moved up and down the drawing order.
 | `creatures` | `C` | About 40 schools of small grain dashes that swim in the open water, turn away from the shore, lean towards warmth and scatter from a large burst nearby |
 | `arcs` | `A` | When a burst lands on a crowd that is already very hot, a forked, flickering discharge of pale grain jumps 3 to 20 spacings of open water and carries half that patch's heat to the rock it lands on |
 | `sound` | `S` | The reaction made audible with the Web Audio API, after the first click: a hiss for the static, a plucked note for each burst on screen, a swell on the crystals' pulse, ticks for growing and shedding |
-| `blooms` | `G` | Corals burst: where a burst of energy lands on a crowd in view, or where you click one, that coral blooms into a gradient for 20 to 30 seconds. Half are a pour out of the biggest snowflake there, in waves; half are oil creeping out from the same snowflake across its neighbours as a film, thinning out in patches the further it gets. Up to six at once. The liquid runs along each snowflake's strokes, down its layers, and lies on the snowflakes, not the sea floor |
+| `blooms` | `G` | Corals burst: where a burst of energy lands on a crowd in view, or where you click one, that coral blooms into a gradient for 20 to 30 seconds. Half are a pour out of the biggest snowflake there, in waves; half are oil creeping out from the same snowflake across its neighbours as a film, thinning out in patches the further it gets. Up to six at once. The liquid runs along each snowflake's strokes, down its layers, and lies on the snowflakes; the sea round it is stained with the same gradient, fainter, in bands several times as broad with wavering, blurred edges. A bloom ends on the clock, fading over its last seconds. Part-way through, it may set off one more on a crowd near the limit of its reach (smaller, another gradient, with a little real heat), and that one may do the same once |
 | `burst-rings` | `B` | Off by default: a faint mark where each burst lands. The worked example for writing a feature |
 
 Each file's opening comment says exactly what it does and lists its tunable constants.
