@@ -146,6 +146,8 @@
 
   22. The bodies of the televisions and phones are not the figure's dark
       liquid but the planet's own ground: the same static, a little darker.
+      They buzz, almost part of the air round them, and their edges are
+      sharp and square.
 
   The words that used to come through in the sky over the flag are kept in
   POEM, unused, for the typeface that is to come.
@@ -746,8 +748,10 @@ const TVS = { count: 3,                      // how many
               glow: 0.32 };                  // each one's light on the ground at the figure's feet
 TVS.slope = Math.atan2(TVS.out, TVS.up) / DEG;                       // how far each is tipped from lying flat, so that its face looks
                                                                      // straight at the middle of the head (90 = upright)
-const EARTH = [0.20, 0.66];                  // 22 — a television's or a phone's body is the planet's static: how bright in its own
+const EARTH = { shade: 0.30, light: 0.55,    // 22 — a television's or a phone's body is the planet's static: how bright in its own
                                              // shade, and how much more in full light (the ground itself runs from about 0.6 to 1.2)
+                buzz: 0.8,                   // ... and it buzzes: how much of each pixel is raw noise, new every frame (0 = the calm static)
+                through: 0.22 };             // and it is not quite solid: this share of its pixels, different every frame, show what is behind
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
                                              // to nothing by this far: it comes out of the blur just above the device
 // The stage set down where the figure stands, `round` radians round the globe
@@ -782,7 +786,7 @@ vec2 monitor(vec3 q, float H, float lean) {
   if (rough > gNear) return vec2(rough);
   vec3 s = q - vec3(0.0, H, 0.0);
   s.xy = askew(s.xy, lean);                                                       // its own space, however it leans
-  float slab = box(s, vec3(120.0, 86.0, 7.0), 7.0);
+  float slab = box(s, vec3(120.0, 86.0, 7.0), 0.5);
   float face = box(s - vec3(0.0, 0.0, 7.5), vec3(114.0, 80.0, 1.5), 1.0);
   // the cables leave the middle of its top edge square to it, leaning as it leans, and fan a little
   float c = 1e5;
@@ -804,7 +808,7 @@ vec2 screenB(vec3 q) {
   if (rough > gNear) return vec2(rough);
   vec3 s = q - vec3(0.0, H, 0.0);
   s.z -= 0.00083 * s.x * s.x;
-  float slab = box(s, vec3(205.0, 107.0, 5.0), 3.0) * 0.8;
+  float slab = box(s, vec3(205.0, 107.0, 5.0), 0.5) * 0.8;
   float face = box(s - vec3(0.0, 0.0, 5.5), vec3(197.0, 99.0, 1.5), 1.0) * 0.8;
   float c = 1e5;
   if (!(1.0 - smoothstep(H + 105.0 + ${f(HANG.clear)}, H + 105.0 + ${f(HANG.gone)}, q.y) <= gVeil)) {
@@ -843,7 +847,7 @@ vec2 screenD(vec3 q) {
   vec3 s = q - vec3(0.0, H, 0.0);
   float rough = min(length(s) - 26.0, rod(q, ${vec(a1)}, ${vec(a5)}, 30.0));
   if (rough > gNear) return vec2(rough);
-  float slab = box(s, vec3(9.5, 19.0, 2.0), 2.0);
+  float slab = box(s, vec3(9.5, 19.0, 2.0), 0.3);
   float face = box(s - vec3(0.0, 0.0, 2.3), vec3(8.0, 17.5, 0.8), 0.6);
   float arm = min(rod(q, ${vec(a0)}, ${vec(a1)}, 2.0), min(rod(q, ${vec(a1)}, ${vec(a2)}, 2.0), rod(q, ${vec(a2)}, ${vec(a3)}, 2.0)));
   arm = min(arm, min(length(q - ${vec(a1)}), min(length(q - ${vec(a2)}), length(q - ${vec(a3)}))) - 3.4);
@@ -859,8 +863,8 @@ vec2 phoneRing(vec3 st) {
   float step = ${f(Math.PI * 2 / PHONES.count)}, k = floor((atan(r.x, r.z) - uRing.w) / step + 0.5), c = k * step + uRing.w;
   // this phone's own space: x along the ring, y up, z in toward the middle
   vec3 q = vec3(r.x * cos(c) - r.z * sin(c), r.y, ${f(PHONES.out)} - (r.x * sin(c) + r.z * cos(c)));
-  float slab = box(q, vec3(${f(PHONES.half[0])}, ${f(PHONES.half[1])}, ${f(PHONES.half[2])}), 2.0);
-  float face = box(q - vec3(0.0, 0.0, ${f(PHONES.half[2] + 0.3)}), vec3(${f(PHONES.half[0] - 1.5)}, ${f(PHONES.half[1] - 1.5)}, 0.8), 0.6);
+  float slab = box(q, vec3(${f(PHONES.half[0])}, ${f(PHONES.half[1])}, ${f(PHONES.half[2])}), 0.3);
+  float face = box(q - vec3(0.0, 0.0, ${f(PHONES.half[2] + 0.3)}), vec3(${f(PHONES.half[0] - 1.5)}, ${f(PHONES.half[1] - 1.5)}, 0.8), 0.2);
   return vec2(slab, face);
 }
 // 21 — the televisions round the head: one television, repeated round, each facing the middle of the head.
@@ -875,8 +879,8 @@ vec2 tvRing(vec3 st) {
     vec2 at = vec2(r.x * sin(c) + r.z * cos(c) - ${f(TVS.out)}, r.y - ${f(TVS.up)});     // from its middle: outward, and up
     // its own space: x along the ring, y up its face, z out of its face (down and in)
     vec3 q = vec3(r.x * cos(c) - r.z * sin(c), at.x * ${f(Math.cos(TVS.slope * DEG))} - at.y * ${f(Math.sin(TVS.slope * DEG))}, -at.x * ${f(Math.sin(TVS.slope * DEG))} - at.y * ${f(Math.cos(TVS.slope * DEG))});
-    d = min(d, vec2(box(q, vec3(${f(TVS.half[0])}, ${f(TVS.half[1])}, ${f(TVS.half[2])}), 7.0),
-                    box(q - vec3(0.0, 0.0, ${f(TVS.half[2] + 0.5)}), vec3(${f(TVS.half[0] - 6)}, ${f(TVS.half[1] - 6)}, 1.5), 1.0)));
+    d = min(d, vec2(box(q, vec3(${f(TVS.half[0])}, ${f(TVS.half[1])}, ${f(TVS.half[2])}), 0.5),
+                    box(q - vec3(0.0, 0.0, ${f(TVS.half[2] + 0.5)}), vec3(${f(TVS.half[0] - 6)}, ${f(TVS.half[1] - 6)}, 1.5), 0.3)));
   }
   return d;
 }
@@ -1444,9 +1448,12 @@ void main() {
   vec3 glass = mix(uLow, uHigh, 0.25 + 0.5 * t) * room * (0.22 + 0.55 * lum);
   glass = mix(glass, mix(vec3(0.93, 0.94, 0.97), vec3(1.0), t) * (0.05 + 0.95 * lum), uPower);   // 18 — on: bright static
   // 22 — the body of a television or a phone: the planet's own static, a little darker than the ground
+  // It buzzes, as if it were part of the air round it: mostly raw noise, new every frame, and here and there a pixel lets the world behind through.
   float prop = uScreens > 0.5 && cov > 0.001 ? clamp(fig.b / cov, 0.0, 1.0) : 0.0;
-  vec3 earth = mix(uLow, uHigh, t) * room * (${EARTH[0].toFixed(2)} + ${EARTH[1].toFixed(2)} * lum);
-  vec3 col = mix(field, mix(mix(body, earth, prop), glass, face), cov);
+  vec3 fizz = vec3(pcg3d(uvec3(uvec2(p), uFrame + 3001u))) / 4294967296.0;
+  vec3 earth = mix(uLow, uHigh, mix(t, fizz.x, ${EARTH.buzz.toFixed(2)})) * room * (${EARTH.shade.toFixed(2)} + ${EARTH.light.toFixed(2)} * lum);
+  float there = cov * (1.0 - prop * step(fizz.y, ${EARTH.through.toFixed(2)}));
+  vec3 col = mix(field, mix(mix(body, earth, prop), glass, face), there);
 
   vec3 spread = texture(uGlow, gl_FragCoord.xy / uRes).rgb;
   if (uScreens > 0.5 && uPower > 0.0)                    // 18 — a lit face glares: its light spills over what is round it

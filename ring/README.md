@@ -184,6 +184,9 @@ and one that is on is bright static.
   ground, not the figure's dark liquid: the same screen-wide static, lit by how the surface faces the
   light, a little darker than the ground (`EARTH`). In the figure layer such a body carries the ring-sized
   halo mark and its red is the light falling on it; the final pass turns that into static.
+  They buzz (`EARTH.buzz`: most of each pixel is raw noise, new every frame) and are not quite solid
+  (`EARTH.through`: a share of their pixels, different every frame, show what is behind), so they read as
+  almost part of the air. Their corners and edges are square, not rounded.
 - Still to come: agreeing how this lighting should look, then putting the screens into the piece.
 
 ## The words
