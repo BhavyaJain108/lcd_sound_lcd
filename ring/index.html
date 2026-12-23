@@ -132,8 +132,9 @@
   POEM, unused, for the typeface that is to come.
 
   Space / right arrow / Enter: skip the opening.   R: replay.   ?loop  loops.
-  ?t=<seconds>  freezes a frame.   A tap does nothing.   ?screens  looks the
-  screens over instead of playing (a tap there goes to the next view).
+  ?t=<seconds>  freezes a frame.   A tap does nothing.   ?screens  shows the
+  screens' placement instead of playing; ?screens&tour  also goes round each
+  screen in turn (a tap there goes to the next).
   See README.md for how it is built.
   No dependencies; plain WebGL2.
 -->
@@ -1891,6 +1892,7 @@ let t0 = null, tNow = 0;
 // A tap goes on to the next.
 const STUDY = params.has('screens') || window.RING_STUDY === 'screens';
 const VIEWS = ['', 'A', 'B', 'C', 'D', 'E'], VIEW_FOR = 8;
+const TOUR = params.has('tour');                       // without it, it stays on the placement; with it, it goes round each screen too
 const STAGE = stageAt(RUN_FROM);                        // for now: set down where the figure stands at the top of the world
 let clock = 0, viewAt = +(params.get('screens') || 0) % VIEWS.length || 0, viewSince = 0;
 const HOLD = params.has('hold') ? parseFloat(params.get('hold')) : null;      // ?hold=<seconds into the view> stops the sway there
@@ -1908,14 +1910,14 @@ const studyEl = document.getElementById('study');
 function studyLabels(look, onScreen) {
   studyEl.style.display = 'block';
   studyEl.querySelector('b').textContent = look.id || 'PLACEMENT';
-  studyEl.querySelector('i').textContent = (viewAt + 1) + ' / ' + VIEWS.length;
+  studyEl.querySelector('i').textContent = TOUR ? (viewAt + 1) + ' / ' + VIEWS.length : '';
   for (const tag of studyEl.querySelectorAll('span')) {  // on the placement, each screen carries its letter
     const sc = SCREENS[tag.textContent], at = onScreen(fromStage(STAGE, v3.add(sc.mid, v3.mul(sc.upright[1], sc.tag)), STAGE.at));
     tag.style.display = look.id ? 'none' : 'block';
     tag.style.left = at[0] + 'px'; tag.style.top = at[1] + 'px';
   }
 }
-canvas.addEventListener('pointerdown', () => { if (STUDY) { viewAt = (viewAt + 1) % VIEWS.length; viewSince = clock; } });
+canvas.addEventListener('pointerdown', () => { if (STUDY && TOUR) { viewAt = (viewAt + 1) % VIEWS.length; viewSince = clock; } });
 let lastChase = [0, 0];                                // how far round the camera went last frame, and whether the chase is on
 const restart = () => { t0 = null; lastChase = [0, 0]; reseed(); };
 addEventListener('keydown', e => {
@@ -1929,7 +1931,7 @@ addEventListener('keydown', e => {
 function tick(now) {
   clock = now / 1000;
   if (STUDY) {                                           // 17 — the planet as it is just after the figure gets down
-    if (HOLD === null && clock - viewSince > VIEW_FOR) { viewAt = (viewAt + 1) % VIEWS.length; viewSince = clock; }
+    if (TOUR && HOLD === null && clock - viewSince > VIEW_FOR) { viewAt = (viewAt + 1) % VIEWS.length; viewSince = clock; }
     render(tNow = T_RUN - 0.002);
     requestAnimationFrame(tick);
     return;

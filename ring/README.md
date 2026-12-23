@@ -12,7 +12,7 @@ Open `index.html` in a browser. It needs `figures.js` beside it and nothing else
 | R | Replay from the start. |
 | `?loop` | Start over by itself after the last scene. |
 | `?t=<seconds>` | Freeze at that moment (the static keeps moving). |
-| `?screens` | Do not play; look the five screens over (see below). A tap goes to the next view. `?screens=<0-5>&hold=<seconds>` stops on one view. |
+| `?screens` | Do not play; show the five screens' placement (see below). Add `&tour` to go round each screen in turn (a tap goes to the next). `?screens=<0-5>&hold=<seconds>` stops on one view. |
 
 ## Files
 
