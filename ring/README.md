@@ -173,11 +173,17 @@ and one that is on is bright static.
   light, the shadows and the gleam, five lamps spaced round the ring stand for the phones. Because the
   ring is closed there is always light behind some phone, so the world's darkening is steady, and it is
   scaled down (`PHONES.dims`) since phones are small lights.
-- **The ring of televisions** above the phones (`TVS`). Five of the monitor that is A and E, floating in a
-  ring, facing down, each aimed straight at the middle of the figure's head (`slope` is worked out from how
-  high they ride, `up`, so that it is). They are as tight as they go: each one's upper corners touch its
-  neighbours' (`inner`). `tvRing()` is one television repeated round. They ride and hover with the phones'
-  ring and drift the other way. They are the five lamps now: the phones are too small to light the ground.
+- **The televisions** (`TVS`). Three of the monitor that is A and E, floating outside the ring of phones
+  and almost level with it (`out`, `up`), each turned and tipped so that its face looks straight at the
+  middle of the figure's head (`slope`, worked out from those two). One is behind the figure and two are in
+  front to either side (`first`), which leaves the way in between open for the viewer; they do not drift
+  round (`spin` is 0), or one would keep passing in front of the figure. `tvRing()` is one television
+  repeated round. They ride and hover with the phones. They are the lamps now: the phones are too small to
+  light the ground.
+- **What they are made of.** The bodies of the televisions and phones (and of A to E) are the planet's
+  ground, not the figure's dark liquid: the same screen-wide static, lit by how the surface faces the
+  light, a little darker than the ground (`EARTH`). In the figure layer such a body carries the ring-sized
+  halo mark and its red is the light falling on it; the final pass turns that into static.
 - Still to come: agreeing how this lighting should look, then putting the screens into the piece.
 
 ## The words

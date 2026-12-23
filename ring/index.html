@@ -139,10 +139,13 @@
       columns of light go round this ring instead, and the ring goes where
       the head goes.
 
-  21. Above the phones, a ring of televisions facing down, every one aimed
-      straight into the figure's head, packed as tight as they go. They
-      are what lights the ground now, so the figure's shadows fall outward
-      from under them.
+  21. Outside the phones and almost level with them, three televisions,
+      each facing the running figure's head: one behind it, two in front
+      to either side. They are what lights the ground now, so the figure's
+      shadows fall away from them.
+
+  22. The bodies of the televisions and phones are not the figure's dark
+      liquid but the planet's own ground: the same static, a little darker.
 
   The words that used to come through in the sky over the flag are kept in
   POEM, unused, for the typeface that is to come.
@@ -729,22 +732,22 @@ const PHONES = { count: 12,                  // how many
                  bob: [5, 2.8],              // they hover together: the whole ring rises and falls this far, drawing px, once in this many seconds
                  ease: 0.35,                 // ... and follows the head smoothly, not step by step: seconds it lags
                  dims: 0.5 };                // how much of the screens' darkening of world and sky the two rings bring
-// 21 — and above the phones, a ring of televisions (the monitor that is A
-// and E) facing down, every one aimed straight into the figure's head. They
-// are packed as tight as they go: each one's upper corners touch its
-// neighbours'. Nothing holds them either; they hover with the phones.
-const TVS = { count: 5,                      // how many: the fewest that still close a ring round the phones
+// 21 — and outside the phones, three televisions (the monitor that is A and
+// E), almost level with them, each turned and tipped to face the running
+// figure's head. Nothing holds them either; they hover with the phones.
+// One is behind the figure and the other two are in front to either side,
+// so the way in between those two, where we look from, stays open.
+const TVS = { count: 3,                      // how many
               half: [120, 86, 7],            // a television: half its width, height and thickness (as A and E)
-              up: 185,                       // how far above the middle of the head their middles ride, drawing px: high enough
-                                             // that the near ones do not come between us and the head
-              spin: -0.03,                   // the ring drifts round, the other way from the phones: turns a second
-              glow: 0.30 };                  // each one's light on the ground at the figure's feet
-TVS.inner = TVS.half[0] / Math.tan(Math.PI / TVS.count);            // how far out their touching upper edges are
-TVS.slope = 45;                                                      // how far each is tipped from lying flat, degrees: found so that
-for (let k = 0; k < 12; k++) {                                       // its face looks straight at the middle of the head
-  TVS.out = TVS.inner + TVS.half[1] * Math.cos(TVS.slope * DEG);     // (how far out its middle is)
-  TVS.slope = Math.atan2(TVS.out, TVS.up) / DEG;
-}
+              out: 190,                      // how far from the middle of the head their middles are, drawing px
+              up: 34,                        // how far above the middle of the head: almost level with the phones
+              first: 195,                    // where round the ring the first one is, degrees (0 = toward us, 180 = behind the figure)
+              spin: 0,                       // turns a second, if they are to drift round (they would then pass between us and the figure)
+              glow: 0.32 };                  // each one's light on the ground at the figure's feet
+TVS.slope = Math.atan2(TVS.out, TVS.up) / DEG;                       // how far each is tipped from lying flat, so that its face looks
+                                                                     // straight at the middle of the head (90 = upright)
+const EARTH = [0.20, 0.66];                  // 22 — a television's or a phone's body is the planet's static: how bright in its own
+                                             // shade, and how much more in full light (the ground itself runs from about 0.6 to 1.2)
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
                                              // to nothing by this far: it comes out of the blur just above the device
 // The stage set down where the figure stands, `round` radians round the globe
@@ -860,12 +863,12 @@ vec2 phoneRing(vec3 st) {
   float face = box(q - vec3(0.0, 0.0, ${f(PHONES.half[2] + 0.3)}), vec3(${f(PHONES.half[0] - 1.5)}, ${f(PHONES.half[1] - 1.5)}, 0.8), 0.6);
   return vec2(slab, face);
 }
-// 21 — the ring of televisions above: one television, repeated round, sloped like a shallow roof with its face down and in.
+// 21 — the televisions round the head: one television, repeated round, each facing the middle of the head.
 vec2 tvRing(vec3 st) {
   vec3 r = st - uRing.xyz;
   float rough = length(vec2(length(r.xz) - ${f(TVS.out)}, r.y - ${f(TVS.up)})) - 172.0;
   if (rough > gNear) return vec2(rough);
-  float step = ${f(Math.PI * 2 / TVS.count)}, turn = uRing.w * ${f(TVS.spin / PHONES.spin)}, k0 = floor((atan(r.x, r.z) - turn) / step + 0.5);
+  float step = ${f(Math.PI * 2 / TVS.count)}, turn = uRing.w * ${f(TVS.spin / PHONES.spin)} + ${f(TVS.first * DEG)}, k0 = floor((atan(r.x, r.z) - turn) / step + 0.5);
   vec2 d = vec2(1e5);
   for (int n = -1; n <= 1; n++) {                         // this one and its two neighbours, which it touches
     float c = (k0 + float(n)) * step + turn;
@@ -1253,6 +1256,7 @@ void main() {
   vec3 n = normalize(e.xyy * scene(p + e.xyy) + e.yyx * scene(p + e.yyx) + e.yxy * scene(p + e.yxy) + e.xxx * scene(p + e.xxx));
   a *= uOpacity;
   float lum = metal(transpose(uRot) * (transpose(uRoll) * n), 0.0, 0.5, 0.0, 0.0, uAbsorb);
+  float lum0 = lum;
   if (uPower > 0.0) {                                     // 18 — the body is wet and dark: it shows each lit screen, on the side that faces it
     vec3 back = reflect(rd, n);
     float gleam = 0.0;
@@ -1283,7 +1287,13 @@ void main() {
     o = vec4(tone * a, 0.0, 0.0, a);
     return;
   }
-  o = vec4(lum * a, min(post, sc.x) < figure ? vec2(0.0, a) : vec2(a, 0.0), a);
+  if (sc.x < min(figure, post)) {                        // 22 — the body of a television or a phone is made of the planet's ground,
+    float shade = 0.55 + 0.45 * dot(n, normalize(vec3(-0.35, 0.80, 0.50)));   // so it is lit as ground is: red is how much light falls on it
+    if (uPower > 0.0) shade += 6.0 * (lum - lum0);        // (with the lit screens' light on it too)
+    o = vec4(clamp(shade, 0.0, 1.0) * a, 0.0, a, a);
+    return;
+  }
+  o = vec4(lum * a, post < figure ? vec2(0.0, a) : vec2(a, 0.0), a);
 }`;
 
 // Spreads the two halo sources outward: one direction per pass, each source by
@@ -1433,7 +1443,10 @@ void main() {
   float face = uScreens > 0.5 && cov > 0.001 ? 1.0 - clamp((fig.g + fig.b) / cov, 0.0, 1.0) : 0.0;
   vec3 glass = mix(uLow, uHigh, 0.25 + 0.5 * t) * room * (0.22 + 0.55 * lum);
   glass = mix(glass, mix(vec3(0.93, 0.94, 0.97), vec3(1.0), t) * (0.05 + 0.95 * lum), uPower);   // 18 — on: bright static
-  vec3 col = mix(field, mix(body, glass, face), cov);
+  // 22 — the body of a television or a phone: the planet's own static, a little darker than the ground
+  float prop = uScreens > 0.5 && cov > 0.001 ? clamp(fig.b / cov, 0.0, 1.0) : 0.0;
+  vec3 earth = mix(uLow, uHigh, t) * room * (${EARTH[0].toFixed(2)} + ${EARTH[1].toFixed(2)} * lum);
+  vec3 col = mix(field, mix(mix(body, earth, prop), glass, face), cov);
 
   vec3 spread = texture(uGlow, gl_FragCoord.xy / uRes).rgb;
   if (uScreens > 0.5 && uPower > 0.0)                    // 18 — a lit face glares: its light spills over what is round it
@@ -1913,7 +1926,7 @@ function render(t) {
     ringAt = ringAt ? ringAt.map((v, i) => v + (head[i] - v) * k) : head;
     ringClock = clock;
     ring = [ringAt[0], ringAt[1] + PHONES.bob[0] * Math.sin(Math.PI * 2 * clock / PHONES.bob[1]), ringAt[2], Math.PI * 2 * PHONES.spin * clock];
-    const cs = Math.cos(TVS.slope * DEG), sn = Math.sin(TVS.slope * DEG), turn = ring[3] * TVS.spin / PHONES.spin;
+    const cs = Math.cos(TVS.slope * DEG), sn = Math.sin(TVS.slope * DEG), turn = ring[3] * TVS.spin / PHONES.spin + TVS.first * DEG;
     for (let k = 0; k < TVS.count && k < 5; k++) {                    // 21 — the televisions above are the lamps (the phones are too small to light the ground)
       const a = Math.PI * 2 * k / TVS.count + turn, out = [Math.sin(a), 0, Math.cos(a)];
       const mid = v3.add(v3.add(ring.slice(0, 3), v3.mul(out, TVS.out)), [0, TVS.up, 0]), face = [-out[0] * sn, -cs, -out[2] * sn];   // facing down, and a little in
@@ -2081,7 +2094,7 @@ function studyView() {
   const beam = params.has('beam') ? +params.get('beam') : Math.PI * 2 * (CALM ? LAMP.beam.calm : LAMP.beam.rate) * clock;   // 19 — where the first column of light is (?beam=<radians> holds it)
   if (!sc)                                               // the whole placement, as the world's own camera sees it
     return SHOWING === 'phones'
-      ? { id, power, beam, pivot: [10, 265, 0], span: [760, 700], cam: M.mul(M.rotX((TILT_UP - 12) * DEG), M.rotY((TILT_OVER + 14 * sway) * DEG)) }
+      ? { id, power, beam, pivot: [10, 205, 0], span: [640, 560], cam: M.mul(M.rotX((TILT_UP - 12) * DEG), M.rotY((TILT_OVER + 8 * sway) * DEG)) }
       : { id, power, beam, pivot: [-20, 190, -70], span: [900, 640], cam: M.mul(M.rotX(TILT_UP * DEG), M.rotY((TILT_OVER + 9 * sway) * DEG)) };
   const [e, u, n] = sc.upright.map(v => fromStage(STAGE, v));       // upright as it is
   const level = [e[0], u[0], n[0], 0, e[1], u[1], n[1], 0, e[2], u[2], n[2], 0, 0, 0, 0, 1];
