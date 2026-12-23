@@ -139,6 +139,11 @@
       columns of light go round this ring instead, and the ring goes where
       the head goes.
 
+  21. Above the phones, a ring of televisions facing down, every one aimed
+      straight into the figure's head, packed as tight as they go. They
+      are what lights the ground now, so the figure's shadows fall outward
+      from under them.
+
   The words that used to come through in the sky over the flag are kept in
   POEM, unused, for the typeface that is to come.
 
@@ -723,8 +728,23 @@ const PHONES = { count: 12,                  // how many
                  spin: 0.05,                 // the ring drifts round: turns a second
                  bob: [5, 2.8],              // they hover together: the whole ring rises and falls this far, drawing px, once in this many seconds
                  ease: 0.35,                 // ... and follows the head smoothly, not step by step: seconds it lags
-                 glow: 0.22,                 // the ring's light on the ground, as five lamps round it: each one's share at the figure's feet
-                 dims: 0.4 };                // phones are small lights: how much of the screens' darkening of world and sky they bring
+                 dims: 0.5 };                // how much of the screens' darkening of world and sky the two rings bring
+// 21 — and above the phones, a ring of televisions (the monitor that is A
+// and E) facing down, every one aimed straight into the figure's head. They
+// are packed as tight as they go: each one's upper corners touch its
+// neighbours'. Nothing holds them either; they hover with the phones.
+const TVS = { count: 5,                      // how many: the fewest that still close a ring round the phones
+              half: [120, 86, 7],            // a television: half its width, height and thickness (as A and E)
+              up: 185,                       // how far above the middle of the head their middles ride, drawing px: high enough
+                                             // that the near ones do not come between us and the head
+              spin: -0.03,                   // the ring drifts round, the other way from the phones: turns a second
+              glow: 0.30 };                  // each one's light on the ground at the figure's feet
+TVS.inner = TVS.half[0] / Math.tan(Math.PI / TVS.count);            // how far out their touching upper edges are
+TVS.slope = 45;                                                      // how far each is tipped from lying flat, degrees: found so that
+for (let k = 0; k < 12; k++) {                                       // its face looks straight at the middle of the head
+  TVS.out = TVS.inner + TVS.half[1] * Math.cos(TVS.slope * DEG);     // (how far out its middle is)
+  TVS.slope = Math.atan2(TVS.out, TVS.up) / DEG;
+}
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
                                              // to nothing by this far: it comes out of the blur just above the device
 // The stage set down where the figure stands, `round` radians round the globe
@@ -840,9 +860,26 @@ vec2 phoneRing(vec3 st) {
   float face = box(q - vec3(0.0, 0.0, ${f(PHONES.half[2] + 0.3)}), vec3(${f(PHONES.half[0] - 1.5)}, ${f(PHONES.half[1] - 1.5)}, 0.8), 0.6);
   return vec2(slab, face);
 }
+// 21 — the ring of televisions above: one television, repeated round, sloped like a shallow roof with its face down and in.
+vec2 tvRing(vec3 st) {
+  vec3 r = st - uRing.xyz;
+  float rough = length(vec2(length(r.xz) - ${f(TVS.out)}, r.y - ${f(TVS.up)})) - 172.0;
+  if (rough > gNear) return vec2(rough);
+  float step = ${f(Math.PI * 2 / TVS.count)}, turn = uRing.w * ${f(TVS.spin / PHONES.spin)}, k0 = floor((atan(r.x, r.z) - turn) / step + 0.5);
+  vec2 d = vec2(1e5);
+  for (int n = -1; n <= 1; n++) {                         // this one and its two neighbours, which it touches
+    float c = (k0 + float(n)) * step + turn;
+    vec2 at = vec2(r.x * sin(c) + r.z * cos(c) - ${f(TVS.out)}, r.y - ${f(TVS.up)});     // from its middle: outward, and up
+    // its own space: x along the ring, y up its face, z out of its face (down and in)
+    vec3 q = vec3(r.x * cos(c) - r.z * sin(c), at.x * ${f(Math.cos(TVS.slope * DEG))} - at.y * ${f(Math.sin(TVS.slope * DEG))}, -at.x * ${f(Math.sin(TVS.slope * DEG))} - at.y * ${f(Math.cos(TVS.slope * DEG))});
+    d = min(d, vec2(box(q, vec3(${f(TVS.half[0])}, ${f(TVS.half[1])}, ${f(TVS.half[2])}), 7.0),
+                    box(q - vec3(0.0, 0.0, ${f(TVS.half[2] + 0.5)}), vec3(${f(TVS.half[0] - 6)}, ${f(TVS.half[1] - 6)}, 1.5), 1.0)));
+  }
+  return d;
+}
 vec2 screens(vec3 p) {
   vec3 st = uStage * (p - uStageAt);
-  if (uScreens > 6.5) return max(phoneRing(st), vec2(uBall.w - length(p - uBall.xyz)));
+  if (uScreens > 6.5) return max(min(phoneRing(st), tvRing(st)), vec2(uBall.w - length(p - uBall.xyz)));
   vec2 d = vec2(1e5);
   if (uScreens < 1.5 || uScreens == 2.0) d = min(d, screenA(inA(st)));
   if (uScreens < 1.5 || uScreens == 3.0) d = min(d, screenB(inB(st)));
@@ -1876,11 +1913,12 @@ function render(t) {
     ringAt = ringAt ? ringAt.map((v, i) => v + (head[i] - v) * k) : head;
     ringClock = clock;
     ring = [ringAt[0], ringAt[1] + PHONES.bob[0] * Math.sin(Math.PI * 2 * clock / PHONES.bob[1]), ringAt[2], Math.PI * 2 * PHONES.spin * clock];
-    for (let k = 0; k < 5; k++) {                                     // five lamps round the ring stand for its phones
-      const a = Math.PI * 2 * k / 5, out = [Math.sin(a), 0, Math.cos(a)];
-      const mid = v3.add(ring.slice(0, 3), v3.mul(out, PHONES.out)), face = v3.unit([-out[0], -0.6, -out[2]]);   // facing in, and a little down
+    const cs = Math.cos(TVS.slope * DEG), sn = Math.sin(TVS.slope * DEG), turn = ring[3] * TVS.spin / PHONES.spin;
+    for (let k = 0; k < TVS.count && k < 5; k++) {                    // 21 — the televisions above are the lamps (the phones are too small to light the ground)
+      const a = Math.PI * 2 * k / TVS.count + turn, out = [Math.sin(a), 0, Math.cos(a)];
+      const mid = v3.add(v3.add(ring.slice(0, 3), v3.mul(out, TVS.out)), [0, TVS.up, 0]), face = [-out[0] * sn, -cs, -out[2] * sn];   // facing down, and a little in
       const far = v3.len(mid), l = v3.mul(mid, 1 / far), lights = columns(a);
-      const lamp = PHONES.glow / (Math.max((l[1] + LAMP.wrap) / (1 + LAMP.wrap), 0) * Math.max(-v3.dot(face, l), 0) / (far * far + LAMP.soft));
+      const lamp = TVS.glow / (Math.max((l[1] + LAMP.wrap) / (1 + LAMP.wrap), 0) * Math.max(-v3.dot(face, l), 0) / (far * far + LAMP.soft));
       ablaze += lights; could += 1;
       lamps.set([...fromStage(STAGE, mid, STAGE.at), lamp * (LAMP.beam.rest + (1 - LAMP.beam.rest) * lights)], k * 4);
       faces.set(fromStage(STAGE, face), k * 3);
@@ -2043,7 +2081,7 @@ function studyView() {
   const beam = params.has('beam') ? +params.get('beam') : Math.PI * 2 * (CALM ? LAMP.beam.calm : LAMP.beam.rate) * clock;   // 19 — where the first column of light is (?beam=<radians> holds it)
   if (!sc)                                               // the whole placement, as the world's own camera sees it
     return SHOWING === 'phones'
-      ? { id, power, beam, pivot: [10, 190, 0], span: [470, 470], cam: M.mul(M.rotX((TILT_UP - 10) * DEG), M.rotY((TILT_OVER + 14 * sway) * DEG)) }
+      ? { id, power, beam, pivot: [10, 265, 0], span: [760, 700], cam: M.mul(M.rotX((TILT_UP - 12) * DEG), M.rotY((TILT_OVER + 14 * sway) * DEG)) }
       : { id, power, beam, pivot: [-20, 190, -70], span: [900, 640], cam: M.mul(M.rotX(TILT_UP * DEG), M.rotY((TILT_OVER + 9 * sway) * DEG)) };
   const [e, u, n] = sc.upright.map(v => fromStage(STAGE, v));       // upright as it is
   const level = [e[0], u[0], n[0], 0, e[1], u[1], n[1], 0, e[2], u[2], n[2], 0, 0, 0, 0, 1];

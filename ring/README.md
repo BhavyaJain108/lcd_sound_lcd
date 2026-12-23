@@ -173,6 +173,11 @@ and one that is on is bright static.
   light, the shadows and the gleam, five lamps spaced round the ring stand for the phones. Because the
   ring is closed there is always light behind some phone, so the world's darkening is steady, and it is
   scaled down (`PHONES.dims`) since phones are small lights.
+- **The ring of televisions** above the phones (`TVS`). Five of the monitor that is A and E, floating in a
+  ring, facing down, each aimed straight at the middle of the figure's head (`slope` is worked out from how
+  high they ride, `up`, so that it is). They are as tight as they go: each one's upper corners touch its
+  neighbours' (`inner`). `tvRing()` is one television repeated round. They ride and hover with the phones'
+  ring and drift the other way. They are the five lamps now: the phones are too small to light the ground.
 - Still to come: agreeing how this lighting should look, then putting the screens into the piece.
 
 ## The words
