@@ -284,8 +284,8 @@ set in: white on plain black.
   above that stand over one come down into the room it leaves, and that whole
   line shifts sideways so they sit exactly over it. Which letters those are is
   settled once, with nothing pushing, so nothing jumps as the words fight.
-- In the animation (step 27) the whole poem fills the sky behind the runner at
-  once, in two columns on a wide sky (`SKYPOEM` in `index.html`): `skyPoem()`
+- In the animation (step 27) the whole poem fills the sky behind the runner,
+  typed in a letter at a time (`SKYPOEM.rate`), in two columns on a wide sky (`SKYPOEM` in `index.html`): `skyPoem()`
   has `poem.js` draw it and hands it to the last pass as a picture; `poemAt()` in the shader
   maps it onto the sky from the top of the screen to the planet's edge, bulged
   like a tube's glass. Letters are white, with a shadow on the sky, and black
