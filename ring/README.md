@@ -168,8 +168,8 @@ and one that is on is bright static.
   whose device asks for reduced motion gets `calm` turns a second instead.
 - **The ring of phones** (`SHOWING = 'phones'`, the current choice; `'screens'` brings A to E back).
   Twelve phones float in a ring round the figure's head with nothing holding them, each facing in
-  (`PHONES`: how many, how far out, their size, the ring's slow drift). They hover together: the whole
-  ring rises and falls as one (`bob`) and eases after the head instead of jolting with each step (`ease`). They are one
+  (`PHONES`: how many, how far out, their size, the ring's slow drift). The ring eases after the head
+  instead of jolting with each step (`ease`), and all its phones bounce together (see the beat, below). They are one
   phone repeated round the ring (`phoneRing()`), and the ring's middle is the head joint, so it goes where
   the head goes. The columns of light go round this ring as they did round the screens. For the ground
   light, the shadows and the gleam, five lamps spaced round the ring stand for the phones. Because the
@@ -194,6 +194,11 @@ and one that is on is bright static.
   frame, the figure pass looks on past it (`gSkip` takes the televisions out for that pixel) to whatever is
   behind: a phone, the figure, or nothing, in which case the sky shows. So the phones are seen through the
   televisions. A phone thins only where it is in front of the figure (`EARTH.over`).
+- **The beat** (`BEAT`, 110 a minute). The televisions bounce on it: `bounce()` brings them down over the
+  last part of a beat so they are lowest on the beat itself, and has them back up `back` of a beat later.
+  The phones do the same half a beat after, so they bounce in between. The figure runs to it: `RUN.rate` is
+  half the beat, so one foot comes down every beat (and in the screens study the first footfall is put on
+  beat 0). The two rings no longer hover slowly; the bounce replaces that.
 - **The light shows through.** The travelling light is full white. It is worked out for any point of a
   television or phone, not only its screen (`beamAt()`), so a body shows it too (`EARTH.back`): a lit
   television seen from behind glows, and where one overlaps the figure the part with the light behind it
