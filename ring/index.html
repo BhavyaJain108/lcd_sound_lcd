@@ -690,7 +690,7 @@ const LAMP = { soft: 420 * 420,              // keeps a lamp's light from runnin
                                              // screens: darkest when the screens blaze, back to full day when the lights are
                                              // round the open front and no screen has any to show
                edge: 9,                      // how sharp the shadows they throw are (the sun's is 14)
-               glare: 1.25,                  // how strongly a lit face's light spills over what is round it
+               glare: 2.4,                   // how strongly a lit face's light spills over what is round it
                gleam: [0.05, 0.50, 9],       // what of them shows on the figure's wet body: how much as soft light on the side
                                              // facing a screen, how much as that screen's reflection, and how tight the reflection is
                // 19 — the light goes round. The screens are windows onto one ring of screen round the figure, and
@@ -733,25 +733,26 @@ const PHONES = { count: 12,                  // how many
                  spin: 0.05,                 // the ring drifts round: turns a second
                  bob: [5, 2.8],              // they hover together: the whole ring rises and falls this far, drawing px, once in this many seconds
                  ease: 0.35,                 // ... and follows the head smoothly, not step by step: seconds it lags
-                 dims: 0.5 };                // how much of the screens' darkening of world and sky the two rings bring
+                 dims: 0.65 };               // how much of the screens' darkening of world and sky the two rings bring
 // 21 — and outside the phones, three televisions (the monitor that is A and
 // E), almost level with them, each turned and tipped to face the running
 // figure's head. Nothing holds them either; they hover with the phones.
-// One is behind the figure and the other two are in front to either side,
-// so the way in between those two, where we look from, stays open.
+// They set out with one behind the figure and two in front to either side.
 const TVS = { count: 3,                      // how many
               half: [120, 86, 7],            // a television: half its width, height and thickness (as A and E)
               out: 190,                      // how far from the middle of the head their middles are, drawing px
               up: 34,                        // how far above the middle of the head: almost level with the phones
               first: 195,                    // where round the ring the first one is, degrees (0 = toward us, 180 = behind the figure)
-              spin: 0,                       // turns a second, if they are to drift round (they would then pass between us and the figure)
-              glow: 0.32 };                  // each one's light on the ground at the figure's feet
+              spin: 0.02,                    // they drift round, slower than the phones: turns a second. One will pass between us and the
+                                             // figure as it comes round; it thins where it does (EARTH.over)
+              glow: 0.50 };                  // each one's light on the ground at the figure's feet
 TVS.slope = Math.atan2(TVS.out, TVS.up) / DEG;                       // how far each is tipped from lying flat, so that its face looks
                                                                      // straight at the middle of the head (90 = upright)
 const EARTH = { shade: 0.30, light: 0.55,    // 22 — a television's or a phone's body is the planet's static: how bright in its own
                                              // shade, and how much more in full light (the ground itself runs from about 0.6 to 1.2)
                 buzz: 0.8,                   // ... and it buzzes: how much of each pixel is raw noise, new every frame (0 = the calm static)
-                through: 0.22 };             // and it is not quite solid: this share of its pixels, different every frame, show what is behind
+                through: 0.22,               // and it is not quite solid: this share of its pixels, different every frame, show what is behind
+                over: 0.5 };                 // where one is in front of the figure it thins: this share of its pixels show the figure through it
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
                                              // to nothing by this far: it comes out of the blur just above the device
 // The stage set down where the figure stands, `round` radians round the globe
@@ -1231,6 +1232,7 @@ uniform float uPower;                                  // 18: how far the screen
 uniform vec4 uLamp[5];                                 //     each as a lamp: where its middle is, how strong
 uniform vec3 uLampFace[5];                             //     and the way it faces
 uniform vec4 uBeam;                                    // 19: where round the ring the first column is, how bright a face is without one, a column's spread, the gap in a chain
+uniform float uTick;                                   // 22: which frame this is, so that what shows through changes every frame
 out vec4 o;
 ${HASH}
 ${METAL}
@@ -1256,6 +1258,20 @@ void main() {
   float a = hit ? 1.0 : clamp(1.0 - near / uMap.z, 0.0, 1.0);   // a soft edge one pixel wide
   if (a <= 0.0) discard;
   vec3 p = ro + rd * (hit ? t : tNear);
+  // 22 — a television or a phone in front of the figure thins: on some of its pixels, new ones every frame, look on past it to the figure
+  if (uScreens > 0.5 && hit) {
+    vec2 first = screens(p);
+    if (min(first.x, first.y) < min(body(p), pole(p))
+        && float(pcg3d(uvec3(uvec2(gl_FragCoord.xy), uint(uTick) + 4409u)).x) / 4294967296.0 < ${EARTH.over.toFixed(2)}) {
+      float on = t;
+      for (int i = 0; i < 40; i++) {
+        float d = body(ro + rd * on);
+        if (d < 0.2) { p = ro + rd * on; break; }
+        on += d;
+        if (on > tEnd) break;
+      }
+    }
+  }
   const vec2 e = vec2(1.2, -1.2);
   vec3 n = normalize(e.xyy * scene(p + e.xyy) + e.yyx * scene(p + e.yyx) + e.yxy * scene(p + e.yxy) + e.xxx * scene(p + e.xxx));
   a *= uOpacity;
@@ -1446,7 +1462,7 @@ void main() {
   // 17 — a screen's face, not switched on: the static seen dimly through dark glass
   float face = uScreens > 0.5 && cov > 0.001 ? 1.0 - clamp((fig.g + fig.b) / cov, 0.0, 1.0) : 0.0;
   vec3 glass = mix(uLow, uHigh, t) * room * (0.05 + 0.09 * lum);           // dark, black glass, not a mirror
-  glass = mix(glass, mix(vec3(0.70, 0.72, 0.78), vec3(1.0), float(pcg3d(uvec3(uvec2(p), uFrame + 811u)).x) / 4294967296.0) * (0.02 + 0.98 * lum), uPower);   // (snow, new every frame, not a smooth sheen)   // 18 — on: bright static
+  glass = mix(glass, mix(vec3(0.90, 0.91, 0.94), vec3(1.0), float(pcg3d(uvec3(uvec2(p), uFrame + 811u)).x) / 4294967296.0) * min(1.0, 0.02 + 1.35 * lum), uPower);   // (snow, new every frame, not a smooth sheen)   // 18 — on: bright static
   // 22 — the body of a television or a phone: the planet's own static, a little darker than the ground
   // It buzzes, as if it were part of the air round it: mostly raw noise, new every frame, and here and there a pixel lets the world behind through.
   float prop = uScreens > 0.5 && cov > 0.001 ? clamp(fig.b / cov, 0.0, 1.0) : 0.0;
@@ -1502,7 +1518,7 @@ function program(vert, frag, names) {
 }
 const BODY  = program(VERT, FRAG, ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
   'uGrad', 'uSpin', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve', 'uSheen', 'uHalo']);
-const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uPole', 'uBall', 'uRoll', 'uOpacity', 'uAbsorb', 'uPower', 'uLamp', 'uLampFace', 'uBeam']);
+const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uPole', 'uBall', 'uRoll', 'uOpacity', 'uAbsorb', 'uPower', 'uLamp', 'uLampFace', 'uBeam', 'uTick']);
 const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uCenter', 'uLocal', 'uUV', 'uAngle', 'uUnit', 'uScale', 'uTex',
   'uOpacity', 'uAbsorb', 'uPart', 'uGone']);
 const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR', 'uFirst']);
@@ -1976,6 +1992,7 @@ function render(t) {
     rigUniforms(FIGURE);
     gl.uniform1f(FIGURE.uOpacity, moving);
     gl.uniform1f(FIGURE.uAbsorb, ABSORB);
+    gl.uniform1f(FIGURE.uTick, frame % 4096);
     gl.uniform1f(FIGURE.uPower, look ? look.power : 0);
     gl.uniform4fv(FIGURE.uLamp, lamps);
     gl.uniform3fv(FIGURE.uLampFace, faces);

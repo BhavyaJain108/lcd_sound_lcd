@@ -178,8 +178,9 @@ and one that is on is bright static.
 - **The televisions** (`TVS`). Three of the monitor that is A and E, floating outside the ring of phones
   and almost level with it (`out`, `up`), each turned and tipped so that its face looks straight at the
   middle of the figure's head (`slope`, worked out from those two). One is behind the figure and two are in
-  front to either side (`first`), which leaves the way in between open for the viewer; they do not drift
-  round (`spin` is 0), or one would keep passing in front of the figure. `tvRing()` is one television
+  front to either side to begin with (`first`), and they drift round slower than the phones (`spin`). When one
+  comes between the viewer and the figure it thins: on half its pixels, new ones every frame, the figure
+  shows through (`EARTH.over`; the figure pass looks on past it to the body). The same goes for a phone. `tvRing()` is one television
   repeated round. They ride and hover with the phones. They are the lamps now: the phones are too small to
   light the ground.
 - **What they are made of.** The bodies of the televisions and phones (and of A to E) are the planet's
