@@ -119,8 +119,12 @@ function setAll() {
   for (const c of document.querySelectorAll('canvas.set')) {
     c.setAttribute('aria-label', c.dataset.text.toUpperCase());
     const live = 'live' in c.dataset && !still.matches;
-    const laid = TYPE.set(c, c.dataset.text, { ...state, cap: CAP, fit: FIT, inset: 3, spread: 'spread' in c.dataset, draw: !live });
+    const how = { ...state, cap: CAP, fit: FIT, inset: 3, spread: 'spread' in c.dataset, draw: !live };
+    let laid = TYPE.set(c, c.dataset.text, how);
     if (!live) continue;
+    // room all round for the swell and its wave, which reach well past the letters: laid out once to learn the size, then again with the margin
+    const room = (TYPING.out + WAVE.most * WAVE.height) * Math.min(laid.ux, laid.uy) / Math.min(devicePixelRatio || 1, 2);
+    laid = TYPE.set(c, c.dataset.text, { ...how, inset: Math.ceil(room) + 4 });
     let n = 0;
     for (const w of laid.words) { w.at = n / TYPING.rate; n += w.glyphs.length + 1; w.end = (n - 2) / TYPING.rate; }
     lives.push({ c, cx: c.getContext('2d'), laid, t0: null, typed: (n - 2) / TYPING.rate });
