@@ -258,8 +258,10 @@ set in: white on plain black.
 - Two shapes: `block` (every cut square) and `cut` (slanted cuts on the letters
   that have diagonals). Two proportions: `tall` (48 wide, 60 high) and `short`
   (60 wide, 48 high).
-- `type.html` shows the poem's first sentence as it ends up, with no typing or
-  swelling into place: one packed block (`BLOCK`). Each line is stretched to
+- `type.html` shows the whole poem, a stanza to a sentence, each stanza one
+  packed block with no typing or swelling into place. The lines are broken by
+  hand in `POEM`, where width and sense both allow, each with its own height
+  (the reasons are in the comment there). Each line is stretched to
   the full width at its own height. Every letter is a balloon cut by the
   screen: its corners stay put (`TYPE.outline` gives the edges between them) and
   each edge bows out into an arc 40% longer (`SWELL.grow`). Edges never pass

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring poem typeface</title>
-<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals swollen like balloons pressed together. It shows a jagged wave on its own, its peaks pulsing in place, then the first sentence of a poem set as one tightly packed white block on plain black: three lines whose words slowly grow and shrink, fighting each other for width and height inside the block, with thin black lines between letters, thicker ones between words, and a grainy, wavy outer border. A switch at the bottom changes the letter shape (square cuts or slanted cuts). Also called a font specimen or lettering study.">
+<meta name="claude:search" content="A short four-stanza poem about screens set in a custom display typeface: extra-bold block capitals swollen like balloons pressed together, white on plain black. Each stanza is one tightly packed block whose lines fill the full width; the words slowly grow and shrink, fighting each other for width and height, with thin black lines between letters, thicker ones between words, and a grainy, wavy outer border. A switch at the bottom changes the letter shape (square cuts or slanted cuts). Also called a type specimen, kinetic typography or lettering study.">
 <style>
   /* One visual world: white lettering on plain black.
      Layout: a single left-aligned column of set text; the two switches stay at the bottom edge. */
@@ -22,9 +22,9 @@
   main { position: relative; z-index: 1; max-width: 720px; margin: 0 auto; padding: 28px 16px 132px;
          display: flex; flex-direction: column; gap: 44px; }
   section { display: flex; flex-direction: column; gap: 22px; align-items: flex-start; }
-  .poem { gap: 34px; }
-  #block, #wave { display: block; width: 100%; }
-  #block { image-rendering: pixelated; }
+  .poem { gap: 0; }
+  #wave { display: block; width: 100%; }
+  #poem canvas { display: block; image-rendering: pixelated; }
   .tag { margin: 0; font: 600 11px/1 var(--label); letter-spacing: 0.08em; text-transform: uppercase;
          color: var(--chip-text); background: var(--chip); padding: 7px 9px; }
   .bar { position: fixed; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px 14px;
@@ -38,13 +38,10 @@
 </head>
 <body>
 <main>
+  <section class="poem" id="poem" aria-label="The poem"></section>
   <section aria-label="The wave">
-    <p class="tag">The wave</p>
+    <p class="tag">The wave on its own</p>
     <canvas id="wave" role="img" aria-label="A jagged wave of straight segments, its peaks pulsing in place"></canvas>
-  </section>
-  <section class="poem" aria-label="The first sentence">
-    <p class="tag">The first sentence</p>
-    <canvas id="block" role="img" aria-label="I HAVE BEEN HYPNOTIZED BY SCREENS."></canvas>
   </section>
 </main>
 <nav class="bar" aria-label="Typeface options">
@@ -55,18 +52,32 @@
 </nav>
 <script src="type.js"></script>
 <script>
-// The sentence is shown as one packed block, with no typing and no swelling into place.
+// Each stanza is shown as one packed block, with no typing and no swelling into place.
 // Every letter is a balloon cut by the screen. Its corners stay where the letter's corners are; each straight
 // edge between two corners bows outward into an arc of a circle through them, `grow` longer than the edge.
 // An edge cannot pass through another: where two meet they press together and a black line stays between
 // them, thin inside a word and thicker between one word and the next. Letter and growth are the same white.
-const BLOCK = { lines: [['I have been', 0.82],    // each line's text, and how tall it stands against a plain line;
-                        ['hypnotized', 1.15],     // every line is stretched to the full width
-                        ['by screens.', 1]],
+// The poem, a stanza to a sentence. Every line is stretched to the full width, so a line's words decide how
+// wide its letters stand; the number beside it is how tall it stands against letters of their drawn shape
+// (1 = as drawn, less = pressed flat and wide, more = tall and narrow).
+// Broken where the width and the sense both allow: no line is squeezed much, and each stanza turns on a word.
+//   1  the passive opening lies low; HYPNOTIZED looms over it.
+//   2  a list going under: SEDATED, is spread flat, BEHAVED & / ORGANIZED are two ranks of one height,
+//      and the sentence runs on past AND to drop its weight on ALGORITHMS.
+//   3  OF ESCAPE stands up out of it; I HAVE BEEN comes back exactly as it began.
+//   4  each line longer than the last, ending on PREMIUM OF / PROPAGANDA, the lockup.
+const POEM = [
+  [['I have been', 0.8], ['hypnotized', 1.15], ['by screens.', 1]],
+  [['Comforted,', 1], ['sedated,', 0.6], ['behaved &', 0.85], ['organized', 0.85], ['by my apps and', 0.9], ['algorithms.', 1.2]],
+  [['In moments', 0.9], ['of escape', 1.25], ['I have been', 0.8], ['able to create', 1], ['a few pieces.', 0.9]],
+  [['Explore', 0.7], ['the most', 0.7], ['premium of', 0.9], ['propaganda', 1.25]],
+];
+const BLOCK = { measure: 640,                     // a line this many grid units long is set with letters as drawn; fixes the size of the wave and the black lines
                 letter: 5,                        // room between two letters of a word, grid units
                 word: 11,                         // between two words
                 line: 9,                          // between two lines
-                flicker: 33 };                    // milliseconds between one drawing and the next
+                flicker: 33,                      // milliseconds between one drawing and the next
+                settle: 3 };                      // the words' places are worked out afresh every this many drawings
 const SWELL = { grow: 0.4,                        // an edge is this much longer than the straight line between its corners
                 out: 5,                           // how far the block may bow past its own box, grid units
                 seam: [1.6, 6.5] };               // the black line between two surfaces: inside a word, and between words; grid units wide
@@ -114,10 +125,10 @@ let most = 0.5;                                   // rise over span of an arc `g
   for (let i = 0; i < 40; i++) { const a = (lo + hi) / 2; if (a / Math.sin(a) < 1 + SWELL.grow) lo = a; else hi = a; }
   most = Math.tan(lo / 2) / 2; }
 let scale = Math.min(devicePixelRatio || 1, 2);   // canvas px to a CSS px; lowered if the device cannot keep up
-let block = null;                                 // the sentence's canvas, sizes and working arrays
+let blocks = [];                                  // each stanza's canvas, sizes and working arrays
 
 function drawWave(time) {                         // the wave on its own, along a straight line
-  const c = document.getElementById('wave'), u = block.unit;
+  const c = document.getElementById('wave'), u = blocks[0].unit;
   const W = Math.round(c.clientWidth * scale), H = Math.round((WAVE.most * WAVE.height * 2 + 4) * u);
   if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.height = H / scale + 'px'; }
   const cx = c.getContext('2d'), st = WAVE.step * u;
@@ -128,39 +139,42 @@ function drawWave(time) {                         // the wave on its own, along 
 }
 
 // What does not change from one drawing to the next: the block's size, and the arrays worked in.
-function setup() {
-  const c = document.getElementById('block'), full = c.parentNode.clientWidth;
-  let count = 0;
-  const lines = BLOCK.lines.map(([text, tall]) => {
+function setup(c, stanza, firstWord) {
+  const full = c.parentNode.clientWidth;
+  let count = firstWord;
+  const lines = stanza.map(([text, tall]) => {
     const words = text.toUpperCase().split(/\s+/).map(w => {
       const letters = [...w].filter(TYPE.has);
       return { id: count++, letters, wide: letters.reduce((a, ch) => a + TYPE.parts(ch, state.shape).w, 0) + BLOCK.letter * (letters.length - 1) };
     });
     return { words, tall, wide: words.reduce((a, w) => a + w.wide, 0) + BLOCK.word * (words.length - 1) };
   });
-  const widest = Math.max(...lines.map(l => l.wide)), reach = SWELL.out + WAVE.most * WAVE.height + WAVE.fuzz;   // room all round for the border, grid units
+  const widest = BLOCK.measure, reach = SWELL.out + WAVE.most * WAVE.height + WAVE.fuzz;   // room all round for the border, grid units
   const inner = full / (1 + 2 * reach / widest), unit = inner / widest * scale, pad = Math.ceil(reach * unit) + 2;   // unit: canvas px to a grid unit, for a plain line
-  const ink = lines.reduce((a, l) => a + TYPE.H * unit * l.tall, 0), gap = BLOCK.line * unit;                        // the lines' heights in all; the room between two
-  const W = Math.round(inner * scale) + 2 * pad, H = Math.round(ink + gap * (lines.length - 1)) + 2 * pad, N = W * H;
+  const innerPx = Math.round(inner * scale);
+  for (const l of lines) l.plain = innerPx / l.wide * TYPE.H * l.tall;                                               // a line's height when nothing is pushing
+  const ink = lines.reduce((a, l) => a + l.plain, 0), gap = BLOCK.line * unit;                                       // the lines' heights in all; the room between two
+  const W = innerPx + 2 * pad, H = Math.round(ink + gap * (lines.length - 1)) + 2 * pad, N = W * H;
   c.width = W; c.height = H; c.style.width = W / scale + 'px'; c.style.height = H / scale + 'px';
-  block = { cx: c.getContext('2d', { willReadFrequently: true }), W, H, N, unit, pad, lines, ink, gap, innerPx: W - 2 * pad, out: SWELL.out * unit,
+  const B = { c, words: count - firstWord, cx: c.getContext('2d', { willReadFrequently: true }), W, H, N, unit, pad, lines, ink, gap, innerPx, out: SWELL.out * unit,
             base: new Uint8Array(N), first: new Float32Array(N), which: new Int32Array(N), U: new Float32Array(N), V: new Float32Array(N),
             ridge: new Uint8Array(N), lower: new Int32Array(N), vx: new Int16Array(N), vy: new Int16Array(N),
             pair: new Int32Array(N), side: new Float32Array(N), along: new Float32Array(N), half: new Float32Array(N),
             span: [], mid: [], dir: [], of: [], R: new Float32Array(4096), K: new Float32Array(4096), img: new ImageData(W, H),
             x0: pad, y0: pad, x1: W - pad - 1, y1: H - pad - 1 };
-  block.img.data.fill(255);
+  B.img.data.fill(255);
+  return B;
 }
 function push(word, time) {                       // how hard a word is pushing now: 1 = its plain share
   const [slow, fast] = FIGHT.rate, a = slow + (fast - slow) * chance(word, 1, 9), b = slow + (fast - slow) * chance(word, 2, 9);
   return Math.exp(FIGHT.strength * (0.62 * Math.sin(Math.PI * 2 * (time * a + chance(word, 3, 9))) + 0.38 * Math.sin(Math.PI * 2 * (time * b * 1.7 + chance(word, 4, 9)))));
 }
 // Where every letter stands now, each word and line at the size its push has won it.
-function layout(time) {
-  const { lines, unit, pad, ink, gap, innerPx } = block, glyphs = [];
+function layout(B, time) {
+  const { lines, unit, pad, ink, gap, innerPx } = B, glyphs = [];
   for (const line of lines) {
     for (const w of line.words) w.push = still.matches ? 1 : push(w.id, time);
-    line.push = Math.pow(line.words.reduce((a, w) => a + w.push * w.wide, 0) / line.words.reduce((a, w) => a + w.wide, 0), FIGHT.lines) * line.tall;
+    line.push = Math.pow(line.words.reduce((a, w) => a + w.push * w.wide, 0) / line.words.reduce((a, w) => a + w.wide, 0), FIGHT.lines) * line.plain;
   }
   const pushes = lines.reduce((a, l) => a + l.push, 0), between = BLOCK.word * unit;
   let y = pad;
@@ -180,8 +194,8 @@ function layout(time) {
 }
 // For every pixel: which edge's arc covers it, which meeting of two surfaces it is nearest, how far along
 // that and to which side.
-function field(glyphs) {
-  const { cx, W, H, N, unit, base, first, which, U, V, ridge, lower, vx, vy, pair, side, along, half, span, mid, dir, of, R, K } = block;
+function field(B, glyphs) {
+  const { cx, W, H, N, unit, base, first, which, U, V, ridge, lower, vx, vy, pair, side, along, half, span, mid, dir, of, R, K } = B;
   cx.clearRect(0, 0, W, H);
   cx.fillStyle = '#fff';
   for (const g of glyphs) {                       // the letters themselves
@@ -248,8 +262,8 @@ function field(glyphs) {
     along[i] = (rx + 0.5 - mid[lo * 2]) * dir[lo * 2] + (ry + 0.5 - mid[lo * 2 + 1]) * dir[lo * 2 + 1] + span[lo] / 2;
   }
 }
-function draw(time) {
-  const { cx, W, H, unit, out, base, which, U, V, span, pair, side, along, half, img, R, K, x0, y0, x1, y1 } = block, d = img.data;
+function draw(B, time) {
+  const { cx, W, H, unit, out, base, which, U, V, span, pair, side, along, half, img, R, K, x0, y0, x1, y1 } = B, d = img.data;
   const st = WAVE.step * unit, tall = WAVE.height * unit, soft = 2 * unit, points = [], between = [];
   const fuzz = WAVE.fuzz * unit, cell = Math.max(1, Math.round(scale)), flick = Math.floor(time * 30);
   for (let e = 0; e < span.length; e++) {         // the wave's points along each edge: free, and shared
@@ -293,17 +307,32 @@ function draw(time) {
   cx.putImageData(img, 0, 0);
 }
 function setAll() {
-  setup();
+  const poem = document.getElementById('poem');
+  let word = 0;
+  blocks = POEM.map((stanza, i) => {
+    const c = poem.children[i] || poem.appendChild(document.createElement('canvas'));
+    c.setAttribute('role', 'img');
+    c.setAttribute('aria-label', stanza.map(l => l[0]).join(' ').toUpperCase());
+    const B = setup(c, stanza, word);
+    word += B.words;
+    return B;
+  });
   for (const b of document.querySelectorAll('.pick button[data-key]')) b.setAttribute('aria-pressed', String(state[b.dataset.key] === b.dataset.value));
   shown = -1; took = 0;
 }
 let shown = -1, took = 0;                         // the last drawing's turn; how long drawings have been taking, ms
 function frame(now) {
   const tick = still.matches ? 0 : Math.floor(now / BLOCK.flicker);
-  if (block && tick !== shown) {
+  if (blocks.length && tick !== shown) {
     shown = tick;
-    const t = still.matches ? 0 : now / 1000, began = performance.now();
-    field(layout(t)); draw(t); drawWave(t);
+    const t = still.matches ? 0 : now / 1000, began = performance.now(), high = innerHeight;
+    blocks.forEach((B, i) => {
+      const box = B.c.getBoundingClientRect();
+      if (B.set && (box.bottom < 0 || box.top > high)) return;                             // out of sight: left as it is
+      if (!B.set || (tick + i) % BLOCK.settle === 0) { field(B, layout(B, t)); B.set = true; }   // the stanzas take turns, to spread the work
+      draw(B, t);
+    });
+    drawWave(t);
     took = took ? took * 0.8 + (performance.now() - began) * 0.2 : performance.now() - began;
     if (took > 30 && scale > 1) { scale = Math.max(1, scale - 0.5); setAll(); }            // too slow to keep up: draw it coarser
   }
