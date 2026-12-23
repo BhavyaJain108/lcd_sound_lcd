@@ -247,6 +247,16 @@ anything at its own height or above, and a snowflake of many layers stands out o
 the screen over the ones around it. Shadows that overlap multiply (`SHADOW_*` in
 `render.js`).
 
+The open water has depth too, downwards. It is taken to be full of snowflakes sunk
+into the ground: about one every 0.62 spacings times the scale there, thinning out
+where the ground turns to rock, each with one to five layers. Each sunken layer is a
+pit that darkens a share of the grains under its blurred outline, keeping them
+green, so where several layers lie over each other the ground is deeper and darker.
+The wall of a pit that faces away from the light shades the floor next to it. These
+never change: they are laid out once per surface and placed by the GPU each frame
+(`SUNK_*` in `render.js`). So there are three levels: pits, the surface, and the
+rock standing on it.
+
 Zooming stays on the same surface, and the point under the cursor stays put. The
 static is stretched or shrunk with everything else and its churn makes the grain
 fine again within a moment. The camera floats at the same pace across the screen

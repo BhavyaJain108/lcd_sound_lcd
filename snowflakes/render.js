@@ -17,6 +17,12 @@
 //      shadow, of grains, down and to the right on everything below it: the
 //      water, lower layers of the same snowflake, and lower neighbours. So a
 //      snowflake of many layers stands out of the screen above its neighbours.
+//      The open water is not flat either. It is taken to be full of
+//      snowflakes too, but SUNK into the ground: each of their layers is a
+//      pit, darkening the green under it, so where several lie over each
+//      other the ground is deeper and darker; and the wall of a pit that
+//      faces away from the light shades the floor beside it. These never
+//      change, so they are laid out once and the GPU places them each frame.
 //   3. the STATE MAP — every state, the energy it stores, every transition.
 //
 // The screen is a CAMERA over a vessel much larger than it shows, and the
@@ -44,6 +50,10 @@ const Render = (() => {
   const SHADOW_TOWARDS = [0.555, 0.832];   // down and to the right on screen: the light comes from the upper left
   const SHADOW_SHADE = [0.56, 0.53, 0.66]; // what a shadowed grain keeps of its colour (shadows on shadows multiply)
   const SHADOW_GRAINS = 1.5;  // how solid a shadow is: this times the blurred outline is the share of grains it darkens
+  const SUNK_PITCH = 0.62;    // sunken snowflakes sit about this far apart, times the scale there, spacings
+  const SUNK_SHADE = [0.74, 0.86, 0.74];   // what a grain keeps of its colour for each sunken layer over it: deeper is darker, and stays green
+  const SUNK_RIM = 0.66;      // and what it keeps on top of that in the shadow of a pit's wall
+  const SUNK_REACH = 0.13;    // how far that shadow reaches in from the wall, spacings
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
   const RGB = Shapes.RGB;
   // Each ink, deepened: the colour the static's grains start from before they pale.
@@ -267,6 +277,54 @@ const Render = (() => {
       colour = vec4(mix(uDeep[int(vLayer + 0.5)] * (0.75 + 0.25 * t.b), vec3(1.0), pale), 1.0);
     }`;
 
+  // The sunken snowflakes: one instance per layer, placed by the GPU from
+  // where it lies on the surface.
+  const SUNK_VERT = `#version 300 es
+    layout(location = 0) in vec2 aCorner;       // the quad's corner, -1..1
+    layout(location = 1) in vec2 iCentre;       // where it is on the surface, spacings
+    layout(location = 2) in vec2 iTurn;         // cos and sin of how it is turned
+    layout(location = 3) in vec3 iShape;        // half its width in spacings; which layer; its own seed
+    uniform vec2 uOrigin;                       // the screen's top-left corner on the surface, spacings
+    uniform vec2 uPerSpacing;                   // clip units per spacing
+    uniform vec2 uRim;                          // which way a wall's shadow falls on screen, times how far, spacings
+    out vec2 vLocal, vRim;
+    out float vLayer, vSeed;
+    void main() {
+      vLocal = aCorner; vLayer = iShape.y; vSeed = iShape.z;
+      // the shadow's reach, in this sprite's own turned frame and size
+      vRim = vec2(uRim.x * iTurn.x + uRim.y * iTurn.y, -uRim.x * iTurn.y + uRim.y * iTurn.x) / iShape.x;
+      vec2 at = iCentre + iShape.x * vec2(aCorner.x * iTurn.x - aCorner.y * iTurn.y, aCorner.x * iTurn.y + aCorner.y * iTurn.x) - uOrigin;
+      gl_Position = vec4(at.x * uPerSpacing.x - 1.0, 1.0 - at.y * uPerSpacing.y, 0.0, 1.0);
+    }`;
+
+  const SUNK_FRAG = `#version 300 es
+    precision highp float; precision highp int; precision highp sampler2DArray;
+    uniform sampler2DArray uLayers;
+    uniform uint uFrame;
+    in vec2 vLocal, vRim;
+    in float vLayer, vSeed;
+    out vec4 colour;
+    uvec3 pcg(uvec3 v) {
+      v = v * 1664525u + 1013904223u;
+      v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+      v ^= v >> 16u;
+      v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+      return v;
+    }
+    void main() {
+      // the outline well blurred and then firmed up, so a pit is a solid hollow at any zoom
+      float here = smoothstep(0.07, 0.34, texture(uLayers, vec3(vLocal * 0.5 + 0.5, vLayer), 1.5).a);
+      // the same a little way towards the light: if it is not pit there, this spot is under the wall
+      float towardsLight = smoothstep(0.07, 0.34, texture(uLayers, vec3((vLocal - vRim) * 0.5 + 0.5, vLayer), 1.5).a);
+      uvec2 p = uvec2(gl_FragCoord.xy);
+      uint beat = pcg(uvec3(p, 23u)).x & 7u;
+      uvec3 h = pcg(uvec3(p, (uFrame + beat) / 8u * 8u + 3u + uint(vLayer + 0.5)));
+      if (float(h.x) / 4294967296.0 >= here * 0.85) discard;      // grains, thinning towards the edge
+      float wall = clamp((here - towardsLight) * 2.0, 0.0, 1.0);
+      float shaded = float(h.y) / 4294967296.0 < wall ? ${SUNK_RIM.toFixed(2)} : 1.0;
+      colour = vec4(vec3(${SUNK_SHADE.map(c => c.toFixed(2)).join(', ')}) * shaded, 1.0);
+    }`;
+
   function program(gl, vert, frag) {
     const prog = gl.createProgram();
     for (const [type, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]]) {
@@ -310,11 +368,24 @@ const Render = (() => {
       show: program(gl, FULLSCREEN, STATIC_SHOW),
       flake: program(gl, FLAKE_VERT, FLAKE_FRAG),
       shadow: program(gl, FLAKE_VERT, SHADOW_FRAG),
+      sunk: program(gl, SUNK_VERT, SUNK_FRAG),
     };
     R.blank = gl.createVertexArray();
     const q = stream(gl, R.programs.flake.prog, [['aPos', 2], ['aLocal', 2], ['aTurn', 2], ['aLayer', 1], ['aEdge', 1], ['aGlow', 1], ['aSeed', 1]]);
     R.quadVao = q.vao; R.quadBuffer = q.buffer;
     R.cellsTex = gl.createTexture();
+    // the sunken snowflakes: one unit quad, and a buffer with one entry per sunken layer
+    R.sunkVao = gl.createVertexArray(); R.sunkBuffer = gl.createBuffer();
+    gl.bindVertexArray(R.sunkVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(CORNERS), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, R.sunkBuffer);
+    for (const [at, size, offset] of [[1, 2, 0], [2, 2, 8], [3, 3, 16]]) {
+      gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, size, gl.FLOAT, false, 28, offset);
+      gl.vertexAttribDivisor(at, 1);
+    }
+    gl.bindVertexArray(null);
     buildLayers('stylised');
   }
 
@@ -475,14 +546,40 @@ const Render = (() => {
   function bind(sim) {
     const gl = R.gl;
     R.cells = new Uint8Array(sim.gw * 4 * sim.gh * 4);
-    R.owner = new Int16Array(sim.gw * sim.gh);
+    R.owner = new Int32Array(sim.gw * sim.gh);
     R.ownerDist = new Float32Array(sim.gw * sim.gh);
     gl.bindTexture(gl.TEXTURE_2D, R.cellsTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sim.gw * 4, sim.gh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     R.staticPx = R.camPx; R.staticUnit = R.unit * R.dpr;
+    sink(sim);
     flood();
+  }
+
+  // Lay out the sunken snowflakes: all over the open water, thinning out
+  // where the ground turns fertile, as large as things run where they lie,
+  // each with one to five layers of its own.
+  function sink(sim) {
+    const gl = R.gl, pitch = 0.7, data = [];
+    let a = 12345;
+    const rand = () => { a = (Math.imul(a, 1664525) + 1013904223) | 0; return (a >>> 0) / 4294967296; };
+    const cols = Math.max(1, Math.round(sim.width / pitch)), rows = Math.max(1, Math.round(sim.height / pitch));
+    const byLayers = [1, 1, 1, 1, 1, 2, 2, 2, 3, 3, 4, 5];
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const x = (col + rand()) * sim.width / cols, y = (row + rand()) * sim.height / rows;
+        const scale = sim.scaleAt(x, y), fill = Math.min(1, (pitch / (SUNK_PITCH * scale)) ** 2);
+        if (rand() >= (1 - sim.fertile(x, y)) * fill) continue;
+        const layers = byLayers[(rand() * byLayers.length) | 0], turn = rand() * 6.283, gene = 0.7 + rand() * 0.6;
+        const half = FLAKE_SIZE * gene * scale * (0.4 + 0.15 * layers) / 2, seed = rand();
+        const order = Chem.LAYERS.map((_, k) => k).sort(() => rand() - 0.5).slice(0, layers);
+        for (const layer of order) data.push(x, y, Math.cos(turn), Math.sin(turn), half, layer, seed);
+      }
+    }
+    R.sunkCount = data.length / 7;
+    gl.bindBuffer(gl.ARRAY_BUFFER, R.sunkBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
   }
 
   // Re-seed every pixel on the next frame.
@@ -653,6 +750,31 @@ const Render = (() => {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.enable(gl.BLEND);
+
+    // the sunken snowflakes, multiplied into the static. The vessel wraps
+    // round, so near a seam they are drawn again a vessel's width or height away.
+    if (R.sunkCount) {
+      const u = P.sunk.uniforms, px = R.unit * R.dpr, wrap = (v, size) => v - Math.floor(v / size) * size;
+      const left = wrap(R.camPx[0] / px, sim.width), top = wrap(R.camPx[1] / px, sim.height), edge = 3;
+      gl.useProgram(P.sunk.prog);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
+      gl.uniform1i(u.uLayers, 0);
+      gl.uniform1ui(u.uFrame, R.frame);
+      gl.uniform2f(u.uPerSpacing, 2 * R.unit / R.W, 2 * R.unit / R.H);
+      gl.uniform2f(u.uRim, SHADOW_TOWARDS[0] * SUNK_REACH, SHADOW_TOWARDS[1] * SUNK_REACH);
+      gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
+      gl.bindVertexArray(R.sunkVao);
+      // a copy with its corner at (ox, oy) from the screen's shows on screen only if it reaches into it
+      for (const oy of [-top - sim.height, -top, -top + sim.height]) {
+        if (oy > R.H / R.unit + edge || oy + sim.height < -edge) continue;
+        for (const ox of [-left - sim.width, -left, -left + sim.width]) {
+          if (ox > R.W / R.unit + edge || ox + sim.width < -edge) continue;
+          gl.uniform2f(u.uOrigin, -ox, -oy);
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, R.sunkCount);
+        }
+      }
+    }
+
     const verts = buildQuads(sim);
     if (verts) {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
