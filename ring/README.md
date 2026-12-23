@@ -41,8 +41,8 @@ Times are in seconds from the start and come from the constants at the top of `i
 | 12 | 23.6 | The figure takes the pole, swings up level at its top and waves in and out of the screen. The camera rises to look down and the sun crosses over. |
 | 13 | 29.0 | The shadow glows white as the rest goes black, bursts toward the viewer, and everything fades to white. |
 | 14 | 33.2 | The planet, pole and flag come back, lower, with a breeze and clouds. |
-| 15 | 39.8 | The figure gets off the flag (the mount in reverse), lands by the pole, turns and runs to the right. |
-| 16 | about 43 | As it leaves the right of the screen the camera goes after it round the planet and settles with it in the middle. It then runs for good; the bare pole comes round once a lap (about 13 s). |
+| 15 | 39.8 | The figure gets off the flag (the mount in reverse), thinning into a lean runner on the way down, lands by the pole, turns and runs to the right. |
+| 16 | about 43 | As it leaves the right of the screen the camera goes after it round the planet and settles with it in the middle. It then runs for good. The pole is left behind and does not come back. |
 
 The moments after step 8 are not fixed numbers: when each head is caught depends on where it sits in the
 drawing, so `schedule()` works out everything after that once the crops are measured.
@@ -71,7 +71,7 @@ The lockup is ordinary HTML over the canvas.
 
 ## The moving figure
 
-- `RIG` holds its sizes, read off the central crop so that at rest it matches the drawn figure.
+- `RIG` holds its sizes at the moment; until the run they are `RIG_DRAWN`, read off the central crop so that at rest it matches the drawn figure.
 - `POSES` are the key poses; `TRACK` (built in `schedule()`) says when each is reached.
 - `rigJoints(t)` returns fifteen joints. A hand on the pole never lets go: the shoulders are pulled in
   until it reaches. The wave and the later breeze are added there.
@@ -86,12 +86,14 @@ The lockup is ordinary HTML over the canvas.
   `RUN_SPEED` follows from this), then round through the air by the points in `RUN.swing`. The knee is
   found from the hip and the foot. `hipHeight(p)` is lowest mid-step and highest in the air.
 - The numbers follow published descriptions of running: a foot on the ground for about a third of the
-  stride, the knee bent about 25 degrees on landing and folded to about 90 or more in the swing, the hip
-  from a little behind the body to about 50 degrees in front.
+  stride, the knee bent about 25 degrees on landing, straight at push-off and folded to 90 or more in the
+  swing, the hip from behind the body to about 55 degrees in front.
 - Each arm is driven by the opposite leg: its angle follows that thigh's angle degree for degree
   (`RUN.arm`, `RUN.elbow`), so arms and legs cannot drift apart.
-- It runs round the globe in the plane of the screen, `RUN.lane` nearer the viewer than the pole, so it
-  passes in front of the pole each lap.
+- `RIG_DRAWN` holds the sizes that match the drawing and `RIG_RUN` the lean runner's; `setRig()` moves
+  `RIG` from one to the other while the figure gets off the flag.
+- Once the camera has gone `CHASE.poleGone` round, the pole, by then out of sight, is taken away, so it
+  does not come round again.
 - The camera is `uRoll` in `sight()`: the eye walked round the globe's middle. In `render`, the chase block
   finds where on the globe the middle and the right edge of the screen are, when the runner reaches the
   edge, and from then lets the camera's lag die away (`CHASE.catch`), starting from rest.
@@ -116,7 +118,7 @@ them as a mask in the clouds, is in the git history (commit "Ring: sky message s
 | How dark or bright the static is | `DIM_LOW`, `DIM_HIGH` |
 | How dark, glossy or smooth the figures are | `FIG_FLOOR`, `FIG_GAIN`, `LIQUID`, `ABSORB` |
 | The particle halos | `GLOW_CENTER`, `GLOW_RING`, `GLOW_DENSITY` |
-| The figure's proportions or poses | `RIG`, `POSES` |
+| The figure's proportions or poses | `RIG_DRAWN` (as drawn), `RIG_RUN` (the runner), `POSES` |
 | The pole | `POLE` |
 | The globe, sun, shadows, camera | `GLOBE`, `SUN`, `SUN_END`, `SHADOW`, `TILT_UP`, `TILT_OVER` |
 | The last scene (height, clouds) | `LAST` |

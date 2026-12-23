@@ -96,16 +96,19 @@
 
   15. After a beat in the breeze the figure gets off the flag: it swings
       down the way it went up, lands by the pole, lets go, turns to its
-      left (our right) and runs. The run is a cycle worked out from how
-      runners move (see RUN): each foot is on the ground for about a third
-      of a stride and never slides, the knee folds as the leg swings
-      through, the arms swing against the legs, the trunk leans in, and the
-      body is lowest in the middle of each step and highest in the air
-      between two.
+      left (our right) and runs. On the way down it thins out into a
+      runner: lean limbs, a narrow trunk (RIG_RUN). The run is a cycle
+      worked out from how runners move (see RUN): a full stride, each foot
+      on the ground for under a third of it and never sliding; the leg
+      straight as it pushes off and out behind, folded as it swings
+      through, reaching out straight in front before it lands; each arm
+      going with the opposite leg, its elbow opening on the way back and
+      closing on the way forward; the trunk leaning in; the body lowest
+      in the middle of each step and highest in the air between two.
   16. Just as it pulls out of the right side of the screen the camera goes
       after it, round the planet, catches up, and holds it in the middle.
-      From then on it runs for good: the clouds slide back past it and the
-      bare pole comes round again once a lap.
+      From then on it runs for good, the clouds sliding back past it. The
+      pole is left behind and does not come round again.
 
   The words that used to come through in the sky over the flag are kept in
   POEM, unused, for the typeface that is to come.
@@ -220,26 +223,30 @@ const PIVOT     = [60, 235, 0];            // the camera moves about the place t
 // more as the body passes over the foot and folds right up as the leg swings
 // through; the arms swing against the legs with the elbows bent; the trunk
 // leans in. Lengths are drawing px, angles degrees.
-const RUN = { rate: 1.55,                    // strides a second (short legs turn over fast)
-              stance: 0.32,                  // share of a stride a foot spends on the ground
-              ahead: 38, behind: 50,         // how far in front of the hips it lands, and how far behind it leaves
-              bounce: 4.5,                   // how far the hips rise and fall about their middle height
-              lean: 11,                      // the trunk's lean into the run
-              arm: [8, 1.05], elbow: [88, 0.4], // each arm moves with the opposite thigh: its angle when that thigh is at the middle of
-                                             // its swing, and how far it goes per degree of thigh; the elbow's bend, likewise
-              thigh: 15,                     // the middle of a thigh's swing, degrees in front of straight down
-              twist: 9,                      // the shoulders turn a little against the legs
+const RUN = { rate: 1.4,                     // strides a second
+              stance: 0.30,                  // share of a stride a foot spends on the ground
+              ahead: 50, behind: 76,         // how far in front of the hips it lands, and how far behind it leaves: a full stride
+              lift: 8,                       // the heel coming up as it pushes off
+              bounce: 4,                     // how far the hips rise and fall about their middle height
+              lean: 13,                      // the trunk's lean into the run
+              arm: [6, 1.0],                 // each arm moves with the opposite thigh: its angle when that thigh is at the middle of
+                                             // its swing, and how far it goes per degree of thigh
+              elbow: [58, 0.95, 14, 112],    // the elbow opens as the arm goes back and closes as it comes forward: its bend at the
+                                             // middle, the change per degree of thigh, and the least and most it bends
+              thigh: 14,                     // the middle of a thigh's swing, degrees in front of straight down
+              twist: 10,                     // the shoulders turn a little against the legs
               upTo: 0.95,                    // seconds to get up to speed
               turn: 0.5,                     // seconds to turn from facing us to facing the way it runs
-              lane: 58,                      // it runs this far nearer to us than the pole stands, so it passes in front of it each lap
-              // where the foot goes while off the ground, hips' frame: [share of the swing, ahead, height]
-              swing: [[0.2, -68, 58], [0.45, -24, 72], [0.72, 36, 36], [0.92, 46, 30]] };
+              // where the foot goes while off the ground, hips' frame: [share of the swing, ahead, height].
+              // Straight out behind first, then folded through under the hips, then reaching out in front.
+              swing: [[0.12, -100, 46], [0.32, -78, 84], [0.52, -12, 64], [0.74, 58, 52], [0.90, 74, 30]] };
 // 16 — the chase. The camera stays where it is until the runner reaches the
 // edge of the screen, then goes after it round the planet and settles with it
 // in the middle.
 const CHASE = { margin: 0.02,                // it starts when the runner's middle is this share of the screen's width from the edge
                 far: 0.52,                   // ... or has gone this far round (radians), on screens too wide for it to reach the edge
                 catch: 1.5,                  // how briskly the camera catches up (higher = sooner)
+                poleGone: 1.6,               // once the camera has gone this far round (radians) the pole, long out of sight, is taken away
                 sky: 0.6,                    // how far the clouds slide back per radian the camera travels, in cloud sizes
                 grow: 0.07 };                // share of sky pixels steered to the clouds each frame while they slide (so they keep up)
 
@@ -379,14 +386,22 @@ function buildLathe(profile, segs) {
 // (293 tall): x from its axis, y up from the ground, z toward the viewer. The
 // body frame sits at the middle of the shoulders with y along the spine.
 // Side A is the one nearer the pole.
-const RIG = {
+const RIG_DRAWN = {
   head: 41, headR: 22,                       // the head: how far above the shoulders, and its radius
   shoulderHalf: 34,                          // the arms start inside the drawn shoulder mass, this far out
   chest: -8, waist: -70, torsoR: 30,         // the trunk, from the top of the shoulders down into the hips
   hipHalf: 20, hipDrop: 81.5, legR: 24,      // two legs that side by side are the drawn block
   thigh: 62.5, shin: 62.5,
-  armR: 22, arm: 30                          // arms as thick as legs, each half this long; raised, they just clear the head
+  armR: 22, arm: 30,                         // arms as thick as legs, each half this long; raised, they just clear the head
+  blend: 26                                  // how far the limbs flow into the trunk where they meet
 };
+// 15 — as it gets off the flag it thins out into a runner: the same height
+// and the same bones, with lean limbs (longer by what they lose in
+// thickness), a narrow trunk and less flowing together.
+const RIG_RUN = { ...RIG_DRAWN, head: 38, headR: 20, shoulderHalf: 26, chest: -2, torsoR: 18, hipHalf: 13, legR: 12.5,
+                  thigh: 68.5, shin: 68.5, armR: 10.5, arm: 35, blend: 11 };
+const RIG = { ...RIG_DRAWN };                // the sizes right now (see setRig)
+function setRig(lean) { for (const k in RIG) RIG[k] = RIG_DRAWN[k] + (RIG_RUN[k] - RIG_DRAWN[k]) * lean; }
 const POLE = { x: -104, r: 13, top: 366, gripLo: 268, gripHi: 336 };         // slim, and well clear to the left
 POLE.hold = POLE.x + POLE.r + 14;            // where a hand sits when it has the pole
 const DEG = Math.PI / 180;
@@ -508,12 +523,12 @@ function loopCurve(keys) {
     return out;
   };
 }
-const FOOT_UP = RIG.legR - 2;                 // a foot's middle when it is on the ground
-const LEG_MAX = (RIG.thigh + RIG.shin) * 0.985;
+const FOOT_UP = RIG_RUN.legR - 1.5;           // a foot's middle when it is on the ground
+const LEG_MAX = (RIG_RUN.thigh + RIG_RUN.shin) * 0.985;
 // where a foot is through the stride, hips' frame: [ahead, height]. On the ground it goes straight back.
 const footPath = (() => {
   const s = RUN.stance, keys = [];
-  for (let k = 0; k <= 4; k++) keys.push([s * k / 4, RUN.ahead - (RUN.ahead + RUN.behind) * k / 4, FOOT_UP]);
+  for (let k = 0; k <= 4; k++) keys.push([s * k / 4, RUN.ahead - (RUN.ahead + RUN.behind) * k / 4, FOOT_UP + RUN.lift * [0, 0, 0, 0.2, 1][k]]);
   for (const [u, z, y] of RUN.swing) keys.push([s + (1 - s) * u, z, y]);
   const curve = loopCurve(keys);
   return p => { const [z, y] = curve(p); return [z, Math.max(y, FOOT_UP)]; };
@@ -523,12 +538,12 @@ const footPath = (() => {
 const RUN_HIP = (() => {
   const reach = d => Math.sqrt(LEG_MAX * LEG_MAX - d * d);
   const wave = q => Math.cos(Math.PI * 2 * (q - 0.9));
-  return Math.min(FOOT_UP + reach(RUN.ahead) - RUN.bounce * wave(0), FOOT_UP + reach(RUN.behind) - RUN.bounce * wave(RUN.stance * 2));
+  return Math.min(FOOT_UP + reach(RUN.ahead) - RUN.bounce * wave(0), FOOT_UP + RUN.lift + reach(RUN.behind) - RUN.bounce * wave(RUN.stance * 2));
 })();
 const hipHeight = p => RUN_HIP + RUN.bounce * Math.cos(Math.PI * 2 * (p * 2 - 0.9));
 const RUN_STRIDE = (RUN.ahead + RUN.behind) / RUN.stance;          // ground covered in one stride, so no foot slides
 const RUN_SPEED = RUN_STRIDE * RUN.rate;                           // drawing px a second
-const STAND_HIP = 230 - RIG.hipDrop;                               // as in POSES.stand
+const STAND_HIP = 230 - RIG_RUN.hipDrop;                               // as in POSES.stand
 const RUN_R = (GLOBE.r - GLOBE.rise) / Math.cos(Math.asin(-GLOBE.x / GLOBE.r));   // the ground it runs on, from the globe's middle
 const RUN_FROM = Math.asin(-GLOBE.x / GLOBE.r);                    // where on the globe it stands (radians round from the top)
 // how far it has run, and how fast it is going (both as a share of full speed), `since` seconds after setting off
@@ -553,7 +568,7 @@ function runJoints(t) {
   const hips = [0, hipY, 0], sh = v3.add(hips, v3.mul(spine, RIG.hipDrop));
   const leg = (side, p) => {
     const f = footPath(p), top = [side * RIG.hipHalf, hipY, 0];
-    const ft = [side * mix(RIG.hipHalf + (RIG.thigh + RIG.shin) * Math.sin(6 * DEG), 13), mix(STAND_HIP - (RIG.thigh + RIG.shin) * Math.cos(6 * DEG), f[1]), f[0] * w];
+    const ft = [side * mix(RIG.hipHalf + (RIG.thigh + RIG.shin) * Math.sin(6 * DEG), 8), mix(STAND_HIP - (RIG.thigh + RIG.shin) * Math.cos(6 * DEG), f[1]), f[0] * w];
     let d = v3.sub(ft, top), len = v3.len(d);
     const most = mix((RIG.thigh + RIG.shin) * 0.9999, LEG_MAX);
     if (len > most) { d = v3.mul(d, most / len); len = most; }
@@ -570,7 +585,8 @@ function runJoints(t) {
   // An arm goes with the opposite leg: forward exactly as that thigh comes forward, back as it goes back.
   const arm = (side, other) => {
     const thigh = Math.atan2(other[1][2] - other[0][2], other[0][1] - other[1][1]) / DEG - RUN.thigh;
-    const a = (RUN.arm[0] + RUN.arm[1] * thigh) * DEG, b = a + (RUN.elbow[0] + RUN.elbow[1] * thigh) * DEG;
+    const a = (RUN.arm[0] + RUN.arm[1] * thigh) * DEG;
+    const b = a + Math.min(RUN.elbow[3], Math.max(RUN.elbow[2], RUN.elbow[0] + RUN.elbow[1] * thigh)) * DEG;
     const top = v3.add(sh, [side * RIG.shoulderHalf * Math.cos(twist), 0, side * RIG.shoulderHalf * Math.sin(twist)]);
     const out = side * 5 * DEG;                                      // just clear of the trunk
     const el = v3.mul([Math.sin(out), -Math.cos(a) * Math.cos(out), Math.sin(a)], RIG.arm);
@@ -585,10 +601,9 @@ function runJoints(t) {
   const face = Math.PI / 2 * smooth(clamp01(since / RUN.turn)), cf = Math.cos(face), sf = Math.sin(face);
   const at = RUN_FROM + RUN_SPEED * gone / RUN_R, up = at - RUN_FROM * (1 - w), cu = Math.cos(up), su = Math.sin(up);
   const base = [GLOBE.x + RUN_R * Math.sin(at), GLOBE.rise - GLOBE.r + RUN_R * Math.cos(at)];
-  const lane = RUN.lane * smooth(clamp01(since / 1.3));
   return local.map(([x, y, z]) => {
     const fx = x * cf + z * sf, fz = -x * sf + z * cf;
-    return [base[0] + fx * cu + y * su, base[1] - fx * su + y * cu, fz + lane];
+    return [base[0] + fx * cu + y * su, base[1] - fx * su + y * cu, fz];
   });
 }
 
@@ -836,6 +851,8 @@ uniform mat3 uRot;            // the tilt of the view, turned back into the figu
 uniform vec3 uPivot;          // the point the view tilts about
 uniform float uEye;           // how far off the eye stands
 uniform vec3 uJ[15];          // the joints (see rigJoints)
+uniform vec4 uSize;           // radii: trunk, leg, arm, head
+uniform float uBlend;         // how far limbs and trunk flow together
 uniform vec4 uPole;           // x, bottom, top, radius (0 = no pole yet)
 uniform vec4 uBall;           // the globe: middle, radius
 uniform mat3 uRoll;           // 16: how far round the world the camera has gone (about the globe's middle)
@@ -859,12 +876,12 @@ float limb(vec3 p, vec3 a, vec3 b, vec3 c, float r) {  // two bones, one piece
   return blend(rod(p, a, b, r), rod(p, b, c, r), 6.0);
 }
 float body(vec3 p) {
-  const float K = 26.0, LEG = ${RIG.legR.toFixed(1)}, ARM = ${RIG.armR.toFixed(1)};
-  float d = rod(p, uJ[1], uJ[2], ${RIG.torsoR.toFixed(1)});
+  float K = uBlend, LEG = uSize.y, ARM = uSize.z;
+  float d = rod(p, uJ[1], uJ[2], uSize.x);
   d = blend(d, limb(p, uJ[3], uJ[5], uJ[6], ARM), K);
   d = blend(d, limb(p, uJ[4], uJ[7], uJ[8], ARM), K);
   d = blend(d, blend(limb(p, uJ[9], uJ[11], uJ[13], LEG), limb(p, uJ[10], uJ[12], uJ[14], LEG), K), K);
-  return blend(d, length(p - uJ[0]) - ${RIG.headR.toFixed(1)}, 8.0);
+  return blend(d, length(p - uJ[0]) - uSize.w, 8.0);
 }
 float pole(vec3 p) {
   if (uPole.w <= 0.0) return 1e5;
@@ -1071,7 +1088,7 @@ function program(vert, frag, names) {
 }
 const BODY  = program(VERT, FRAG, ['uModel', 'uVP', 'uMirror', 'uGround', 'uRipple', 'uTime', 'uHeight', 'uClip',
   'uGrad', 'uSpin', 'uAbsorb', 'uReflLen', 'uReflFade', 'uDissolve', 'uSheen', 'uHalo']);
-const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uRoll', 'uOpacity', 'uAbsorb']);
+const FIGURE = program(FULL_VERT, FIGURE_FRAG, ['uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uPole', 'uBall', 'uRoll', 'uOpacity', 'uAbsorb']);
 const CROP  = program(CROP_VERT, CROP_FRAG, ['uVP', 'uCenter', 'uLocal', 'uUV', 'uAngle', 'uUnit', 'uScale', 'uTex',
   'uOpacity', 'uAbsorb', 'uPart', 'uGone']);
 const BLUR  = program(FULL_VERT, BLUR_FRAG, ['uSrc', 'uRes', 'uStepC', 'uStepR', 'uFirst']);
@@ -1079,7 +1096,7 @@ const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch', 'uGlobe', 'uSky']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -1472,6 +1489,7 @@ function render(t) {
   const turned = -gone, rc = Math.cos(turned), rs = Math.sin(turned);
   // the moving body, the pole and the globe, as both passes below need them
   const up = phase(t, T_POLE, POLE_RISE), poleTop = POLE.top * (0.3 * up + 0.7 * smooth(up));
+  setRig(smooth(phase(t, T_OFF, OFF)));                               // 15 — lean by the time it is on its feet
   const joints = moving > 0 ? (t >= T_RUN ? runJoints(t) : rigJoints(t)).flat() : null;   // 10, 12, 15 — the body
   const rigUniforms = to => {
     gl.uniform3f(to.uMap, mapX, mapY, scale);
@@ -1479,7 +1497,9 @@ function render(t) {
     gl.uniform3fv(to.uPivot, PIVOT);
     gl.uniform1f(to.uEye, EYE);
     gl.uniform3fv(to.uJ, joints);
-    gl.uniform4f(to.uPole, POLE.x, poleTop - POLE.top - 60, poleTop, up > 0 ? POLE.r : 0);   // 11 — the pole comes up
+    gl.uniform4f(to.uSize, RIG.torsoR, RIG.legR, RIG.armR, RIG.headR);
+    gl.uniform1f(to.uBlend, RIG.blend);
+    gl.uniform4f(to.uPole, POLE.x, poleTop - POLE.top - 60, poleTop, up > 0 && gone < CHASE.poleGone ? POLE.r : 0);   // 11 — the pole comes up
     gl.uniform4f(to.uBall, GLOBE.x, GLOBE.rise - GLOBE.r, 0, GLOBE.r);
     gl.uniformMatrix3fv(to.uRoll, false, [rc, rs, 0, -rs, rc, 0, 0, 0, 1]);   // 16 — the camera, gone round the world
   };
@@ -1617,7 +1637,7 @@ async function init() {
   REFL_LEN  = H / 3;
   VIEW_HALF = FIG.ringOuter * 1.32 / UNIT;
 
-  HEAD_C    = [FIG.center.x + fig.axis, FIG.center.y + fig.top + RIG.headR];
+  HEAD_C    = [FIG.center.x + fig.axis, FIG.center.y + fig.top + RIG_DRAWN.headR];
 
   lathe = makeMesh(buildLathe(resample(fig.pts, 1).map(([r, y]) => [r / UNIT, y / UNIT]), 128));
   gl.useProgram(BODY.prog);
