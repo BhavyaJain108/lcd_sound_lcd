@@ -136,8 +136,8 @@ and one that is on is bright static.
   camera, `studyLabels()` the letters.
 - Switched on (`uPower`, 0 to 1; in the study each view waits `LAMP.wait` seconds and then they come on):
   - a face becomes bright static;
-  - the day goes down to dusk: most of the sun's light goes (`LAMP.dusk`) and the white sky becomes dark
-    static (`LAMP.night`), so the screens are what lights the world;
+  - the day dims a little: half of the sun's light on the ground goes (`LAMP.dusk`) and the sky dims by a
+    fifth (`LAMP.sky`) but stays light;
   - each screen is a lamp (`lamp()` in the final pass, `uLamp`, `uLampFace`). Its light on the ground
     depends on how far off it is and how squarely it faces the spot; `glow` in `SCREENS` sets how much
     reaches the figure's feet. Only the figure stands in a lamp's way, so each lamp throws one shadow of
