@@ -52,7 +52,9 @@ const Render = (() => {
   const BLUR = 1.2;           // extra softening of the weathered outline when it is drawn
   const WATER_SPAN = 4;       // spacings per unit of the water's wave pattern: the water is part of the surface, and zooms with it
   const FACETS = 4.5;         // facets across half a sprite
-  const SHADOW_REACH = 0.1;   // a layer's shadow falls this far from it, spacings, for each tier it stands above the surface
+  const SHADOW_REACH = 0.15;  // a layer's shadow falls this far from it, spacings, for each tier it stands above the surface
+  const SHADOW_SLAB = 0.72;   // the share of grains darkened under a layer's whole footprint: it is a slab, not only its strokes
+  const SHADOW_CONTACT = 0.5; // and, close in all round it, the share darkened where it meets what it rests on
   const SHADOW_TOWARDS = [0.555, 0.832];   // down and to the right on screen: the light comes from the upper left
   const SHADOW_SHADE = [0.56, 0.53, 0.66]; // what a shadowed grain keeps of its colour (shadows on shadows multiply)
   const SHADOW_GRAINS = 1.5;  // how solid a shadow is: this times the blurred outline is the share of grains it darkens
@@ -217,6 +219,7 @@ const Render = (() => {
     precision highp float; precision highp int; precision highp sampler2DArray;
     uniform sampler2DArray uLayers;
     uniform uint uFrame;
+    uniform vec3 uShadow;             // how blurred this shadow is; how strong; and a number to roll its grains apart from the other shadow's
     in vec2 vLocal, vTurn;
     in float vLayer, vEdge, vGlow, vSeed;
     out vec4 colour;
@@ -228,12 +231,15 @@ const Render = (() => {
       return v;
     }
     void main() {
-      float outline = texture(uLayers, vec3(vLocal * 0.5 + 0.5, vLayer), 2.5).a;
-      float cover = outline * ${SHADOW_GRAINS.toFixed(2)}
+      vec3 at = vec3(vLocal * 0.5 + 0.5, vLayer);
+      // the layer's strokes, and its whole footprint: it throws a shadow as a slab would
+      float outline = texture(uLayers, at, uShadow.x).a;
+      float slab = smoothstep(0.04, 0.16, texture(uLayers, at, uShadow.x + 0.6).a);
+      float cover = max(outline * ${SHADOW_GRAINS.toFixed(2)}, slab * ${SHADOW_SLAB.toFixed(2)}) * uShadow.y
                   * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
       uvec2 p = uvec2(gl_FragCoord.xy);
       uint beat = pcg(uvec3(p, 11u)).x & 3u;
-      uvec3 h = pcg(uvec3(p, (uFrame + beat) / 4u * 8u + 5u));
+      uvec3 h = pcg(uvec3(p, (uFrame + beat) / 4u * 8u + 5u + uint(uShadow.z)));
       if (float(h.x) / 4294967296.0 >= cover) discard;
       colour = vec4(${SHADOW_SHADE.map(c => c.toFixed(2)).join(', ')}, 1.0);
     }`;
@@ -1007,8 +1013,15 @@ const Render = (() => {
         if (!n) continue;
         const reach = SHADOW_REACH * (tier + 1) * R.unit;        // screen px
         gl.useProgram(P.shadow.prog);
-        gl.uniform2f(us.uLift, 2 * reach * SHADOW_TOWARDS[0] / R.W, -2 * reach * SHADOW_TOWARDS[1] / R.H);
         gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
+        // two shadows for each tier. One close in all round it, soft, where it
+        // rests on what is below; one thrown down and to the right, further
+        // the higher the tier stands.
+        gl.uniform2f(us.uLift, 2 * 0.2 * reach * SHADOW_TOWARDS[0] / R.W, -2 * 0.2 * reach * SHADOW_TOWARDS[1] / R.H);
+        gl.uniform3f(us.uShadow, 3.4, SHADOW_CONTACT, 40);
+        gl.drawArrays(gl.TRIANGLES, first, n);
+        gl.uniform2f(us.uLift, 2 * reach * SHADOW_TOWARDS[0] / R.W, -2 * reach * SHADOW_TOWARDS[1] / R.H);
+        gl.uniform3f(us.uShadow, 2.4, 1, 0);
         gl.drawArrays(gl.TRIANGLES, first, n);
         gl.useProgram(P.flake.prog);
         gl.uniform1f(u.uTier, tier);
