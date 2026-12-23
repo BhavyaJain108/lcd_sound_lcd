@@ -192,7 +192,7 @@ test('bursts gather on crowded spots and hit them harder', () => {
 });
 
 test('crowded snowflakes crystallise, bank heat and pulse it back for longer', () => {
-  const sim = settled(20, 11, 13);
+  const sim = settled(20, 11, 14);
   Sim.inject(sim, sim.width / 2, sim.height / 2);
   sim.bursting = true;
   run(sim, 240);
@@ -217,7 +217,7 @@ test('crowded snowflakes crystallise, bank heat and pulse it back for longer', (
 });
 
 test('a crystal that is no longer fed breaks up', () => {
-  const sim = settled(20, 11, 13);
+  const sim = settled(20, 11, 14);
   Sim.inject(sim, sim.width / 2, sim.height / 2);
   sim.bursting = true;
   run(sim, 240);
@@ -232,7 +232,7 @@ test('a crystal that is no longer fed breaks up', () => {
 test('two close snowflakes kindle a third beside them, and spend their potential doing it', () => {
   const sim = settled(12, 8, 21);
   // clear the vessel and put down one close pair
-  sim.absent.fill(1); sim.trans.fill(null); sim.wait.fill(0);
+  Sim.empty(sim);
   const a = Sim.appear(sim, 6, 4, Chem.byId.star, 0.2, true), b = Sim.appear(sim, 6.5, 4, Chem.byId.web, 0.2, true);
   run(sim, 0.5);
   assert.equal(Sim.population(sim).alive, 2);
@@ -256,4 +256,90 @@ test('two close snowflakes kindle a third beside them, and spend their potential
   assert.ok(sim.potential[a] + sim.potential[b] + sim.potential[third] < 2);
   // and it is one of the layers its parents carry
   assert.ok(['star', 'web'].includes(Chem.STATES[sim.state[third]].id));
+});
+
+test('the vessel has no edges: neighbours, heat and kindling all reach round', () => {
+  const sim = settled(12, 8, 21);
+  Sim.empty(sim);
+  // a close pair either side of the seam: 0.3 apart the short way, 11.7 the long way
+  const a = Sim.appear(sim, 0.15, 4, Chem.byId.star, 0.2, true), b = Sim.appear(sim, 11.85, 4, Chem.byId.web, 0.2, true);
+  run(sim, 0.5);
+  assert.equal(Sim.crowd(sim, 0.05, 4, 0.5), 2);
+  assert.equal(Sim.crowd(sim, 11.95, 4, 0.5), 2);
+  // the pair kindles a third beside them, across the seam
+  sim.bursting = true;
+  const round = (d, size) => Math.min(Math.abs(d), size - Math.abs(d));
+  let third = -1;
+  for (let f = 0; f < 8 / DT && third < 0; f++) {
+    sim.heat.fill(0);                                        // keep energy out of it
+    Sim.step(sim, DT);
+    for (let i = 0; i < sim.cap; i++) {     // something new within reach of the seam, where the pair is
+      if (i !== a && i !== b && sim.trans[i] && Math.hypot(round(sim.x[i], sim.width), sim.y[i] - 4) < 0.6) third = i;
+    }
+  }
+  assert.ok(third >= 0, 'no third appeared beside the pair');
+  assert.equal(sim.kindled, 1);
+  for (const parent of [a, b]) {
+    const d = Math.hypot(round(sim.x[third] - sim.x[parent], sim.width), round(sim.y[third] - sim.y[parent], sim.height));
+    assert.ok(Math.abs(d - 0.44) < 0.01, `the third is ${d.toFixed(2)} from a parent`);
+  }
+  assert.ok(sim.x[third] >= 0 && sim.x[third] <= sim.width);
+  // heat poured in at one edge is felt just across it, and spreads on round
+  sim.bursting = false;
+  sim.heat.fill(0);
+  Sim.inject(sim, 0.1, 4, 20, 0.5);
+  const cell = (x, y) => sim.heat[Math.floor(y / Sim.CELL) * sim.gw + Math.floor(x / Sim.CELL)];
+  assert.ok(cell(11.9, 4) > 1, 'heat did not land across the edge');
+  assert.equal(cell(9.1, 4), 0);
+  run(sim, 2);
+  assert.ok(cell(9.1, 4) > 0, 'heat did not spread round the edge');
+});
+
+test('uneven terrain: open water and fertile patches, and regions where everything runs larger', () => {
+  const sim = Sim.create(100, 56, 5, true);
+  // the terrain wraps round with the vessel
+  assert.ok(Math.abs(sim.fertile(3, 7) - sim.fertile(3 + sim.width, 7 - sim.height)) < 1e-6);
+  assert.ok(Math.abs(sim.scaleAt(0.01, 20) - sim.scaleAt(sim.width - 0.01, 20)) < 0.05);
+  const fertile = [], scale = [];
+  for (let y = 0.5; y < sim.height; y++) for (let x = 0.5; x < sim.width; x++) { fertile.push(sim.fertile(x, y)); scale.push(sim.scaleAt(x, y)); }
+  const share = test => fertile.filter(test).length / fertile.length;
+  assert.ok(share(v => v < 0.1) > 0.25 && share(v => v > 0.9) > 0.25, 'not both open water and fertile ground');
+  scale.sort((p, q) => p - q);
+  assert.ok(scale[0] < 0.8 && scale[scale.length >> 1] < 1.1 && scale[scale.length - 1] > 1.9, 'scale does not vary enough');
+
+  run(sim, Sim.EMERGE_SECONDS + 4);
+  for (let k = 0; k < 48; k++) Sim.inject(sim, sim.rand() * sim.width, sim.rand() * sim.height, Sim.SPARK * 0.5);
+  sim.bursting = true;
+  run(sim, 240);
+  assert.ok(Math.abs(books(sim)) < 2);
+
+  // life keeps to the fertile ground
+  let onFertile = 0, onWater = 0, small = [], large = [];
+  const alive = [];
+  for (let i = 0; i < sim.cap; i++) {
+    if (sim.absent[i]) continue;
+    alive.push(i);
+    const ground = sim.fertile(sim.x[i], sim.y[i]);
+    if (ground > 0.9) onFertile++; else if (ground < 0.1) onWater++;
+    // compare like with like: single layers only
+    if (Chem.STATES[sim.state[i]].layers.length === 1) (sim.scale[i] > 1.5 ? large : sim.scale[i] < 0.9 ? small : []).push(sim.size[i]);
+  }
+  assert.ok(alive.length > 300 && alive.length < 0.4 * sim.cap);
+  assert.ok(onFertile / share(v => v > 0.9) > 5 * onWater / share(v => v < 0.1), 'open water is as busy as fertile ground');
+  const mean = xs => xs.reduce((p, q) => p + q, 0) / xs.length;
+  assert.ok(small.length > 20 && large.length > 5);
+  assert.ok(mean(large) > 1.6 * mean(small), 'snowflakes are no larger where things run larger');
+
+  // and the structures on it come in very different sizes: join up every
+  // snowflake with its close neighbours and count the groups
+  const group = new Map(alive.map(i => [i, i]));
+  const find = i => { while (group.get(i) !== i) { group.set(i, group.get(group.get(i))); i = group.get(i); } return i; };
+  for (const i of alive) {
+    for (const j of Sim.gather(sim, sim.x[i], sim.y[i], 0.75 * sim.scale[i]).slice()) if (!sim.absent[j]) group.set(find(i), find(j));
+  }
+  const sizes = new Map();
+  for (const i of alive) sizes.set(find(i), (sizes.get(find(i)) || 0) + 1);
+  const structures = [...sizes.values()].filter(n => n >= 3).sort((p, q) => q - p);
+  assert.ok(structures.length >= 8, `only ${structures.length} structures`);
+  assert.ok(structures[0] >= 5 * structures[structures.length >> 1], `largest ${structures[0]}, typical ${structures[structures.length >> 1]}`);
 });

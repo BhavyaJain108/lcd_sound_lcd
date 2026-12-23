@@ -6,11 +6,17 @@ as a new snowflake and most of the energy comes back as heat, which can set the
 neighbours off. Energy only ever drains, so small random bursts keep feeding it and
 it never repeats or settles.
 
+The surface is sixteen screens in size, and the screen is a camera floating slowly
+over it. Parts of it are fertile and parts are open green water, and in some regions
+everything runs larger, so as you float you pass structures of very different sizes.
+
 Open `index.html` in a browser. Nothing to install or build.
 
 | Input | What it does |
 |---|---|
 | Click / tap | Send energy in at that point |
+| Arrow keys | Steer: head left, right, up or down |
+| `F` | Hold still / float on |
 | `M` or **State map** | Show every state, the energy it stores, and every transition |
 | `R` or **Restart** | Empty the vessel and start again |
 | `Space` | Pause |
@@ -124,15 +130,30 @@ complex without being fed.
   it drains away each second, so a crystal has to keep being fed. With nothing
   banked and no heat around, its members evaporate like any other single layer and
   the crystal breaks up.
-- **Bursts.** A burst picks among fourteen random spots, weighted by the cube of
+- **Bursts.** A burst picks among fourteen random spots in its own neighbourhood
+  (24 by 14 spacings, about one screen), weighted by the cube of
   how many snowflakes are within 0.9 spacings (counting no more than three), and is
   up to three times stronger on a crowd. So energy lands on structures rather than
   open ground, and a small structure draws it as readily as a large one.
 - **Portions, not the whole screen.** Fast leak, clustered bursts, spent potential
   and crystals that starve keep the reaction to separate structures. In 15-minute
-  runs there were three to eight at a time, the largest between about 25 and 150
-  snowflakes depending on the run, with roughly 40% of the vessel within reach of a
-  snowflake and never more than 54%.
+  runs of a vessel one screen in size there were three to eight at a time, the
+  largest between about 25 and 150 snowflakes depending on the run, with roughly 40%
+  of the vessel within reach of a snowflake and never more than 54%.
+- **No edges.** The vessel wraps round, left onto right and top onto bottom.
+  Neighbours, heat, shed layers and kindling all reach across the seam, so a camera
+  can float over it for ever.
+- **Terrain.** The page's vessel is four screens across and four down, and uneven
+  (`Sim.create(width, height, seed, true)`). Two smooth noise fields that wrap with
+  the vessel decide it. *Fertility*: a little over half the surface is fertile and
+  the rest is open water, where the opening scatter does not land, nothing appears
+  on its own and bursts are about 25 times less likely to fall; structures can still
+  spread into it from the edge. *Scale*: every distance a snowflake uses (its size,
+  how close a pair must be to kindle, how tightly a triangle packs, how far shed
+  layers are thrown, how near counts as a neighbour) is multiplied by the scale
+  where it was born, from 0.75 to 2.1. Half the surface is below 0.92 and a tenth
+  above 1.7. After 30 minutes one run held seventeen structures, from three
+  snowflakes to 225, and about 1,300 snowflakes in all.
 - **Size.** A snowflake's size is its own variation (0.7 to 1.3) times
   `0.4 + 0.15` per layer, so a single layer is about half the size of a full one.
 - One layer takes 0.75 s to come in or go out, so the shortest route from any single
@@ -168,19 +189,30 @@ Named series of progression:
 ## What you see
 
 1. The whole screen is green static: the colour of the Burst, the low state every
-   run starts from (`ORIGIN` in `sim.js`).
+   run starts from (`ORIGIN` in `sim.js`). The camera starts over a fertile stretch
+   and is already floating, at half a spacing a second (`DRIFT` in `main.js`), on a
+   course that sways gently either side of its heading.
 2. Over about five seconds small snowflakes of that one state appear at scattered
-   spots, each at its own size and angle. There is no grid and they may overlap.
-   Once placed, a snowflake does not move.
-3. A spark of 90 q lands in the centre. From then on bursts of 4 to 48 q keep
-   landing, mostly on whatever structures already exist.
+   spots on the fertile ground, each at its own size and angle. There is no grid and
+   they may overlap. Once placed, a snowflake does not move on the surface; it
+   crosses the screen only because the camera floats.
+3. A spark of 90 q lands under the middle of the screen, and smaller ones on fertile
+   ground all over the surface. From then on bursts of 4 to 48 q keep landing,
+   mostly on whatever structures already exist.
 4. The opening scatter thins out: snowflakes that get no energy evaporate. Where
    two sit close they kindle a third, then more, into small tightly packed
    structures that crystallise and pulse. Each spreads more slowly as it grows;
    structures starve and break up, and new ones begin elsewhere. All eleven states
    turn up and the mix keeps shifting.
 
-Everything is drawn in WebGL2.
+5. Floating on, you cross open water with nothing but green static, loose single
+   snowflakes, and structures small and large; where the scale is high the
+   snowflakes themselves are two or three times the usual size. The surface wraps
+   round, so sooner or later you pass the same places again, changed.
+
+Everything is drawn in WebGL2. The static is kept per screen pixel, so each frame it
+is slid by however many whole pixels the surface moved under the camera, and the
+strip coming into view is seeded fresh.
 
 The static is the voter-model churn from the `interplanetary` repo, run on the GPU
 so every screen pixel is its own grain: each frame a pixel may copy a random pixel
@@ -214,9 +246,9 @@ outlined; they show only as the static around them pulsing paler.
 | `shapes.js` | The five layers as exact geometry |
 | `sheet.html` | The nine figures of the sheet, formalised |
 | `chemistry.js` | States, energies, transitions, rates |
-| `sim.js` | The vessel: heat, growing, shedding, kindling, crystals, bursts |
+| `sim.js` | The vessel: heat, growing, shedding, kindling, crystals, bursts, terrain |
 | `render.js` | WebGL2: static and the snowflakes made of it; and the state map |
-| `main.js` | Timeline and input |
+| `main.js` | Timeline, the floating camera and input |
 | `layers.js`, `layers/` | The five hand-drawn cut-outs (generated) |
 | `tools/extract_layers.py` | Regenerates the layers from the sheet |
 | `tests/sim.test.js` | `node --test snowflakes/tests/*.test.js` |

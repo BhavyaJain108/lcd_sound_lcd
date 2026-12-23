@@ -5,6 +5,13 @@
 // the vessel is the same whatever the screen size. A particle stays where it
 // was born, but it can be born anywhere, and particles may overlap.
 //
+// The vessel has NO EDGES: it wraps round, left onto right and top onto
+// bottom, so a camera can float across it for ever. It can also be given a
+// TERRAIN, which makes the surface uneven: some stretches are fertile and
+// some are open water where almost nothing starts, and in some regions
+// everything — the snowflakes and the gaps between them — runs larger or
+// smaller than elsewhere.
+//
 // HEAT (free energy, in q) lives on a fine grid. It spreads, and it leaks
 // away. A resting particle tries each of its transitions at the rate the
 // chemistry gives for the temperature around it:
@@ -73,6 +80,12 @@ const Sim = (() => {
   const KINDLE_SPENT = 0.45;    // what is left of each parent's potential afterwards
   const KINDLE_INHERIT = 0.62;  // the newcomer's potential, as a share of its parents' average
   const KINDLE_RECOVER = 0.002; // potential regained per second, up to what it was born with
+  const BUCKET = 1.2;          // neighbours are looked up in cells about this wide, spacings
+  const PATCH = 11;            // terrain: a fertile patch or a stretch of open water is about this wide
+  const BARREN = 0.04;         // ...and open water still catches this much of the energy a fertile patch would
+  const REGION = 19;           // terrain: a region where everything runs larger or smaller is about this wide
+  const SCALE = [0.75, 2.1];   // ...by this much, smallest to largest; most of the surface sits near 1
+  const NEIGHBOURHOOD = [24, 14]; // a burst picks its spot from an area this wide and tall, spacings
 
   // An empty spot: no layers. Not a state on the map.
   const VOID = { id: 'void', index: -1, name: 'Empty', layers: [], mask: 0, E: 0, out: [] };
@@ -88,12 +101,58 @@ const Sim = (() => {
     };
   }
 
-  function create(width, height, seed = 1) {
+  const wrapI = (i, n) => ((i % n) + n) % n;
+  const wrapF = (v, size) => v - Math.floor(v / size) * size;
+  const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+  // Smooth noise over the vessel, 0..1, that wraps round with it.
+  function noise(rand, width, height, period) {
+    const nx = Math.max(1, Math.round(width / period)), ny = Math.max(1, Math.round(height / period));
+    const v = Float32Array.from({ length: nx * ny }, () => rand());
+    return (x, y) => {
+      const fx = x / width * nx, fy = y / height * ny, xi = Math.floor(fx), yi = Math.floor(fy);
+      const ux = smooth(0, 1, fx - xi), uy = smooth(0, 1, fy - yi);
+      const x0 = wrapI(xi, nx), x1 = wrapI(xi + 1, nx), y0 = wrapI(yi, ny) * nx, y1 = wrapI(yi + 1, ny) * nx;
+      return (v[y0 + x0] * (1 - ux) + v[y0 + x1] * ux) * (1 - uy) + (v[y1 + x0] * (1 - ux) + v[y1 + x1] * ux) * uy;
+    };
+  }
+
+  // Two layers of noise mixed, then replaced by their rank over the whole
+  // vessel: 0 at the lowest spot, 1 at the highest, and evenly spread between,
+  // so every vessel gets the same share of high and low ground.
+  function ranked(sim, coarse, fine, mix) {
+    const raw = (x, y) => (1 - mix) * coarse(x, y) + mix * fine(x, y);
+    const all = new Float32Array(sim.gw * sim.gh);
+    for (let gy = 0, c = 0; gy < sim.gh; gy++) for (let gx = 0; gx < sim.gw; gx++) all[c++] = raw((gx + 0.5) * CELL, (gy + 0.5) * CELL);
+    all.sort();
+    return (x, y) => {
+      const v = raw(x, y);
+      let lo = 0, hi = all.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (all[mid] < v) lo = mid + 1; else hi = mid; }
+      return lo / all.length;
+    };
+  }
+
+  // `terrain`: make the surface uneven (see the top of the file). Without it
+  // every spot is as fertile as every other and everything is one scale.
+  function create(width, height, seed = 1, terrain = false) {
+    const gw = Math.max(3, Math.round(width / CELL)), gh = Math.max(3, Math.round(height / CELL));
+    width = gw * CELL; height = gh * CELL;         // a whole number of heat cells, so it wraps cleanly
     const cap = Math.max(8, Math.round(width * height * MAX_CROWD));
-    const gw = Math.ceil(width / CELL), gh = Math.ceil(height / CELL);
+    const bw = Math.max(1, Math.floor(width / BUCKET)), bh = Math.max(1, Math.floor(height / BUCKET));
+    const rand = mulberry32(seed);
     const sim = {
-      width, height, cap, gw, gh,
-      rand: mulberry32(seed),
+      width, height, cap, gw, gh, rand,
+      fertile: () => 1,                  // 0..1, how readily things start at (x, y)
+      scaleAt: () => 1,                  // how large everything runs at (x, y)
+      richness: 1,                       // the vessel's average fertility
+      // every particle is filed under the cell it sits in, to find neighbours quickly
+      bw, bh, bsx: width / bw, bsy: height / bh,
+      buckets: Array.from({ length: bw * bh }, () => []),
+      hits: [], pals: [],
+      free: new Int32Array(cap), nfree: 0,   // the unused slots
+      high: 0,                               // one past the highest slot ever used; the loops stop here
+      scale: new Float32Array(cap).fill(1),  // how large things run where it sits
       time: 0,
       origin: null,                      // the one low state everything starts as
       heat: new Float32Array(gw * gh),   // q per grid cell
@@ -120,39 +179,69 @@ const Sim = (() => {
       lastBurst: null,
       grows: 0, sheds: 0, births: 0, deaths: 0, kindled: 0,
     };
+    if (terrain) {
+      // a little over half the surface is fertile; half of it runs at about
+      // the usual scale or below, and a tenth at well over one and a half times
+      const patches = ranked(sim, noise(rand, width, height, PATCH), noise(rand, width, height, PATCH / 2.3), 0.3);
+      const regions = ranked(sim, noise(rand, width, height, REGION), noise(rand, width, height, REGION / 2.1), 0.25);
+      sim.fertile = (x, y) => smooth(0.4, 0.54, patches(x, y));
+      sim.scaleAt = (x, y) => SCALE[0] + (SCALE[1] - SCALE[0]) * regions(x, y) ** 3;
+      let sum = 0;
+      for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) sum += sim.fertile((gx + 0.5) * CELL, (gy + 0.5) * CELL);
+      sim.richness = Math.max(0.05, sum / (gw * gh));
+    }
     sow(sim);
     return sim;
+  }
+
+  // Take everything out of the vessel: every particle, and all the energy.
+  function empty(sim) {
+    sim.absent.fill(1); sim.trans.fill(null); sim.progress.fill(0); sim.wait.fill(0);
+    sim.bank.fill(0); sim.crystal.fill(0);
+    for (const list of sim.buckets) list.length = 0;
+    for (let i = 0; i < sim.cap; i++) sim.free[i] = sim.cap - 1 - i;   // slot 0 is handed out first
+    sim.nfree = sim.cap; sim.high = 0;
+    sim.heat.fill(0);
+    sim.injected = sim.leaked = sim.lost = 0;
   }
 
   // Empty the vessel and schedule the first particles, all one low state.
   function sow(sim) {
     const { rand, width, height } = sim;
     sim.origin = C.byId[ORIGIN];
-    sim.absent.fill(1); sim.trans.fill(null); sim.progress.fill(0); sim.wait.fill(0);
-    const n = Math.min(sim.cap, Math.round(width * height * START_CROWD));
-    for (let i = 0; i < n; i++) {
-      // scattered, not gridded: each new spot is the best of a few random tries
+    empty(sim);
+    const n = Math.min(sim.cap, Math.round(width * height * START_CROWD * sim.richness));
+    for (let k = 0; k < n; k++) {
+      // scattered, not gridded: each new spot is the roomiest of a few random
+      // tries, and on uneven terrain the tries favour the fertile stretches
       let bx = 0, by = 0, best = -1;
-      for (let k = 0; k < 10; k++) {
+      for (let tries = 0, kept = 0; tries < 80 && kept < 10; tries++) {
         const px = rand() * width, py = rand() * height;
-        let nearest = Infinity;
-        for (let j = 0; j < i; j++) nearest = Math.min(nearest, (px - sim.x[j]) ** 2 + (py - sim.y[j]) ** 2);
-        if (nearest > best) { best = nearest; bx = px; by = py; }
+        if (rand() >= sim.fertile(px, py)) continue;
+        kept++;
+        const room = clearance(sim, px, py, 3) / sim.scaleAt(px, py);
+        if (room > best) { best = room; bx = px; by = py; }
       }
+      if (best < 0) continue;
+      const i = freeSlot(sim);
       place(sim, i, bx, by, sim.origin);
       sim.wait[i] = 0.8 + rand() * EMERGE_SECONDS;
     }
-    sim.heat.fill(0);
-    sim.injected = sim.leaked = sim.lost = 0;
     sim.emerging = true; sim.bursting = false;
   }
 
+  const bucketOf = (sim, x, y) => wrapI(Math.floor(y / sim.bsy), sim.bh) * sim.bw + wrapI(Math.floor(x / sim.bsx), sim.bw);
+
+  // Put a particle in slot i (taken from freeSlot). The caller then starts it
+  // appearing, or sets how long it waits.
   function place(sim, i, x, y, state, potential = 1) {
     sim.x[i] = x; sim.y[i] = y;
+    sim.buckets[bucketOf(sim, x, y)].push(i);
     sim.potential[i] = sim.born[i] = potential;
     sim.turn[i] = sim.rand() * 6.283;
     sim.gene[i] = 0.7 + sim.rand() * 0.6;
-    sim.size[i] = sim.gene[i] * (SIZE[0] + SIZE[1] * state.layers.length);
+    sim.scale[i] = sim.scaleAt(x, y);
+    sim.size[i] = sim.gene[i] * sim.scale[i] * (SIZE[0] + SIZE[1] * state.layers.length);
     sim.lost += sim.bank[i];               // anything a vanished crystal member still held is gone
     sim.crystal[i] = 0; sim.bank[i] = 0;
     sim.state[i] = state.index;
@@ -162,16 +251,55 @@ const Sim = (() => {
   const taken = (sim, i) => !sim.absent[i] || sim.trans[i] || sim.wait[i] > 0;
 
   function freeSlot(sim) {
-    for (let i = 0; i < sim.cap; i++) if (!taken(sim, i)) return i;
-    return -1;
+    if (sim.nfree <= 0) return -1;
+    const i = sim.free[--sim.nfree];
+    if (i >= sim.high) sim.high = i + 1;
+    return i;
   }
 
-  // Distance from (x, y) to the nearest particle, ignoring slot `skip`.
-  function clearance(sim, x, y, skip = -1) {
-    let best = Infinity;
-    for (let j = 0; j < sim.cap; j++) {
-      if (j === skip || !taken(sim, j)) continue;
-      best = Math.min(best, (x - sim.x[j]) ** 2 + (y - sim.y[j]) ** 2);
+  // Slot i's particle is gone: take it out of the neighbour cells and hand the slot back.
+  function release(sim, i) {
+    const list = sim.buckets[bucketOf(sim, sim.x[i], sim.y[i])], at = list.indexOf(i);
+    if (at >= 0) { list[at] = list[list.length - 1]; list.pop(); }
+    sim.free[sim.nfree++] = i;
+  }
+
+  // Every particle (appearing and vanishing ones too) within `radius` of
+  // (px, py), the short way round. Returns `out`, emptied and refilled.
+  function gather(sim, px, py, radius, out = sim.hits) {
+    const { bw, bh, bsx, bsy, buckets, x, y, width, height } = sim;
+    out.length = 0;
+    const r2 = radius * radius;
+    const x0 = Math.floor((px - radius) / bsx), nx = Math.min(bw, Math.floor((px + radius) / bsx) - x0 + 1);
+    const y0 = Math.floor((py - radius) / bsy), ny = Math.min(bh, Math.floor((py + radius) / bsy) - y0 + 1);
+    for (let by = 0; by < ny; by++) {
+      const row = wrapI(y0 + by, bh) * bw;
+      for (let bx = 0; bx < nx; bx++) {
+        const list = buckets[row + wrapI(x0 + bx, bw)];
+        for (let k = 0; k < list.length; k++) {
+          const j = list[k];
+          let dx = Math.abs(px - x[j]), dy = Math.abs(py - y[j]);
+          if (dx > width / 2) dx = width - dx;
+          if (dy > height / 2) dy = height - dy;
+          if (dx * dx + dy * dy < r2) out.push(j);
+        }
+      }
+    }
+    return out;
+  }
+
+  // Distance from (x, y) to the nearest particle, ignoring slots `skip` and
+  // `skip2`, looking no further than `limit` (and returning that if all is clear).
+  function clearance(sim, x, y, limit, skip = -1, skip2 = -1) {
+    const hits = gather(sim, x, y, limit);
+    let best = limit * limit;
+    for (let k = 0; k < hits.length; k++) {
+      const j = hits[k];
+      if (j === skip || j === skip2) continue;
+      let dx = Math.abs(x - sim.x[j]), dy = Math.abs(y - sim.y[j]);
+      if (dx > sim.width / 2) dx = sim.width - dx;
+      if (dy > sim.height / 2) dy = sim.height - dy;
+      best = Math.min(best, dx * dx + dy * dy);
     }
     return Math.sqrt(best);
   }
@@ -181,7 +309,7 @@ const Sim = (() => {
   function appear(sim, x, y, state, seconds, fromOutside, potential = 1) {
     const i = freeSlot(sim);
     if (i < 0) return -1;
-    place(sim, i, x, y, state, potential);
+    place(sim, i, wrapF(x, sim.width), wrapF(y, sim.height), state, potential);
     sim.trans[i] = { from: VOID, to: state, sign: +1, barrier: 0, stored: 0, heat: 0, seconds, fromOutside };
     sim.births++;
     return i;
@@ -191,13 +319,14 @@ const Sim = (() => {
   function inject(sim, x, y, amount = SPARK, radius = SPARK_RADIUS) {
     const { gw, gh, heat } = sim;
     const r = radius / CELL, cx = x / CELL - 0.5, cy = y / CELL - 0.5;
-    const x0 = Math.max(0, Math.floor(cx - 3 * r)), x1 = Math.min(gw - 1, Math.ceil(cx + 3 * r));
-    const y0 = Math.max(0, Math.floor(cy - 3 * r)), y1 = Math.min(gh - 1, Math.ceil(cy + 3 * r));
+    const x0 = Math.floor(cx - 3 * r), x1 = Math.ceil(cx + 3 * r);
+    const y0 = Math.floor(cy - 3 * r), y1 = Math.ceil(cy + 3 * r);
     let total = 0;
     for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) total += Math.exp(-((gx - cx) ** 2 + (gy - cy) ** 2) / (r * r));
     if (total <= 0) return;
     for (let gy = y0; gy <= y1; gy++) {
-      for (let gx = x0; gx <= x1; gx++) heat[gy * gw + gx] += amount * Math.exp(-((gx - cx) ** 2 + (gy - cy) ** 2) / (r * r)) / total;
+      const row = wrapI(gy, gh) * gw;
+      for (let gx = x0; gx <= x1; gx++) heat[row + wrapI(gx, gw)] += amount * Math.exp(-((gx - cx) ** 2 + (gy - cy) ** 2) / (r * r)) / total;
     }
     sim.injected += amount;
   }
@@ -205,17 +334,18 @@ const Sim = (() => {
   // ---- how a particle touches the heat around it: the block of cells within
   // REACH of the one it sits on
 
-  function block(sim, i) {
-    const gx = Math.min(sim.gw - 1, Math.max(0, Math.floor(sim.x[i] / CELL)));
-    const gy = Math.min(sim.gh - 1, Math.max(0, Math.floor(sim.y[i] / CELL)));
-    return [Math.max(0, gx - REACH), Math.min(sim.gw - 1, gx + REACH), Math.max(0, gy - REACH), Math.min(sim.gh - 1, gy + REACH)];
-  }
+  const BLOCK = (2 * REACH + 1) ** 2;
 
+  // The heat in the block around particle i, and how many cells that is.
   function heatNear(sim, i) {
-    const [x0, x1, y0, y1] = block(sim, i);
+    const { gw, gh, heat } = sim;
+    const gx = Math.floor(sim.x[i] / CELL), gy = Math.floor(sim.y[i] / CELL);
     let sum = 0;
-    for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) sum += sim.heat[gy * sim.gw + gx];
-    return [sum, (x1 - x0 + 1) * (y1 - y0 + 1)];
+    for (let dy = -REACH; dy <= REACH; dy++) {
+      const row = wrapI(gy + dy, gh) * gw;
+      for (let dx = -REACH; dx <= REACH; dx++) sum += heat[row + wrapI(gx + dx, gw)];
+    }
+    return [sum, BLOCK];
   }
 
   // Temperature at particle i: heat per spacing², over heat capacity.
@@ -226,13 +356,16 @@ const Sim = (() => {
 
   // Move q into (positive) or out of (negative) the block around particle i.
   function exchange(sim, i, q) {
-    const [x0, x1, y0, y1] = block(sim, i);
-    if (q >= 0) {
-      const each = q / ((x1 - x0 + 1) * (y1 - y0 + 1));
-      for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) sim.heat[gy * sim.gw + gx] += each;
-    } else {
-      const [sum] = heatNear(sim, i), keep = Math.max(0, 1 + q / sum);  // drawn from each cell in proportion
-      for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) sim.heat[gy * sim.gw + gx] *= keep;
+    const { gw, gh, heat } = sim;
+    const gx = Math.floor(sim.x[i] / CELL), gy = Math.floor(sim.y[i] / CELL);
+    // in: shared evenly. out: drawn from each cell in proportion
+    const each = q >= 0 ? q / BLOCK : 0, keep = q >= 0 ? 1 : Math.max(0, 1 + q / heatNear(sim, i)[0]);
+    for (let dy = -REACH; dy <= REACH; dy++) {
+      const row = wrapI(gy + dy, gh) * gw;
+      for (let dx = -REACH; dx <= REACH; dx++) {
+        const c = row + wrapI(gx + dx, gw);
+        heat[c] = heat[c] * keep + each;
+      }
     }
   }
 
@@ -257,15 +390,15 @@ const Sim = (() => {
   function shed(sim, i, t) {
     const { rand } = sim;
     const child = byMask.get(t.from.mask ^ t.to.mask);
+    const size = sim.scale[i];
     let bx = 0, by = 0, best = -1;
     for (let k = 0; k < 6; k++) {
-      const a = rand() * 6.283, d = THROW[0] + (THROW[1] - THROW[0]) * rand();
-      const px = sim.x[i] + Math.cos(a) * d, py = sim.y[i] + Math.sin(a) * d;
-      if (px < 0 || py < 0 || px > sim.width || py > sim.height) continue;
-      const room = clearance(sim, px, py, i);
+      const a = rand() * 6.283, d = (THROW[0] + (THROW[1] - THROW[0]) * rand()) * size;
+      const px = wrapF(sim.x[i] + Math.cos(a) * d, sim.width), py = wrapF(sim.y[i] + Math.sin(a) * d, sim.height);
+      const room = clearance(sim, px, py, 2 * ELBOW_ROOM * size, i);
       if (room > best) { best = room; bx = px; by = py; }
     }
-    const lands = best >= ELBOW_ROOM && appear(sim, bx, by, child, t.seconds, false, 0.5 * sim.potential[i]) >= 0;
+    const lands = best >= ELBOW_ROOM * size && appear(sim, bx, by, child, t.seconds, false, 0.5 * sim.potential[i]) >= 0;
     const heat = t.heat - (lands ? child.E : 0);
     sim.trans[i] = { ...t, heat, lost: -t.stored - t.heat };
     sim.progress[i] = 0; sim.sheds++;
@@ -281,37 +414,35 @@ const Sim = (() => {
 
   // Every pair of close neighbours may kindle a third snowflake beside them.
   function kindle(sim, dt) {
-    const { cap, x, y, absent, potential, born, rand } = sim;
+    const { x, y, width, height, absent, potential, born, scale, rand, pals } = sim, cap = sim.high;
     for (let i = 0; i < cap; i++) {
       if (absent[i]) continue;
       potential[i] = Math.min(born[i], potential[i] + KINDLE_RECOVER * dt);
       if (potential[i] < 0.02) continue;
       // its ready neighbours (each pair is tried from its lower-numbered member)
+      gather(sim, x[i], y[i], KINDLE_RADIUS * scale[i], pals);
       let total = 0;
-      for (let j = i + 1; j < cap; j++) {
-        if (!absent[j] && (x[i] - x[j]) ** 2 + (y[i] - y[j]) ** 2 < KINDLE_RADIUS * KINDLE_RADIUS) total += potential[j];
-      }
+      for (let k = 0; k < pals.length; k++) if (pals[k] > i && !absent[pals[k]]) total += potential[pals[k]];
       if (total <= 0 || rand() >= 1 - Math.exp(-KINDLE_HZ * potential[i] * total * dt)) continue;
-      let pick = rand() * total, j = i + 1;
-      for (; j < cap; j++) {
-        if (!absent[j] && (x[i] - x[j]) ** 2 + (y[i] - y[j]) ** 2 < KINDLE_RADIUS * KINDLE_RADIUS && (pick -= potential[j]) <= 0) break;
+      let pick = rand() * total, j = -1;
+      for (let k = 0; k < pals.length && j < 0; k++) {
+        if (pals[k] > i && !absent[pals[k]] && (pick -= potential[pals[k]]) <= 0) j = pals[k];
       }
-      if (j >= cap) continue;
+      if (j < 0) continue;
       // the two spots that make a tight triangle with the pair; take the roomier
-      const mx = (x[i] + x[j]) / 2, my = (y[i] + y[j]) / 2, dx = x[j] - x[i], dy = y[j] - y[i];
-      const d = Math.hypot(dx, dy) || 1e-6, out = Math.sqrt(Math.max(0.01, KINDLE_PACK * KINDLE_PACK - d * d / 4));
+      const size = (scale[i] + scale[j]) / 2, pack = KINDLE_PACK * size, room = KINDLE_ROOM * size;
+      let dx = x[j] - x[i], dy = y[j] - y[i];
+      if (dx > width / 2) dx -= width; else if (dx < -width / 2) dx += width;
+      if (dy > height / 2) dy -= height; else if (dy < -height / 2) dy += height;
+      const mx = x[i] + dx / 2, my = y[i] + dy / 2;
+      const d = Math.hypot(dx, dy) || 1e-6, out = Math.sqrt(Math.max(0.01 * size * size, pack * pack - d * d / 4));
       let bx = 0, by = 0, best = -1;
       for (const side of [-1, 1]) {
-        const px = mx - dy / d * out * side, py = my + dx / d * out * side;
-        if (px < 0 || py < 0 || px > sim.width || py > sim.height) continue;
-        let room = Infinity;
-        for (let k = 0; k < cap; k++) {
-          if (k === i || k === j || !taken(sim, k)) continue;
-          room = Math.min(room, (px - x[k]) ** 2 + (py - y[k]) ** 2);
-        }
-        if (room > best) { best = room; bx = px; by = py; }
+        const px = wrapF(mx - dy / d * out * side, width), py = wrapF(my + dx / d * out * side, height);
+        const clear = clearance(sim, px, py, 2 * room, i, j);
+        if (clear > best) { best = clear; bx = px; by = py; }
       }
-      if (best < KINDLE_ROOM * KINDLE_ROOM) continue;       // no room: the pair keeps its potential
+      if (best < room) continue;                             // no room: the pair keeps its potential
       const parent = rand() < 0.5 ? i : j, layers = C.STATES[sim.state[parent]].layers;
       const kind = C.byId[layers[(rand() * layers.length) | 0]];   // a single layer one of them carries
       const share = KINDLE_INHERIT * (potential[i] + potential[j]) / 2;
@@ -325,17 +456,19 @@ const Sim = (() => {
 
   // 0..1 through the pulse that sweeps across the vessel, at particle i.
   function pulse(sim, i) {
-    const wave = Math.sin(6.283 * (sim.time / PULSE_SECONDS - (sim.x[i] + sim.y[i]) * 0.11));
+    // a whole number of waves each way, so the sweep wraps round with the vessel
+    const across = Math.round(sim.width * 0.11) * sim.x[i] / sim.width + Math.round(sim.height * 0.11) * sim.y[i] / sim.height;
+    const wave = Math.sin(6.283 * (sim.time / PULSE_SECONDS - across));
     return wave > 0 ? wave ** 4 : 0;
   }
 
   function crystallise(sim, dt) {
-    const { cap, x, y, absent, trans, crystal, bank } = sim;
+    const { x, y, absent, trans, crystal, bank } = sim, cap = sim.high;
     const recount = sim.tick % 6 === 0;                // neighbours change slowly; count them ten times a second
     for (let i = 0; i < cap; i++) {
       let want = 0;
       if (!absent[i]) {
-        if (recount) sim.near[i] = crowd(sim, x[i], y[i], CRYSTAL_RADIUS) - 1;   // not counting itself
+        if (recount) sim.near[i] = crowd(sim, x[i], y[i], CRYSTAL_RADIUS * sim.scale[i]) - 1;   // not counting itself
         want = Math.min(1, Math.max(0, (sim.near[i] - CRYSTAL_NEEDS[0]) / (CRYSTAL_NEEDS[1] - CRYSTAL_NEEDS[0])));
       }
       crystal[i] += (want - crystal[i]) * (1 - Math.exp(-(want > crystal[i] ? 0.8 : 1.5) * dt));
@@ -360,17 +493,16 @@ const Sim = (() => {
 
   // How many particles sit within `radius` of (px, py).
   function crowd(sim, px, py, radius) {
+    const hits = gather(sim, px, py, radius);
     let count = 0;
-    for (let j = 0; j < sim.cap; j++) {
-      if (!sim.absent[j] && (px - sim.x[j]) ** 2 + (py - sim.y[j]) ** 2 < radius * radius) count++;
-    }
+    for (let k = 0; k < hits.length; k++) if (!sim.absent[hits[k]]) count++;
     return count;
   }
 
   // ---- one tick
 
   function step(sim, dt) {
-    const { cap, gw, gh, heat, scratch, state, trans, progress, absent, rand } = sim;
+    const { gw, gh, heat, scratch, state, trans, progress, absent, rand } = sim, cap = sim.high;
     sim.time += dt; sim.tick++;
 
     // 1. Transitions under way.
@@ -382,8 +514,8 @@ const Sim = (() => {
       if (t.sign < 0) { if (t.heat) exchange(sim, i, t.heat * dp); sim.lost += t.lost * dp; }
       else if (t.fromOutside) sim.injected += t.to.E * dp;
       if (progress[i] >= 1 - 1e-6) {
-        if (t.to === VOID) absent[i] = 1; else { state[i] = t.to.index; absent[i] = 0; }
         trans[i] = null; progress[i] = 0;
+        if (t.to === VOID) { absent[i] = 1; release(sim, i); } else { state[i] = t.to.index; absent[i] = 0; }
       }
     }
 
@@ -434,51 +566,55 @@ const Sim = (() => {
     crystallise(sim, dt);
     for (let i = 0; i < cap; i++) {
       const s = trans[i] && trans[i].to !== VOID ? trans[i].to : C.STATES[state[i]];
-      const want = sim.gene[i] * (SIZE[0] + SIZE[1] * s.layers.length);
+      const want = sim.gene[i] * sim.scale[i] * (SIZE[0] + SIZE[1] * s.layers.length);
       sim.size[i] += (want - sim.size[i]) * (1 - Math.exp(-2.5 * dt));
     }
 
-    // 5. Random bursts of energy from outside. Of a handful of random spots,
-    //    the crowded ones are far likelier to be hit, and are hit harder, so
-    //    energy gathers in a few small groups. On empty ground a burst leaves
-    //    a new low particle behind, which is how a new group can begin.
+    // 5. Random bursts of energy from outside. Each looks over its own
+    //    neighbourhood: of a handful of random spots there, the crowded ones
+    //    are far likelier to be hit, and are hit harder, so energy gathers in
+    //    a few small groups. On uneven terrain open water catches very little.
+    //    On empty ground a burst leaves a new low particle behind, which is
+    //    how a new group can begin.
     if (sim.bursting && rand() < 1 - Math.exp(-BURST_HZ * sim.width * sim.height * dt)) {
-      let bx = 0, by = 0, dense = 0, total = 0;
+      const ox = rand() * sim.width, oy = rand() * sim.height;
+      const spanX = Math.min(sim.width, NEIGHBOURHOOD[0]), spanY = Math.min(sim.height, NEIGHBOURHOOD[1]);
+      let bx = 0, by = 0, dense = 0, total = 0, most = 0;
       for (let k = 0; k < 14; k++) {
-        const px = rand() * sim.width, py = rand() * sim.height, here = crowd(sim, px, py, 0.9);
-        const weight = 1 + BURST_PULL * Math.min(here, BURST_FULL) ** 3;
-        total += weight;
+        const px = wrapF(ox + (rand() - 0.5) * spanX, sim.width), py = wrapF(oy + (rand() - 0.5) * spanY, sim.height);
+        const here = crowd(sim, px, py, 0.9 * sim.scaleAt(px, py)), ground = sim.fertile(px, py);
+        const weight = (1 + BURST_PULL * Math.min(here, BURST_FULL) ** 3) * (BARREN + ground);
+        total += weight; most = Math.max(most, ground);
         if (rand() < weight / total) { bx = px; by = py; dense = here; }   // weighted pick, one pass
       }
-      const q = (BURST_Q[0] + (BURST_Q[1] - BURST_Q[0]) * rand() ** 2) * Math.min(3, 1 + BURST_POWER * dense);
-      inject(sim, bx, by, q, BURST_RADIUS);
-      sim.lastBurst = { x: bx, y: by, q, dense, at: sim.time };
-      if (clearance(sim, bx, by) > OPEN_GROUND) {
-        appear(sim, bx, by, C.LOW_STATES[(rand() * C.LOW_STATES.length) | 0], C.LAYER_SECONDS * 1.6, true);
+      if (rand() < BARREN + most) {                  // a neighbourhood of open water mostly goes without
+        const q = (BURST_Q[0] + (BURST_Q[1] - BURST_Q[0]) * rand() ** 2) * Math.min(3, 1 + BURST_POWER * dense);
+        inject(sim, bx, by, q, BURST_RADIUS);
+        sim.lastBurst = { x: bx, y: by, q, dense, at: sim.time };
+        const open = OPEN_GROUND * sim.scaleAt(bx, by);
+        if (clearance(sim, bx, by, open) >= open) {
+          appear(sim, bx, by, C.LOW_STATES[(rand() * C.LOW_STATES.length) | 0], C.LAYER_SECONDS * 1.6, true);
+        }
       }
     }
 
     // 5b. Now and then a low snowflake simply appears on open ground. Alone it
     //     will evaporate; if two happen to land close together they kindle.
     if (sim.bursting && rand() < 1 - Math.exp(-APPEAR_HZ * sim.width * sim.height * dt)) {
-      const ax = rand() * sim.width, ay = rand() * sim.height;
-      if (clearance(sim, ax, ay) > OPEN_GROUND) {
+      const ax = rand() * sim.width, ay = rand() * sim.height, open = OPEN_GROUND * sim.scaleAt(ax, ay);
+      if (rand() < sim.fertile(ax, ay) && clearance(sim, ax, ay, open) >= open) {
         appear(sim, ax, ay, C.LOW_STATES[(rand() * C.LOW_STATES.length) | 0], C.LAYER_SECONDS * 1.6, true);
       }
     }
 
-    // 6. Heat spreads (insulated walls) and leaks.
+    // 6. Heat spreads, round the edges too, and leaks.
     const k = Math.min(DIFFUSION / (CELL * CELL) * dt, 0.2);
     const keep = Math.exp(-LEAK * dt);
-    for (let y = 0, c = 0; y < gh; y++) {
-      for (let x = 0; x < gw; x++, c++) {
-        const h = heat[c];
-        let flow = 0;
-        if (x > 0) flow += heat[c - 1] - h;
-        if (x < gw - 1) flow += heat[c + 1] - h;
-        if (y > 0) flow += heat[c - gw] - h;
-        if (y < gh - 1) flow += heat[c + gw] - h;
-        scratch[c] = h + k * flow;
+    for (let y = 0; y < gh; y++) {
+      const row = y * gw, up = (y === 0 ? gh - 1 : y - 1) * gw, down = (y === gh - 1 ? 0 : y + 1) * gw;
+      for (let x = 0; x < gw; x++) {
+        const h = heat[row + x], left = x === 0 ? gw - 1 : x - 1, right = x === gw - 1 ? 0 : x + 1;
+        scratch[row + x] = h + k * (heat[row + left] + heat[row + right] + heat[up + x] + heat[down + x] - 4 * h);
       }
     }
     for (let c = 0; c < heat.length; c++) {
@@ -521,7 +657,7 @@ const Sim = (() => {
     return { alive, busy, meanLayers: alive ? layers / alive : 0 };
   }
 
-  return { create, sow, inject, appear, step, temperature, totalEnergy, stored, census, population, pulse, crowd, VOID,
+  return { create, sow, empty, inject, appear, step, temperature, totalEnergy, stored, census, population, pulse, crowd, gather, VOID,
            CELL, CRYSTAL_RADIUS, DIFFUSION, LEAK, SPARK, SPARK_RADIUS, BURST_HZ, BURST_Q, EMERGE_SECONDS };
 })();
 

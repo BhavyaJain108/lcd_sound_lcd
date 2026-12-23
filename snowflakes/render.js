@@ -14,6 +14,12 @@
 //      where they cross a snowflake — the bare static does not catch them.
 //   3. the STATE MAP — every state, the energy it stores, every transition.
 //
+// The screen is a CAMERA over a vessel much larger than it shows, and the
+// camera floats. The static is kept per screen pixel, so each frame it is
+// slid by however many whole pixels the surface moved underneath, and the
+// strip that comes into view is seeded fresh. The vessel wraps round, so the
+// camera can keep going for ever.
+//
 // The layers come from shapes.js (the formalised drawings) or, on request,
 // from the hand-drawn cut-outs in layers.js.
 
@@ -39,6 +45,8 @@ const Render = (() => {
     W: 0, H: 0, dpr: 1, unit: 0,        // unit: screen px per spacing
     stage: null, gl: null, programs: null,
     field: null, fw: 0, fh: 0, flip: 0, frame: 0, flood: true,
+    camPx: [0, 0], staticPx: [0, 0],    // the screen's top-left corner on the surface, in device px: now, and when the static last stepped
+    visible: 0,                         // snowflakes drawn last frame
     cellsTex: null, cells: null, owner: null, ownerDist: null,
     style: 'stylised', layerTex: {}, radii: {}, thumbs: {},
     quads: new Float32Array(0), quadBuffer: null, quadVao: null,
@@ -98,6 +106,8 @@ const Render = (() => {
     precision highp float; precision highp int;
     uniform sampler2D uPrev, uCells;
     uniform ivec2 uSize, uGrid;
+    uniform ivec2 uShift;     // how far the surface slid under the screen since the last step, px
+    uniform vec2 uCam;        // where the screen's top-left corner is on the surface, px
     uniform float uCellPx, uStealRadius, uSmear, uReseed, uSteal;
     uniform uint uFrame;
     out vec4 colour;
@@ -116,19 +126,22 @@ const Render = (() => {
       ivec2 p = ivec2(gl_FragCoord.xy);
       uvec3 h = pcg(uvec3(p, uFrame));
       float u = float(h.x) / 4294967296.0;
-      if (u < uReseed) {
+      ivec2 was = p + uShift;                // where this bit of the surface was on screen a frame ago
+      bool fresh = any(lessThan(was, ivec2(0))) || any(greaterThanEqual(was, uSize));   // it has only just come into view
+      if (u < uReseed || fresh) {
         vec2 q = gl_FragCoord.xy + inDisc(h.y, uSmear);   // smeared, so nothing has an edge
-        ivec2 cell = clamp(ivec2(vec2(q.x, float(uSize.y) - q.y) / uCellPx), ivec2(0), uGrid - 1);
+        ivec2 cell = ivec2(floor((uCam + vec2(q.x, float(uSize.y) - q.y)) / uCellPx));
+        cell = ((cell % uGrid) + uGrid) % uGrid;          // the surface wraps round
         vec4 seed = texelFetch(uCells, ivec2(cell.x * 4 + int(h.z & 3u), cell.y), 0);
         // from the colour, through pastels, to white; heat pushes every grain lighter
         float pale = float[8](0.0, 0.0, 0.0, 0.18, 0.18, 0.42, 0.68, 0.94)[(h.z >> 2u) & 7u];
         pale += (1.0 - pale) * 0.55 * seed.a;
         colour = vec4(mix(seed.rgb, vec3(1.0), pale), 1.0);
       } else if (u < uReseed + uSteal) {
-        ivec2 from = clamp(p + ivec2(round(inDisc(h.y, uStealRadius))), ivec2(0), uSize - 1);
+        ivec2 from = clamp(was + ivec2(round(inDisc(h.y, uStealRadius))), ivec2(0), uSize - 1);
         colour = texelFetch(uPrev, from, 0);
       } else {
-        colour = texelFetch(uPrev, p, 0);
+        colour = texelFetch(uPrev, was, 0);
       }
     }`;
 
@@ -163,6 +176,7 @@ const Render = (() => {
     uniform sampler2DArray uLayers;   // rg: surface normal, b: shade, a: opacity
     uniform vec3 uDeep[5];            // each layer's grain colour before it pales
     uniform uint uFrame;
+    uniform vec2 uDrift;              // how far the camera has floated, px: the water stays with the surface
     ${WATER}
     in vec2 vLocal, vTurn;
     in float vLayer, vEdge, vGlow, vSeed;
@@ -195,7 +209,7 @@ const Render = (() => {
       vec2 turned = vec2(slope.x * vTurn.x - slope.y * vTurn.y, slope.x * vTurn.y + slope.y * vTurn.x);
       vec3 n = normalize(vec3(turned, sqrt(max(0.05, 1.0 - dot(slope, slope)))));
       // the light comes down through the water: its direction leans with the ripple above this spot
-      vec3 water = ripple(gl_FragCoord.xy);
+      vec3 water = ripple(gl_FragCoord.xy + uDrift);
       vec3 light = normalize(vec3(-0.3 - 0.9 * water.y, -0.45 + 0.9 * water.z, 0.75));
       float lit = max(dot(n, light), 0.0);
       float pale = float[4](0.0, 0.0, 0.14, 0.34)[h.y & 3u];
@@ -377,7 +391,8 @@ const Render = (() => {
   // ---------------------------------------------------------------- geometry
 
   // The vessel is measured in spacings; this picks how many screen pixels one
-  // spacing is. There is no grid: particles sit wherever the vessel put them.
+  // spacing is, and returns how much of the vessel the screen then shows.
+  // There is no grid: particles sit wherever the vessel put them.
   function layout(density) {
     const gl = R.gl;
     R.W = innerWidth; R.H = innerHeight;
@@ -421,6 +436,14 @@ const Render = (() => {
   // Re-seed every pixel on the next frame.
   function flood() { R.flood = true; }
 
+  // Put the screen's top-left corner at (x, y) on the surface, in spacings.
+  // It may be anywhere: the vessel wraps round. Snapped to whole pixels, so
+  // the static and the snowflakes slide together.
+  function look(x, y) {
+    const px = R.unit * R.dpr;
+    R.camPx = [Math.round(x * px), Math.round(y * px)];
+  }
+
   // ---------------------------------------------------------------- per frame
 
   const ease = p => p * p * (3 - 2 * p);
@@ -443,21 +466,22 @@ const Render = (() => {
   // Which particle (if any) each heat cell takes its colours from, and how hot
   // it is. Written into the small texture the static shader reads.
   function tune(sim) {
-    const { gw, gh, cap } = sim, cell = Sim.CELL, cells = R.cells;
+    const { gw, gh } = sim, cell = Sim.CELL, cells = R.cells;
     R.owner.fill(-1); R.ownerDist.fill(Infinity);
-    for (let i = 0; i < cap; i++) {
+    for (let i = 0; i < sim.high; i++) {
       const t = sim.trans[i];
       if (sim.absent[i] && !t) continue;
       const coming = t && t.from === Sim.VOID, going = t && t.to === Sim.VOID;
       // its colour reaches as far as it does, growing in and shrinking out with it
       const there = coming ? ease(sim.progress[i]) : going ? 1 - ease(sim.progress[i]) : 1;
       const reach = 0.6 * sim.size[i] * there;
-      const x0 = Math.max(0, Math.floor((sim.x[i] - reach) / cell)), x1 = Math.min(gw - 1, Math.floor((sim.x[i] + reach) / cell));
-      const y0 = Math.max(0, Math.floor((sim.y[i] - reach) / cell)), y1 = Math.min(gh - 1, Math.floor((sim.y[i] + reach) / cell));
+      const x0 = Math.floor((sim.x[i] - reach) / cell), x1 = Math.floor((sim.x[i] + reach) / cell);
+      const y0 = Math.floor((sim.y[i] - reach) / cell), y1 = Math.floor((sim.y[i] + reach) / cell);
       for (let gy = y0; gy <= y1; gy++) {
         for (let gx = x0; gx <= x1; gx++) {
           const d = Math.hypot((gx + 0.5) * cell - sim.x[i], (gy + 0.5) * cell - sim.y[i]);
-          if (d < reach + cell * 0.5 && d < R.ownerDist[gy * gw + gx]) { R.ownerDist[gy * gw + gx] = d; R.owner[gy * gw + gx] = i; }
+          const c = ((gy % gh) + gh) % gh * gw + ((gx % gw) + gw) % gw;      // round the edge
+          if (d < reach + cell * 0.5 && d < R.ownerDist[c]) { R.ownerDist[c] = d; R.owner[c] = i; }
         }
       }
     }
@@ -476,21 +500,27 @@ const Render = (() => {
     }
   }
 
-  function grow(array, floats) {
-    return array.length >= floats ? array : new Float32Array(Math.ceil(floats * 1.5));
-  }
-
-  // One quad per layer per particle, bottom layer first.
+  // One quad per layer per particle in view, bottom layer first.
   function buildQuads(sim) {
-    const radii = R.radii[R.style];
-    R.quads = grow(R.quads, sim.cap * Chem.LAYERS.length * 60);
-    const v = R.quads, sx = 2 * R.unit / R.W, sy = 2 * R.unit / R.H;
-    let n = 0;
-    for (let i = 0; i < sim.cap; i++) {
+    const PER = Chem.LAYERS.length * 60;                  // floats one particle can need
+    let v = R.quads, n = 0;
+    const sx = 2 * R.unit / R.W, sy = 2 * R.unit / R.H;
+    // the middle of the screen on the surface, and half of what the screen shows, in spacings
+    const px = R.unit * R.dpr, halfW = R.W / R.unit / 2, halfH = R.H / R.unit / 2;
+    const midX = R.camPx[0] / px + halfW, midY = R.camPx[1] / px + halfH;
+    R.visible = 0;
+    for (let i = 0; i < sim.high; i++) {
       const t = sim.trans[i];
       if (sim.absent[i] && !t) continue;
-      const cos = Math.cos(sim.turn[i]), sin = Math.sin(sim.turn[i]);
       const half = FLAKE_SIZE * sim.size[i] / 2;
+      // where it is from the middle of the screen, the short way round the vessel
+      let dx = sim.x[i] - midX, dy = sim.y[i] - midY;
+      dx -= Math.round(dx / sim.width) * sim.width; dy -= Math.round(dy / sim.height) * sim.height;
+      if (Math.abs(dx) > halfW + half * 1.42 || Math.abs(dy) > halfH + half * 1.42) continue;
+      const ox = dx + halfW, oy = dy + halfH;
+      R.visible++;
+      if (n + PER > v.length) { const bigger = new Float32Array(Math.max(PER * 64, v.length * 2)); bigger.set(v); v = R.quads = bigger; }
+      const cos = Math.cos(sim.turn[i]), sin = Math.sin(sim.turn[i]);
       const glow = sim.crystal[i] * Sim.pulse(sim, i) * Math.min(1, sim.bank[i]);
       const seed = (sim.gene[i] * 53.7 + sim.turn[i] * 7.3) % 1;      // its own facets, fixed for its life
       const mask = t ? t.from.mask | t.to.mask : Chem.STATES[sim.state[i]].mask;
@@ -500,8 +530,8 @@ const Render = (() => {
         if (!(mask >> layer & 1)) continue;
         const e = moving >> layer & 1 ? edge : 9;       // 9: far outside the sprite, so fully shown
         for (const [lx, ly] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
-          const px = sim.x[i] + half * (lx * cos - ly * sin), py = sim.y[i] + half * (lx * sin + ly * cos);
-          v[n++] = px * sx - 1; v[n++] = 1 - py * sy;
+          const qx = ox + half * (lx * cos - ly * sin), qy = oy + half * (lx * sin + ly * cos);
+          v[n++] = qx * sx - 1; v[n++] = 1 - qy * sy;
           v[n++] = lx; v[n++] = ly; v[n++] = cos; v[n++] = sin;
           v[n++] = layer; v[n++] = e; v[n++] = glow; v[n++] = seed;
         }
@@ -527,7 +557,11 @@ const Render = (() => {
       gl.useProgram(P.step.prog);
       gl.uniform1i(u.uPrev, 0); gl.uniform1i(u.uCells, 1);
       gl.uniform2i(u.uSize, R.fw, R.fh); gl.uniform2i(u.uGrid, sim.gw, sim.gh);
-      gl.uniform1f(u.uCellPx, Sim.CELL * R.unit * R.dpr);
+      const cellPx = Sim.CELL * R.unit * R.dpr, wrap = (v, size) => v - Math.floor(v / size) * size;
+      gl.uniform2i(u.uShift, R.camPx[0] - R.staticPx[0], R.staticPx[1] - R.camPx[1]);   // the buffer's y runs upwards
+      gl.uniform2f(u.uCam, wrap(R.camPx[0], sim.gw * cellPx), wrap(R.camPx[1], sim.gh * cellPx));
+      R.staticPx = R.camPx;
+      gl.uniform1f(u.uCellPx, cellPx);
       gl.uniform1f(u.uStealRadius, Math.max(3, 0.16 * R.unit * R.dpr));
       gl.uniform1f(u.uSmear, 0.2 * R.unit * R.dpr);
       gl.uniform1f(u.uReseed, R.flood ? 1 : RESEED); gl.uniform1f(u.uSteal, STEAL);
@@ -552,6 +586,7 @@ const Render = (() => {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
       gl.uniform1i(u.uLayers, 0);
       gl.uniform1f(u.uTime, seconds); gl.uniform1f(u.uWaterScale, 1 / (WATER_PX * R.dpr));
+      gl.uniform2f(u.uDrift, R.camPx[0], -R.camPx[1]);
       gl.uniform3fv(u.uDeep, Chem.LAYERS.flatMap(name => DEEP[name].map(c => c / 255 * GRAIN_DEPTH)));
       gl.uniform1ui(u.uFrame, R.frame);
       gl.bindVertexArray(R.quadVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.quadBuffer);
@@ -561,8 +596,8 @@ const Render = (() => {
     gl.bindVertexArray(null);
   }
 
-  // screen px -> vessel coordinates, in spacings
-  function toVessel(x, y) { return [x / R.unit, y / R.unit]; }
+  // screen px -> vessel coordinates, in spacings (not wrapped: the vessel's own functions do that)
+  function toVessel(x, y) { return [R.camPx[0] / (R.unit * R.dpr) + x / R.unit, R.camPx[1] / (R.unit * R.dpr) + y / R.unit]; }
 
   // ------------------------------------------------------------ the state map
 
@@ -669,5 +704,5 @@ const Render = (() => {
     return y;
   }
 
-  return { loadImages, init, layout, bind, flood, draw, drawMap, setStyle, toVessel, R };
+  return { loadImages, init, layout, bind, flood, look, draw, drawMap, setStyle, toVessel, R };
 })();
