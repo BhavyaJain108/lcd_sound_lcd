@@ -247,15 +247,19 @@ anything at its own height or above, and a snowflake of many layers stands out o
 the screen over the ones around it. Shadows that overlap multiply (`SHADOW_*` in
 `render.js`).
 
-The open water has depth too, downwards. It is taken to be full of snowflakes sunk
-into the ground: about one every 0.62 spacings times the scale there, thinning out
-where the ground turns to rock, each with one to five layers. Each sunken layer is a
-pit that darkens a share of the grains under its blurred outline, keeping them
-green, so where several layers lie over each other the ground is deeper and darker.
-The wall of a pit that faces away from the light shades the floor next to it. These
-never change: they are laid out once per surface and placed by the GPU each frame
-(`SUNK_*` in `render.js`). So there are three levels: pits, the surface, and the
-rock standing on it.
+The ground has depth too, though it is the same green at every depth. Most of it is
+the floor: the lowest, most stable level, flat and unmarked. Across the fifth of the
+surface nearest the rock it rises to the rock in steps, and on the floor beyond
+about one spot in twenty drops into a pit one to three levels deep. The steps are
+shaped by snowflakes that are never seen: each layer of one raises (or, in a pit,
+lowers) the ground under its blurred outline by one level. They are drawn into a
+height buffer each frame, and only the edges between levels show. Where the height
+changes, a share of the grains are coloured by which way the slope faces: pale if it
+faces the light from the upper left, dark if it faces away. So what you see is
+contours around the rock and a scatter of pits, and three kinds of level: pits and
+floor, the terraces, and the rock standing on them with its shadows. The ground
+never changes; it is laid out once per surface (`TERRACES`, `PITS`, `EDGE_*` in
+`render.js`).
 
 Zooming stays on the same surface, and the point under the cursor stays put. The
 static is stretched or shrunk with everything else and its churn makes the grain

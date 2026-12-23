@@ -169,6 +169,7 @@ const Sim = (() => {
     const sim = {
       width, height, cap, gw, gh, rand,
       fertile: () => 1,                  // 0..1, how readily things start at (x, y)
+      lie: () => 1,                      // 0..1, how the ground at (x, y) ranks: fertile ground is what ranks above the water
       scaleAt: () => 1,                  // how large everything runs at (x, y)
       richness: 1,                       // the vessel's average fertility
       terrain: terrain ? { ...TERRAIN, ...(terrain === true ? {} : terrain) } : null,
@@ -212,6 +213,7 @@ const Sim = (() => {
       const patches = ranked(sim, noise(rand, width, height, T.patch), noise(rand, width, height, T.patch / 2.3), 0.3,
         T.rough ? noise(rand, width, height, T.patch / 7) : null, T.rough);
       const regions = ranked(sim, noise(rand, width, height, T.region), noise(rand, width, height, T.region / 2.1), 0.25);
+      sim.lie = patches;
       sim.fertile = (x, y) => smooth(T.water - T.shore, T.water + T.shore, patches(x, y));
       sim.scaleAt = (x, y) => T.scale[0] + (T.scale[1] - T.scale[0]) * regions(x, y) ** T.skew;
       let sum = 0;

@@ -17,12 +17,15 @@
 //      shadow, of grains, down and to the right on everything below it: the
 //      water, lower layers of the same snowflake, and lower neighbours. So a
 //      snowflake of many layers stands out of the screen above its neighbours.
-//      The open water is not flat either. It is taken to be full of
-//      snowflakes too, but SUNK into the ground: each of their layers is a
-//      pit, darkening the green under it, so where several lie over each
-//      other the ground is deeper and darker; and the wall of a pit that
-//      faces away from the light shades the floor beside it. These never
-//      change, so they are laid out once and the GPU places them each frame.
+//      The GROUND is not flat either, though it is one green at every depth.
+//      Most of it is the floor: the lowest, most stable level. Towards the
+//      rock it rises in steps, and here and there on the floor it drops into
+//      a pit. Those steps are shaped by snowflakes that are never seen: each
+//      layer of one raises (or, in a pit, lowers) the ground under its
+//      outline by a level. They are drawn into a height buffer, and only
+//      the EDGES between levels show: grains on an edge that faces the light
+//      go pale, grains on one facing away go dark. They never change, so they
+//      are laid out once and the GPU places them each frame.
 //   3. the STATE MAP — every state, the energy it stores, every transition.
 //
 // The screen is a CAMERA over a vessel much larger than it shows, and the
@@ -50,10 +53,14 @@ const Render = (() => {
   const SHADOW_TOWARDS = [0.555, 0.832];   // down and to the right on screen: the light comes from the upper left
   const SHADOW_SHADE = [0.56, 0.53, 0.66]; // what a shadowed grain keeps of its colour (shadows on shadows multiply)
   const SHADOW_GRAINS = 1.5;  // how solid a shadow is: this times the blurred outline is the share of grains it darkens
-  const SUNK_PITCH = 0.62;    // sunken snowflakes sit about this far apart, times the scale there, spacings
-  const SUNK_SHADE = [0.74, 0.86, 0.74];   // what a grain keeps of its colour for each sunken layer over it: deeper is darker, and stays green
-  const SUNK_RIM = 0.66;      // and what it keeps on top of that in the shadow of a pit's wall
-  const SUNK_REACH = 0.13;    // how far that shadow reaches in from the wall, spacings
+  const SUNK_PITCH = 0.62;    // the unseen snowflakes that shape the ground sit about this far apart, times the scale there, spacings
+  const TERRACES = 0.2;       // the ground steps down from the rock across the nearest this-much of the surface (as a share of it)
+  const PITS = 0.05;          // out on the flat floor beyond, this share of spots go deeper still
+  const LEVEL = 0.1;          // one level of ground, as stored in the height buffer
+  const EDGE_REACH = 0.1;     // an edge is found by comparing the ground this far either side, spacings
+  const EDGE_GRAINS = 0.55;   // a full step facing straight at the light (or away) colours this share of its grains
+  const EDGE_LIT = [0.9, 1.0, 0.9, 0.45];     // a grain on an edge facing the light goes this far towards this colour
+  const EDGE_SHADE = [0.0, 0.17, 0.03, 0.62];  // and one on an edge facing away, towards this
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
   const RGB = Shapes.RGB;
   // Each ink, deepened: the colour the static's grains start from before they pale.
@@ -277,32 +284,46 @@ const Render = (() => {
       colour = vec4(mix(uDeep[int(vLayer + 0.5)] * (0.75 + 0.25 * t.b), vec3(1.0), pale), 1.0);
     }`;
 
-  // The sunken snowflakes: one instance per layer, placed by the GPU from
-  // where it lies on the surface.
-  const SUNK_VERT = `#version 300 es
+  // The unseen snowflakes that shape the ground: one instance per layer,
+  // placed by the GPU from where it lies on the surface, and added into the
+  // height buffer (red: levels up from the floor; green: levels down).
+  const GROUND_VERT = `#version 300 es
     layout(location = 0) in vec2 aCorner;       // the quad's corner, -1..1
     layout(location = 1) in vec2 iCentre;       // where it is on the surface, spacings
     layout(location = 2) in vec2 iTurn;         // cos and sin of how it is turned
-    layout(location = 3) in vec3 iShape;        // half its width in spacings; which layer; its own seed
+    layout(location = 3) in vec3 iShape;        // half its width in spacings; which layer; +1 raises the ground, -1 lowers it
     uniform vec2 uOrigin;                       // the screen's top-left corner on the surface, spacings
     uniform vec2 uPerSpacing;                   // clip units per spacing
-    uniform vec2 uRim;                          // which way a wall's shadow falls on screen, times how far, spacings
-    out vec2 vLocal, vRim;
-    out float vLayer, vSeed;
+    out vec2 vLocal;
+    out float vLayer, vWay;
     void main() {
-      vLocal = aCorner; vLayer = iShape.y; vSeed = iShape.z;
-      // the shadow's reach, in this sprite's own turned frame and size
-      vRim = vec2(uRim.x * iTurn.x + uRim.y * iTurn.y, -uRim.x * iTurn.y + uRim.y * iTurn.x) / iShape.x;
+      vLocal = aCorner; vLayer = iShape.y; vWay = iShape.z;
       vec2 at = iCentre + iShape.x * vec2(aCorner.x * iTurn.x - aCorner.y * iTurn.y, aCorner.x * iTurn.y + aCorner.y * iTurn.x) - uOrigin;
       gl_Position = vec4(at.x * uPerSpacing.x - 1.0, 1.0 - at.y * uPerSpacing.y, 0.0, 1.0);
     }`;
 
-  const SUNK_FRAG = `#version 300 es
-    precision highp float; precision highp int; precision highp sampler2DArray;
+  const GROUND_FRAG = `#version 300 es
+    precision highp float; precision highp sampler2DArray;
     uniform sampler2DArray uLayers;
+    in vec2 vLocal;
+    in float vLayer, vWay;
+    out vec4 colour;
+    void main() {
+      // the outline blurred and then firmed up: a level area with a sloping edge
+      float here = smoothstep(0.07, 0.34, texture(uLayers, vec3(vLocal * 0.5 + 0.5, vLayer), 1.5).a) * ${LEVEL.toFixed(2)};
+      colour = vWay > 0.0 ? vec4(here, 0.0, 0.0, 1.0) : vec4(0.0, here, 0.0, 1.0);
+    }`;
+
+  // The edges of the ground, drawn over the static. Level ground is left
+  // alone whatever its depth. Where the height changes, a share of the grains
+  // are coloured by which way that slope faces: towards the light, pale;
+  // away from it, dark.
+  const EDGES_FRAG = `#version 300 es
+    precision highp float; precision highp int;
+    uniform sampler2D uHeight;
+    uniform ivec2 uSize;
+    uniform int uReach;
     uniform uint uFrame;
-    in vec2 vLocal, vRim;
-    in float vLayer, vSeed;
     out vec4 colour;
     uvec3 pcg(uvec3 v) {
       v = v * 1664525u + 1013904223u;
@@ -311,18 +332,20 @@ const Render = (() => {
       v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
       return v;
     }
+    float level(ivec2 q) {
+      vec4 t = texelFetch(uHeight, clamp(q, ivec2(0), uSize - 1), 0);
+      return (t.r - t.g) / ${LEVEL.toFixed(2)};
+    }
     void main() {
-      // the outline well blurred and then firmed up, so a pit is a solid hollow at any zoom
-      float here = smoothstep(0.07, 0.34, texture(uLayers, vec3(vLocal * 0.5 + 0.5, vLayer), 1.5).a);
-      // the same a little way towards the light: if it is not pit there, this spot is under the wall
-      float towardsLight = smoothstep(0.07, 0.34, texture(uLayers, vec3((vLocal - vRim) * 0.5 + 0.5, vLayer), 1.5).a);
-      uvec2 p = uvec2(gl_FragCoord.xy);
+      ivec2 p = ivec2(gl_FragCoord.xy);
+      float across = level(p + ivec2(uReach, 0)) - level(p - ivec2(uReach, 0));
+      float up = level(p + ivec2(0, uReach)) - level(p - ivec2(0, uReach));
+      // the light comes from the upper left; a slope faces it if the ground rises away from it
+      float facing = ${SHADOW_TOWARDS[0].toFixed(3)} * across - ${SHADOW_TOWARDS[1].toFixed(3)} * up;
       uint beat = pcg(uvec3(p, 23u)).x & 7u;
-      uvec3 h = pcg(uvec3(p, (uFrame + beat) / 8u * 8u + 3u + uint(vLayer + 0.5)));
-      if (float(h.x) / 4294967296.0 >= here * 0.85) discard;      // grains, thinning towards the edge
-      float wall = clamp((here - towardsLight) * 2.0, 0.0, 1.0);
-      float shaded = float(h.y) / 4294967296.0 < wall ? ${SUNK_RIM.toFixed(2)} : 1.0;
-      colour = vec4(vec3(${SUNK_SHADE.map(c => c.toFixed(2)).join(', ')}) * shaded, 1.0);
+      uvec3 h = pcg(uvec3(p, (uFrame + beat) / 8u * 8u + 3u));
+      if (float(h.x) / 4294967296.0 >= min(abs(facing) * ${EDGE_GRAINS.toFixed(2)}, 0.85)) discard;
+      colour = facing > 0.0 ? vec4(${EDGE_LIT.map(c => c.toFixed(2)).join(', ')}) : vec4(${EDGE_SHADE.map(c => c.toFixed(2)).join(', ')});
     }`;
 
   function program(gl, vert, frag) {
@@ -368,13 +391,14 @@ const Render = (() => {
       show: program(gl, FULLSCREEN, STATIC_SHOW),
       flake: program(gl, FLAKE_VERT, FLAKE_FRAG),
       shadow: program(gl, FLAKE_VERT, SHADOW_FRAG),
-      sunk: program(gl, SUNK_VERT, SUNK_FRAG),
+      ground: program(gl, GROUND_VERT, GROUND_FRAG),
+      edges: program(gl, FULLSCREEN, EDGES_FRAG),
     };
     R.blank = gl.createVertexArray();
     const q = stream(gl, R.programs.flake.prog, [['aPos', 2], ['aLocal', 2], ['aTurn', 2], ['aLayer', 1], ['aEdge', 1], ['aGlow', 1], ['aSeed', 1]]);
     R.quadVao = q.vao; R.quadBuffer = q.buffer;
     R.cellsTex = gl.createTexture();
-    // the sunken snowflakes: one unit quad, and a buffer with one entry per sunken layer
+    // the snowflakes that shape the ground: one unit quad, and a buffer with one entry per layer
     R.sunkVao = gl.createVertexArray(); R.sunkBuffer = gl.createBuffer();
     gl.bindVertexArray(R.sunkVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -537,6 +561,15 @@ const Render = (() => {
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
       return { tex, fbo };
     });
+    // and the height of the ground, as the screen shows it
+    if (R.height) { gl.deleteTexture(R.height.tex); gl.deleteFramebuffer(R.height.fbo); }
+    R.height = { tex: gl.createTexture(), fbo: gl.createFramebuffer() };
+    gl.bindTexture(gl.TEXTURE_2D, R.height.tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, R.fw, R.fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, R.height.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, R.height.tex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     R.flip = 0;
     return { width: R.W / R.unit, height: R.H / R.unit };
@@ -557,24 +590,32 @@ const Render = (() => {
     flood();
   }
 
-  // Lay out the sunken snowflakes: all over the open water, thinning out
-  // where the ground turns fertile, as large as things run where they lie,
-  // each with one to five layers of its own.
+  // Lay out the unseen snowflakes that shape the ground. Out in the open
+  // there are none: that is the floor. Towards the rock there are more, with
+  // more layers, each layer a level up, so the ground climbs to the rock in
+  // steps shaped like their outlines. And a few spots on the floor get ones
+  // that go down instead: pits.
   function sink(sim) {
     const gl = R.gl, pitch = 0.7, data = [];
+    R.sunkCount = 0;
+    if (!sim.terrain) return;
     let a = 12345;
     const rand = () => { a = (Math.imul(a, 1664525) + 1013904223) | 0; return (a >>> 0) / 4294967296; };
     const cols = Math.max(1, Math.round(sim.width / pitch)), rows = Math.max(1, Math.round(sim.height / pitch));
-    const byLayers = [1, 1, 1, 1, 1, 2, 2, 2, 3, 3, 4, 5];
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
         const x = (col + rand()) * sim.width / cols, y = (row + rand()) * sim.height / rows;
         const scale = sim.scaleAt(x, y), fill = Math.min(1, (pitch / (SUNK_PITCH * scale)) ** 2);
-        if (rand() >= (1 - sim.fertile(x, y)) * fill) continue;
-        const layers = byLayers[(rand() * byLayers.length) | 0], turn = rand() * 6.283, gene = 0.7 + rand() * 0.6;
-        const half = FLAKE_SIZE * gene * scale * (0.4 + 0.15 * layers) / 2, seed = rand();
+        // 0 out on the floor, 1 at the rock
+        const near = Math.min(1, Math.max(0, (sim.lie(x, y) - (sim.terrain.water - TERRACES)) / TERRACES));
+        let layers = 0, way = 1;
+        if (near > 0) { if (rand() < fill) layers = Math.min(5, Math.floor(near * 3.6 + rand())); }
+        else if (rand() < PITS * fill) { way = -1; layers = 1 + ((rand() * 3) | 0); }
+        if (!layers) continue;
+        const turn = rand() * 6.283, gene = 0.7 + rand() * 0.6;
+        const half = 1.5 * FLAKE_SIZE * gene * scale * (0.4 + 0.15 * layers) / 2;   // broad, so neighbours join into terraces
         const order = Chem.LAYERS.map((_, k) => k).sort(() => rand() - 0.5).slice(0, layers);
-        for (const layer of order) data.push(x, y, Math.cos(turn), Math.sin(turn), half, layer, seed);
+        for (const layer of order) data.push(x, y, Math.cos(turn), Math.sin(turn), half, layer, way);
       }
     }
     R.sunkCount = data.length / 7;
@@ -751,18 +792,19 @@ const Render = (() => {
 
     gl.enable(gl.BLEND);
 
-    // the sunken snowflakes, multiplied into the static. The vessel wraps
-    // round, so near a seam they are drawn again a vessel's width or height away.
+    // the ground: its height into a buffer, then its edges over the static.
+    // The vessel wraps round, so near a seam the ground is drawn again a
+    // vessel's width or height away.
     if (R.sunkCount) {
-      const u = P.sunk.uniforms, px = R.unit * R.dpr, wrap = (v, size) => v - Math.floor(v / size) * size;
-      const left = wrap(R.camPx[0] / px, sim.width), top = wrap(R.camPx[1] / px, sim.height), edge = 3;
-      gl.useProgram(P.sunk.prog);
+      const u = P.ground.uniforms, px = R.unit * R.dpr, wrap = (v, size) => v - Math.floor(v / size) * size;
+      const left = wrap(R.camPx[0] / px, sim.width), top = wrap(R.camPx[1] / px, sim.height), edge = 4;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, R.height.fbo);
+      gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(P.ground.prog);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
       gl.uniform1i(u.uLayers, 0);
-      gl.uniform1ui(u.uFrame, R.frame);
       gl.uniform2f(u.uPerSpacing, 2 * R.unit / R.W, 2 * R.unit / R.H);
-      gl.uniform2f(u.uRim, SHADOW_TOWARDS[0] * SUNK_REACH, SHADOW_TOWARDS[1] * SUNK_REACH);
-      gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
+      gl.blendFunc(gl.ONE, gl.ONE);                  // levels add up
       gl.bindVertexArray(R.sunkVao);
       // a copy with its corner at (ox, oy) from the screen's shows on screen only if it reaches into it
       for (const oy of [-top - sim.height, -top, -top + sim.height]) {
@@ -773,6 +815,17 @@ const Render = (() => {
           gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, R.sunkCount);
         }
       }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      const ue = P.edges.uniforms;
+      gl.useProgram(P.edges.prog);
+      gl.bindVertexArray(R.blank);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, R.height.tex);
+      gl.uniform1i(ue.uHeight, 0);
+      gl.uniform2i(ue.uSize, R.fw, R.fh);
+      gl.uniform1i(ue.uReach, Math.max(1, Math.round(EDGE_REACH * px)));
+      gl.uniform1ui(ue.uFrame, R.frame);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
     const verts = buildQuads(sim);
