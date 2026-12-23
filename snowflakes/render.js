@@ -12,6 +12,11 @@
 //      light can pale the grains on the side facing it. The light is sunlight
 //      through rippling water: bright threads drift across, but they show only
 //      where they cross a snowflake — the bare static does not catch them.
+//      Layers are stacked in TIERS: every snowflake's lowest layer lies on the
+//      surface, its next stands one tier up, and so on. Each tier throws a
+//      shadow, of grains, down and to the right on everything below it: the
+//      water, lower layers of the same snowflake, and lower neighbours. So a
+//      snowflake of many layers stands out of the screen above its neighbours.
 //   3. the STATE MAP — every state, the energy it stores, every transition.
 //
 // The screen is a CAMERA over a vessel much larger than it shows, and the
@@ -35,6 +40,10 @@ const Render = (() => {
   const BLUR = 1.2;           // extra softening of the weathered outline when it is drawn
   const WATER_SPAN = 4;       // spacings per unit of the water's wave pattern: the water is part of the surface, and zooms with it
   const FACETS = 4.5;         // facets across half a sprite
+  const SHADOW_REACH = 0.1;   // a layer's shadow falls this far from it, spacings, for each tier it stands above the surface
+  const SHADOW_TOWARDS = [0.555, 0.832];   // down and to the right on screen: the light comes from the upper left
+  const SHADOW_SHADE = [0.56, 0.53, 0.66]; // what a shadowed grain keeps of its colour (shadows on shadows multiply)
+  const SHADOW_GRAINS = 1.5;  // how solid a shadow is: this times the blurred outline is the share of grains it darkens
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
   const RGB = Shapes.RGB;
   // Each ink, deepened: the colour the static's grains start from before they pale.
@@ -53,6 +62,7 @@ const Render = (() => {
     cellsTex: null, cells: null, owner: null, ownerDist: null,
     style: 'stylised', layerTex: {}, radii: {}, thumbs: {},
     quads: new Float32Array(0), quadBuffer: null, quadVao: null,
+    seen: new Float32Array(0), tiers: [],   // the particles in view, and where each tier's quads start
     images: null,
   };
 
@@ -160,13 +170,48 @@ const Render = (() => {
   // layer, how the sprite is turned, how far the layer's soft edge has
   // travelled, and how much it glows.
   const FLAKE_VERT = `#version 300 es
-    in vec2 aPos, aLocal, aTurn;
-    in float aLayer, aEdge, aGlow, aSeed;
+    layout(location = 0) in vec2 aPos;
+    layout(location = 1) in vec2 aLocal;
+    layout(location = 2) in vec2 aTurn;
+    layout(location = 3) in float aLayer;
+    layout(location = 4) in float aEdge;
+    layout(location = 5) in float aGlow;
+    layout(location = 6) in float aSeed;
+    uniform vec2 uLift;               // nothing for the layer itself; for its shadow, how far that falls from it
     out vec2 vLocal, vTurn;
     out float vLayer, vEdge, vGlow, vSeed;
     void main() {
       vLocal = aLocal; vTurn = aTurn; vLayer = aLayer; vEdge = aEdge; vGlow = aGlow; vSeed = aSeed;
-      gl_Position = vec4(aPos, 0.0, 1.0);
+      gl_Position = vec4(aPos + uLift, 0.0, 1.0);
+    }`;
+
+  // A layer's shadow: the same quad, shifted, drawn before the layer and
+  // multiplied into whatever is already there. It is made of grains too: a
+  // share of the pixels under the layer's blurred outline are darkened, the
+  // rest left alone, re-rolled every few frames like everything else.
+  const SHADOW_FRAG = `#version 300 es
+    precision highp float; precision highp int; precision highp sampler2DArray;
+    uniform sampler2DArray uLayers;
+    uniform uint uFrame;
+    in vec2 vLocal, vTurn;
+    in float vLayer, vEdge, vGlow, vSeed;
+    out vec4 colour;
+    uvec3 pcg(uvec3 v) {
+      v = v * 1664525u + 1013904223u;
+      v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+      v ^= v >> 16u;
+      v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+      return v;
+    }
+    void main() {
+      float outline = texture(uLayers, vec3(vLocal * 0.5 + 0.5, vLayer), 2.5).a;
+      float cover = outline * ${SHADOW_GRAINS.toFixed(2)}
+                  * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
+      uvec2 p = uvec2(gl_FragCoord.xy);
+      uint beat = pcg(uvec3(p, 11u)).x & 3u;
+      uvec3 h = pcg(uvec3(p, (uFrame + beat) / 4u * 8u + 5u));
+      if (float(h.x) / 4294967296.0 >= cover) discard;
+      colour = vec4(${SHADOW_SHADE.map(c => c.toFixed(2)).join(', ')}, 1.0);
     }`;
 
   // A snowflake is made of the same grain as the static: every screen pixel
@@ -264,6 +309,7 @@ const Render = (() => {
       step: program(gl, FULLSCREEN, STATIC_STEP),
       show: program(gl, FULLSCREEN, STATIC_SHOW),
       flake: program(gl, FLAKE_VERT, FLAKE_FRAG),
+      shadow: program(gl, FLAKE_VERT, SHADOW_FRAG),
     };
     R.blank = gl.createVertexArray();
     const q = stream(gl, R.programs.flake.prog, [['aPos', 2], ['aLocal', 2], ['aTurn', 2], ['aLayer', 1], ['aEdge', 1], ['aGlow', 1], ['aSeed', 1]]);
@@ -509,36 +555,51 @@ const Render = (() => {
     }
   }
 
-  // One quad per layer per particle in view, bottom layer first.
+  // One quad per layer per particle in view, in tiers: every particle's
+  // lowest layer first, then every particle's second, and so on. R.tiers
+  // gets the vertex each tier starts at.
   function buildQuads(sim) {
-    const PER = Chem.LAYERS.length * 60;                  // floats one particle can need
-    let v = R.quads, n = 0;
+    const LAYERS = Chem.LAYERS.length;
     const sx = 2 * R.unit / R.W, sy = 2 * R.unit / R.H;
     // the middle of the screen on the surface, and half of what the screen shows, in spacings
     const px = R.unit * R.dpr, halfW = R.W / R.unit / 2, halfH = R.H / R.unit / 2;
     const midX = R.camPx[0] / px + halfW, midY = R.camPx[1] / px + halfH;
-    R.visible = 0;
+    // which particles are in view, and where on screen
+    let seen = R.seen, count = 0;
     for (let i = 0; i < sim.high; i++) {
-      const t = sim.trans[i];
-      if (sim.absent[i] && !t) continue;
+      if (sim.absent[i] && !sim.trans[i]) continue;
       const half = FLAKE_SIZE * sim.size[i] / 2;
       // where it is from the middle of the screen, the short way round the vessel
       let dx = sim.x[i] - midX, dy = sim.y[i] - midY;
       dx -= Math.round(dx / sim.width) * sim.width; dy -= Math.round(dy / sim.height) * sim.height;
       if (Math.abs(dx) > halfW + half * 1.42 || Math.abs(dy) > halfH + half * 1.42) continue;
-      const ox = dx + halfW, oy = dy + halfH;
-      R.visible++;
-      if (n + PER > v.length) { const bigger = new Float32Array(Math.max(PER * 64, v.length * 2)); bigger.set(v); v = R.quads = bigger; }
-      const cos = Math.cos(sim.turn[i]), sin = Math.sin(sim.turn[i]);
-      const glow = sim.crystal[i] * Sim.pulse(sim, i) * Math.min(1, sim.bank[i]);
-      const seed = (sim.gene[i] * 53.7 + sim.turn[i] * 7.3) % 1;      // its own facets, fixed for its life
-      const mask = t ? t.from.mask | t.to.mask : Chem.STATES[sim.state[i]].mask;
-      const moving = t ? t.from.mask ^ t.to.mask : 0;
-      const edge = t ? waveRadius(t, sim.progress[i]) : 9;
-      for (let layer = 0; layer < Chem.LAYERS.length; layer++) {
-        if (!(mask >> layer & 1)) continue;
-        const e = moving >> layer & 1 ? edge : 9;       // 9: far outside the sprite, so fully shown
-        for (const [lx, ly] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+      if (count * 3 + 3 > seen.length) { const bigger = new Float32Array(Math.max(3072, seen.length * 2)); bigger.set(seen); seen = R.seen = bigger; }
+      seen[count * 3] = i; seen[count * 3 + 1] = dx + halfW; seen[count * 3 + 2] = dy + halfH;
+      count++;
+    }
+    R.visible = count;
+    if (count * LAYERS * 60 > R.quads.length) R.quads = new Float32Array(count * LAYERS * 60 * 2);
+    const v = R.quads;
+    let n = 0;
+    for (let tier = 0; tier < LAYERS; tier++) {
+      R.tiers[tier] = n / 10;
+      for (let k = 0; k < count; k++) {
+        const i = seen[k * 3], t = sim.trans[i];
+        const mask = t ? t.from.mask | t.to.mask : Chem.STATES[sim.state[i]].mask;
+        // its layer on this tier: the tier-th one it has, counting from the bottom
+        let layer = -1;
+        for (let bit = 0, below = 0; bit < LAYERS; bit++) {
+          if (mask >> bit & 1 && below++ === tier) { layer = bit; break; }
+        }
+        if (layer < 0) continue;
+        const ox = seen[k * 3 + 1], oy = seen[k * 3 + 2], half = FLAKE_SIZE * sim.size[i] / 2;
+        const cos = Math.cos(sim.turn[i]), sin = Math.sin(sim.turn[i]);
+        const glow = sim.crystal[i] * Sim.pulse(sim, i) * Math.min(1, sim.bank[i]);
+        const seed = (sim.gene[i] * 53.7 + sim.turn[i] * 7.3) % 1;      // its own facets, fixed for its life
+        // 9: far outside the sprite, so fully shown
+        const e = t && (t.from.mask ^ t.to.mask) >> layer & 1 ? waveRadius(t, sim.progress[i]) : 9;
+        for (let corner = 0; corner < 6; corner++) {
+          const lx = CORNERS[corner * 2], ly = CORNERS[corner * 2 + 1];
           const qx = ox + half * (lx * cos - ly * sin), qy = oy + half * (lx * sin + ly * cos);
           v[n++] = qx * sx - 1; v[n++] = 1 - qy * sy;
           v[n++] = lx; v[n++] = ly; v[n++] = cos; v[n++] = sin;
@@ -546,8 +607,10 @@ const Render = (() => {
         }
       }
     }
+    R.tiers[LAYERS] = n / 10;
     return n / 10;
   }
+  const CORNERS = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
 
   // Step the static, then draw it and the snowflakes.
   function draw(sim, seconds, stepping) {
@@ -590,21 +653,35 @@ const Render = (() => {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);     // everything is premultiplied
-
     const verts = buildQuads(sim);
     if (verts) {
-      const u = P.flake.uniforms;
-      gl.useProgram(P.flake.prog);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
+      const u = P.flake.uniforms, us = P.shadow.uniforms;
+      gl.useProgram(P.flake.prog);
       gl.uniform1i(u.uLayers, 0);
+      gl.uniform2f(u.uLift, 0, 0);
       gl.uniform1f(u.uTime, seconds); gl.uniform1f(u.uWaterScale, 1 / (WATER_SPAN * R.unit * R.dpr));
       gl.uniform2f(u.uDrift, R.camPx[0], -R.camPx[1]);
       gl.uniform3fv(u.uDeep, Chem.LAYERS.flatMap(name => DEEP[name].map(c => c / 255 * GRAIN_DEPTH)));
       gl.uniform1ui(u.uFrame, R.frame);
+      gl.useProgram(P.shadow.prog);
+      gl.uniform1i(us.uLayers, 0);
+      gl.uniform1ui(us.uFrame, R.frame);
       gl.bindVertexArray(R.quadVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.quadBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, R.quads.subarray(0, verts * 10), gl.DYNAMIC_DRAW);
-      gl.drawArrays(gl.TRIANGLES, 0, verts);
+      // tier by tier: its shadows, multiplied into everything below, then the tier itself
+      for (let tier = 0; tier < Chem.LAYERS.length; tier++) {
+        const first = R.tiers[tier], n = R.tiers[tier + 1] - first;
+        if (!n) continue;
+        const reach = SHADOW_REACH * (tier + 1) * R.unit;        // screen px
+        gl.useProgram(P.shadow.prog);
+        gl.uniform2f(us.uLift, 2 * reach * SHADOW_TOWARDS[0] / R.W, -2 * reach * SHADOW_TOWARDS[1] / R.H);
+        gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
+        gl.drawArrays(gl.TRIANGLES, first, n);
+        gl.useProgram(P.flake.prog);
+        gl.blendFunc(gl.ONE, gl.ZERO);
+        gl.drawArrays(gl.TRIANGLES, first, n);
+      }
     }
     gl.bindVertexArray(null);
   }

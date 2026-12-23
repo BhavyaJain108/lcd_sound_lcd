@@ -237,6 +237,16 @@ Named series of progression:
    surface; it crosses the screen only because the camera floats. The surface wraps
    round, so sooner or later you pass the same rock again, changed.
 
+Layers are stacked in tiers, and each tier throws a shadow. Every snowflake's lowest
+layer lies on the surface, its next stands one tier up, and so on; all of one tier
+is drawn before any of the next. Before a tier is drawn, each of its layers darkens
+a share of the grains under its own blurred outline, shifted down and to the right
+by 0.1 spacings per tier (the light comes from the upper left). So a shadow falls on
+the water, on lower layers of the same snowflake and on lower neighbours, never on
+anything at its own height or above, and a snowflake of many layers stands out of
+the screen over the ones around it. Shadows that overlap multiply (`SHADOW_*` in
+`render.js`).
+
 Zooming stays on the same surface, and the point under the cursor stays put. The
 static is stretched or shrunk with everything else and its churn makes the grain
 fine again within a moment. The camera floats at the same pace across the screen
