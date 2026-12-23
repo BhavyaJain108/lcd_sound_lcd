@@ -637,13 +637,13 @@ function runJoints(t) {
 // sheet, `tag` how far above its middle its letter goes.
 // They are not in the piece yet: see STUDY.
 const SCREENS = {
-  A: { tag: 112, x: -250, z: 90,   turn: 160, at: 240, span: 400, rise: 50, from: 160 },
-  B: { tag: 132, x: -385, z: -140, turn: 22,  at: 232, span: 540, rise: 40, from: -12 },
+  A: { tag: 112, x: -250, z: 90,   turn: 160, at: 240, span: 360, rise: 22, from: 160 },
+  B: { tag: 132, x: -385, z: -140, turn: 22,  at: 232, span: 520, rise: 18, from: -12 },
   C: { tag: 285, x: 20,   z: -300, turn: -4,  at: 160, span: 800, rise: 30, from: -28 },
-  D: { tag: 34,  x: 62,   z: 34,   turn: -28, at: 262, span: 170, rise: 45, from: 28 },
-  E: { tag: 138, x: 335,  z: -60,  turn: -20, at: 258, span: 400, rise: 50, from: 8 }
+  D: { tag: 34,  x: 62,   z: 34,   turn: -28, at: 262, span: 170, rise: 40, from: 28 },
+  E: { tag: 138, x: 335,  z: -60,  turn: -20, at: 258, span: 360, rise: 22, from: 8 }
 };
-const HANG = { clear: 26, gone: 215 };       // what a screen hangs by is all there this far above its fixing, and has thinned away
+const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
                                              // to nothing by this far: it comes out of the blur just above the device
 // The stage set down where the figure stands, `round` radians round the globe
 // from its top: where its floor is, and its own right, up and toward-us.
@@ -662,8 +662,8 @@ const SCREEN_SDF = (() => {
   // D's arm reaches up and away to our right whichever way D faces: its joints, in D's own space
   const D = SCREENS.D, e = [Math.cos(D.turn * DEG), 0, Math.sin(D.turn * DEG)], H = D.at;
   const go = (a, along, upBy) => [a[0] + e[0] * along, a[1] + upBy, a[2] + e[2] * along];
-  const a0 = [0, H + 2, -2.5], a1 = go(a0, 15, 3), a2 = go(a1, -2, 27), a3 = go(a2, 20, 25), a4 = go(a3, -3, 24), a5 = go(a4, 150, 215);
-  const off = v3.mul([e[0] * 215 / 262, -150 / 262, e[2] * 215 / 262], 2.1);   // the long reach is two rails
+  const a0 = [0, H + 2, -2.5], a1 = go(a0, 15, 3), a2 = go(a1, -2, 27), a3 = go(a2, 20, 25), a4 = go(a3, -3, 24), a5 = go(a4, 60, 86);
+  const off = v3.mul([e[0] * 86 / 105, -60 / 105, e[2] * 86 / 105], 2.1);   // the long reach is two rails
   const H_ = id => f(SCREENS[id].at);
   const LEN = HANG.gone + 12;
   return frames + `
@@ -735,7 +735,7 @@ vec2 screenD(vec3 q) {
   float arm = min(rod(q, ${vec(a0)}, ${vec(a1)}, 1.9), rod(q, ${vec(a1)}, ${vec(a2)}, 1.9));
   arm = min(arm, min(rod(q, ${vec(a2)}, ${vec(a3)}, 2.1), rod(q, ${vec(a3)}, ${vec(a4)}, 2.1)));
   arm = min(arm, min(length(q - ${vec(a2)}), min(length(q - ${vec(a3)}), length(q - ${vec(a4)}))) - 3.4);
-  if (!(1.0 - smoothstep(${f(a4[1] + HANG.clear)}, ${f(a4[1] + HANG.gone - 20)}, q.y) <= gVeil))
+  if (!(1.0 - smoothstep(${f(a4[1] + HANG.clear)}, ${f(a4[1] + HANG.gone)}, q.y) <= gVeil))
     arm = min(arm, min(rod(q, ${vec(v3.add(a4, off))}, ${vec(v3.add(a5, off))}, 1.6), rod(q, ${vec(v3.sub(a4, off))}, ${vec(v3.sub(a5, off))}, 1.6)));
   return vec2(min(slab, arm), face);
 }
