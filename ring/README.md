@@ -190,6 +190,10 @@ and one that is on is bright static.
   They buzz (`EARTH.buzz`: most of each pixel is raw noise, new every frame) and are not quite solid
   (`EARTH.through`: a share of their pixels, different every frame, show what is behind), so they read as
   almost part of the air. Their corners and edges are square, not rounded.
+- **Televisions are mostly not there** (`EARTH.tv`). On most of a television's pixels, new ones every
+  frame, the figure pass looks on past it (`gSkip` takes the televisions out for that pixel) to whatever is
+  behind: a phone, the figure, or nothing, in which case the sky shows. So the phones are seen through the
+  televisions. A phone thins only where it is in front of the figure (`EARTH.over`).
 - **The light shows through.** The travelling light is full white. It is worked out for any point of a
   television or phone, not only its screen (`beamAt()`), so a body shows it too (`EARTH.back`): a lit
   television seen from behind glows, and where one overlaps the figure the part with the light behind it

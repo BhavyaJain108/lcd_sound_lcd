@@ -758,6 +758,8 @@ const EARTH = { shade: 0.30, light: 0.55,    // 22 — a television's or a phone
                 buzz: 0.8,                   // ... and it buzzes: how much of each pixel is raw noise, new every frame (0 = the calm static)
                 through: 0.22,               // and it is not quite solid: this share of its pixels, different every frame, show what is behind
                 over: 0.5,                   // where one is in front of the figure it thins: this share of its pixels show the figure through it
+                tv: 0.62,                    // a television is mostly not there: this share of its pixels show what is behind it,
+                                             // whatever that is (a phone, the figure, the sky), so the phones are seen through it
                 back: 0.9,                   // the travelling light shows through a body too, so it is seen from behind: how strongly
                 dark: 0.2 };                 // a screen with no light behind it is black, but fuzzy: how bright its specks of noise are
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
@@ -787,6 +789,7 @@ float box(vec3 p, vec3 b, float r) { vec3 q = abs(p) - b + r; return length(max(
 vec2 askew(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }
 float gNear = 14.0;           // how far from a screen a point must be before its rough outline will do
 float gVeil = 0.5;            // this pixel's grain: cables and arm are there only where they are more solid than it
+float gSkip = 0.0;            // 22: set to 1, the televisions are not there (for looking on past one)
 // Each gives two distances: to everything solid but the face, and to the face.
 // A and E — one thing, a thin-framed monitor hung by five cables, one of them coiled.
 vec2 monitor(vec3 q, float H, float lean) {
@@ -877,6 +880,7 @@ vec2 phoneRing(vec3 st) {
 }
 // 21 — the televisions round the head: one television, repeated round, each facing the middle of the head.
 vec2 tvRing(vec3 st) {
+  if (gSkip > 0.5) return vec2(1e5);
   vec3 r = st - uRing.xyz;
   float rough = length(vec2(length(r.xz) - ${f(TVS.out)}, r.y - ${f(TVS.up)})) - 172.0;
   if (rough > gNear) return vec2(rough);
@@ -1278,17 +1282,27 @@ void main() {
   float a = hit ? 1.0 : clamp(1.0 - near / uMap.z, 0.0, 1.0);   // a soft edge one pixel wide
   if (a <= 0.0) discard;
   vec3 p = ro + rd * (hit ? t : tNear);
-  // 22 — a television or a phone in front of the figure thins: on some of its pixels, new ones every frame, look on past it to the figure
+  // 22 — televisions and phones are not solid. A television is mostly not there: on most of its pixels, new ones
+  // every frame, look on past it to whatever is behind (a phone, the figure, or only sky). A phone thins only where
+  // it is in front of the figure. Neither thins where the travelling light is behind it: that is still seen.
   if (uScreens > 0.5 && hit) {
     vec2 first = screens(p);
-    if (min(first.x, first.y) < min(body(p), pole(p))
-        && float(pcg3d(uvec3(uvec2(gl_FragCoord.xy), uint(uTick) + 4409u)).x) / 4294967296.0 < ${EARTH.over.toFixed(2)} * (1.0 - uPower * beamAt(p))) {   // (but not where the light is: that is still seen)
-      float on = t;
-      for (int i = 0; i < 40; i++) {
-        float d = body(ro + rd * on);
-        if (d < 0.2) { p = ro + rd * on; break; }
-        on += d;
-        if (on > tEnd) break;
+    if (min(first.x, first.y) < min(body(p), pole(p))) {
+      vec2 tv = uScreens > 6.5 ? tvRing(uStage * (p - uStageAt)) : vec2(1e5);
+      bool isTv = min(tv.x, tv.y) < min(first.x, first.y) + 0.01;
+      float chance = float(pcg3d(uvec3(uvec2(gl_FragCoord.xy), uint(uTick) + 4409u)).x) / 4294967296.0;
+      if (chance < (isTv ? ${EARTH.tv.toFixed(2)} : ${EARTH.over.toFixed(2)}) * (1.0 - uPower * beamAt(p))) {
+        if (isTv) gSkip = 1.0;                             // from here on the televisions are not there for this pixel
+        float on = t;
+        bool found = false;
+        for (int i = 0; i < 48; i++) {
+          float d = isTv ? scene(ro + rd * on) : body(ro + rd * on);
+          if (d < 0.2) { found = true; break; }
+          on += d;
+          if (on > tEnd) break;
+        }
+        if (found) p = ro + rd * on;
+        else if (isTv) discard;                            // nothing behind it there: the sky shows
       }
     }
   }
