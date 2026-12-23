@@ -109,7 +109,8 @@ The lockup is ordinary HTML over the canvas.
 
 `Screens.psd` is a sheet of five screens, A to E, with a small sketch of where they go round the figure.
 Each is rebuilt as an object of this world: frames, cables and arms are the same dark liquid as the figure,
-with the same particle halo; a face that is not switched on is the static seen dimly through dark glass.
+with the same particle halo; a face that is not switched on is the static seen dimly through dark glass,
+and one that is on is bright static.
 
 | | What it is | Where |
 | --- | --- | --- |
@@ -133,8 +134,17 @@ with the same particle halo; a face that is not switched on is the static seen d
   itself does not pay for them. A face is told apart in the figure layer by carrying no halo mark.
 - `?screens` (or `window.RING_STUDY = 'screens'` before the script) shows them: `studyView()` picks the
   camera, `studyLabels()` the letters.
-- Still to come, in this order: switching them on, how their light falls in this world (the figure's
-  shadow multiplying, one per screen), then putting them into the piece.
+- Switched on (`uPower`, 0 to 1; in the study each view waits `LAMP.wait` seconds and then they come on):
+  - a face becomes bright static;
+  - the day goes down to dusk: most of the sun's light goes (`LAMP.dusk`) and the white sky becomes dark
+    static (`LAMP.night`), so the screens are what lights the world;
+  - each screen is a lamp (`lamp()` in the final pass, `uLamp`, `uLampFace`). Its light on the ground
+    depends on how far off it is and how squarely it faces the spot; `glow` in `SCREENS` sets how much
+    reaches the figure's feet. Only the figure stands in a lamp's way, so each lamp throws one shadow of
+    it, and the shadows fan out, darker where they cross;
+  - the planet is so small that its ground soon turns away from a lamp; `LAMP.wrap` lets the light a
+    good way round the curve anyway, or the pool would be only a patch at the figure's feet.
+- Still to come: agreeing how this lighting should look, then putting the screens into the piece.
 
 ## The words
 

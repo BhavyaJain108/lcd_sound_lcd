@@ -121,8 +121,11 @@
   17. Not in the piece yet: the five screens of Screens.psd (A to E), each
       rebuilt from its drawing as an object of this world and set round
       the figure as on the sheet. The wall sits on the ground; the rest
-      hang, their cables coming out of the blur just above them. They are
-      not switched on. `?screens` shows
+      hang, their cables coming out of the blur just above them, each
+      upright to the planet and turned to face the figure.
+  18. Switched on, their faces are bright static, the day goes down to
+      dusk, and each throws its own light on the ground and its own shadow
+      of the figure (LAMP). `?screens` shows
       them: the whole placement, then each on its own (see SCREENS, STUDY).
 
   The words that used to come through in the sky over the flag are kept in
@@ -629,7 +632,9 @@ function runJoints(t, onTheSpot) {                  // onTheSpot: running, but g
 // is: `x` is how far to the figure's right (our right), `z` how far toward
 // us (both measured round the ground), `at` how high its middle is above the
 // ground under it, drawing px. Every one is turned to face the figure,
-// wherever it is put (`off` would turn one away from that by so many degrees). A
+// wherever it is put (`off` would turn one away from that by so many degrees).
+// `glow` is how much light it throws on the ground at the figure's feet once
+// it is switched on (1 = as bright as the day was). A
 // hangs in front of B, so its back is to us; C is the wall behind; D is
 // the phone, the size of a phone in the figure's hand, on an arm by its head;
 // E hangs to the right. A and E are the same thing, seen from either side.
@@ -638,11 +643,11 @@ function runJoints(t, onTheSpot) {                  // onTheSpot: running, but g
 // sheet, `tag` how far above its middle its letter goes.
 // They are not in the piece yet: see STUDY.
 const SCREENS = {
-  A: { tag: 112, x: -240, z: 100,  at: 240, span: 360, rise: 22, from: 160 },
-  B: { tag: 132, x: -420, z: -170, at: 232, span: 520, rise: 18, from: -12 },
-  C: { tag: 285, x: 0,    z: -300, at: 216, span: 800, rise: 30, from: -28 },
-  D: { tag: 34,  x: 96,   z: 50,   at: 262, span: 170, rise: 40, from: 28 },
-  E: { tag: 138, x: 375,  z: -140, at: 258, span: 360, rise: 22, from: 8 }
+  A: { tag: 112, x: -150, z: 70,   at: 240, glow: 0.30, span: 360, rise: 22, from: 160 },
+  B: { tag: 132, x: -255, z: -60,  at: 232, glow: 0.34, span: 520, rise: 18, from: -12 },
+  C: { tag: 285, x: 0,    z: -300, at: 216, glow: 0.44, span: 800, rise: 30, from: -28 },
+  D: { tag: 34,  x: 96,   z: 50,   at: 262, glow: 0.08, span: 170, rise: 40, from: 28 },
+  E: { tag: 138, x: 190,  z: -60,  at: 258, glow: 0.30, span: 360, rise: 22, from: 8 }
 };
 // Each is upright to the planet where it is, not to the figure: its own up,
 // and so its cables, lie along the line out from the middle of the planet
@@ -650,6 +655,16 @@ const SCREENS = {
 // worked out in the stage's own space (where the planet's middle is straight
 // down), so it holds wherever the stage is put.
 const AIM = [0, 170, 0];                     // what they face: the middle of the figure
+// 18 — the screens switched on. Their faces become bright static, the day
+// goes down to dusk so that they are what lights the world, and each throws
+// its own light on the ground and so its own shadow of the figure.
+const LAMP = { soft: 420 * 420,              // keeps a lamp's light from running away close to it (its size, squared)
+               wrap: 0.85,                   // the planet is so small its ground soon turns away from a lamp: how far the light
+                                             // is let round the curve all the same (0 = not at all)
+               dusk: 0.84,                   // how much of the day's light goes as they come on
+               night: 0.30,                  // how dark the sky is then, as a share of the static's own brightness
+               edge: 9,                      // how sharp the shadows they throw are (the sun's is 14)
+               wait: 1.5, rise: 1.8 };       // looking them over: seconds before they come on, and seconds it takes
 for (const sc of Object.values(SCREENS)) {
   const fi = sc.x / GLOBE.r, th = -sc.z / GLOBE.r;
   const up = [Math.sin(fi) * Math.cos(th), Math.cos(fi) * Math.cos(th), -Math.sin(th)];
@@ -661,6 +676,9 @@ for (const sc of Object.values(SCREENS)) {
   const c = Math.cos(sc.turn * DEG), n = Math.sin(sc.turn * DEG);
   sc.upright = [east, up, south];
   sc.rows = [v3.sub(v3.mul(east, c), v3.mul(south, n)), up, v3.add(v3.mul(east, n), v3.mul(south, c))];   // its right, its up, the way it faces
+  // 18 — switched on, it is a lamp: how strong, so that the ground at the figure's feet gets `glow` from it
+  const d = v3.len(sc.mid), l = v3.mul(sc.mid, 1 / d);
+  sc.lamp = sc.glow / (Math.max((l[1] + LAMP.wrap) / (1 + LAMP.wrap), 0) * Math.max(-v3.dot(sc.rows[2], l), 0) / (d * d + LAMP.soft));
 }
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
                                              // to nothing by this far: it comes out of the blur just above the device
@@ -1175,6 +1193,10 @@ uniform vec3 uPulse;                                   // a burst of particles: 
 uniform uint uFrame;
 uniform vec2 uEnd;                                     // the ending: the shadow to white and the rest to black; then all to white
 uniform float uClouds;                                 // how dark the sky's darker pixels are: a trace of texture, later clouds
+uniform float uPower;                                  // 18: how far the screens are switched on
+uniform vec4 uLamp[5];                                 //     each screen as a lamp: where its middle is, and how strong (0 = not there)
+uniform vec3 uLampFace[5];                             //     and the way it faces
+uniform vec3 uDusk;                                    //     how much of the day goes, how dark the night sky is, how sharp the lamps' shadows
 uniform vec3 uBurst;                                   // the burst zoom: its middle (pixels) and how far in
 out vec4 o;
 ${HASH}
@@ -1194,6 +1216,30 @@ float sunlight(vec3 from) {
   }
   gNear = 14.0;
   return clamp(open, 0.0, 1.0);
+}
+
+// 18 — the light of one switched-on screen on a point of the ground. Only the
+// figure stands in its way, so each lamp throws one shadow of the figure.
+float lamp(vec3 on, vec3 n, vec4 at, vec3 face) {
+  if (at.w <= 0.0) return 0.0;
+  vec3 L = at.xyz - on;
+  float d = length(L);
+  vec3 l = L / d;
+  float g = max((dot(n, l) + ${LAMP.wrap.toFixed(2)}) / ${(1 + LAMP.wrap).toFixed(2)}, 0.0) * max(dot(face, -l), 0.0) * at.w / (d * d + ${LAMP.soft.toFixed(1)});
+  if (g < 0.003) return 0.0;
+  vec3 oc = on - uJ[2];
+  float b = dot(oc, l), h = b * b - dot(oc, oc) + 215.0 * 215.0;            // does the line to it pass near the figure at all
+  if (h > 0.0 && sqrt(h) - b > 0.0) {
+    float t = max(-b - sqrt(h), 4.0), end = min(sqrt(h) - b, d), open = 1.0;
+    for (int i = 0; i < 30; i++) {
+      float dd = body(on + l * t);
+      open = min(open, uDusk.z * dd / t);
+      if (open < 0.02 || t > end) break;
+      t += clamp(dd, 3.0, 60.0);
+    }
+    g *= clamp(open, 0.0, 1.0);
+  }
+  return g;
 }
 
 // Where the camera's line through a pixel meets the globe (false if it misses).
@@ -1228,10 +1274,18 @@ void main() {
   vec3 round = vec3(g, sqrt(max(0.0, 1.0 - dot(g, g))));                 // the globe's surface, lit from above
   float lit = 0.60 + 0.62 * max(dot(round, uSunSeen), 0.0);
   vec3 on;
-  if (uShadow > 0.0 && inside > 0.0 && onGlobe(gl_FragCoord.xy, on))      // where the figure and the pole stand in its light
-    lit *= 1.0 - uShadow * (1.0 - sunlight(on));
+  if ((uShadow > 0.0 || uPower > 0.0) && inside > 0.0 && onGlobe(gl_FragCoord.xy, on)) {
+    if (uShadow > 0.0) lit *= 1.0 - uShadow * (1.0 - sunlight(on));       // where the figure and the pole stand in the sun's light
+    if (uPower > 0.0) {                                                   // 18 — dusk, and the screens' own light
+      vec3 n = normalize(on - uBall.xyz);
+      float glow = 0.0;
+      for (int k = 0; k < 5; k++) glow += lamp(on, n, uLamp[k], uLampFace[k]);
+      lit = lit * (1.0 - uDusk.x * uPower) + uPower * glow;
+    }
+  }
   field *= mix(1.0, lit, uGlobe.w);
   vec3 white = vec3(0.965) - uClouds * (1.0 - t);
+  white = mix(white, mix(uLow, uHigh, t) * uDusk.y * room, uPower);        // 18 — the sky goes down to dark static as they come on
   field = mix(white, field, inside);
   float cov = fig.a;
   float lum = cov > 0.001 ? fig.r / cov : 0.0;
@@ -1241,13 +1295,14 @@ void main() {
   // 17 — a screen's face, not switched on: the static seen dimly through dark glass
   float face = uScreens > 0.5 && cov > 0.001 ? 1.0 - clamp((fig.g + fig.b) / cov, 0.0, 1.0) : 0.0;
   vec3 glass = mix(uLow, uHigh, 0.25 + 0.5 * t) * room * (0.22 + 0.55 * lum);
+  glass = mix(glass, mix(vec3(0.60, 0.63, 0.70), vec3(1.0), t) * (0.62 + 0.38 * clamp(lum * 1.4, 0.0, 1.0)), uPower);   // 18 — on: bright static
   vec3 col = mix(field, mix(body, glass, face), cov);
 
   vec2 halo = clamp(texture(uGlow, gl_FragCoord.xy / uRes).rg * 2.0, 0.0, 1.0);   // 1 at an edge, 0 away
   float pd = distance(gl_FragCoord.xy, uPulse.xy) / max(uPulse.z, 1.0);
   float dens = (max(pow(halo.r, 1.5), pow(halo.g, 1.5)) * uDensity + uPulseAmt * exp(-pd * pd)) * (1.0 - cov);
   vec3 h = vec3(pcg3d(uvec3(uvec2(p), uFrame >> 1u))) / 4294967296.0;
-  if (h.x < dens) col = mix(col, mix(vec3(0.07), vec3(1.0), inside), 0.55 + 0.45 * h.y);   // dark specks on white
+  if (h.x < dens) col = mix(col, mix(vec3(0.07), vec3(1.0), max(inside, uPower)), 0.55 + 0.45 * h.y);   // dark specks on white, bright ones on the dark
 
   // 13 — the shadow glows to white as everything else goes to black. Then the burst:
   // it rushes at the viewer, smeared outward along the way, until it is all there is.
@@ -1295,7 +1350,7 @@ const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch', 'uGlobe', 'uSky']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds', 'uPower', 'uLamp', 'uLampFace', 'uDusk']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -1775,8 +1830,18 @@ function render(t) {
   gl.uniform3f(SHOW.uSunSeen, cam[0] * sun[0] + cam[4] * sun[1] + cam[8] * sun[2],
     cam[1] * sun[0] + cam[5] * sun[1] + cam[9] * sun[2], cam[2] * sun[0] + cam[6] * sun[1] + cam[10] * sun[2]);
   const shadow = joints ? SHADOW * globePx[3] : 0;      // 11 — shadows come in with the globe
+  // 18 — the screens as lamps (only when they are there, and only the ones that are)
+  const lamps = new Float32Array(20), faces = new Float32Array(15);
+  if (look) Object.entries(SCREENS).forEach(([id, sc], k) => {
+    lamps.set([...fromStage(STAGE, sc.mid, STAGE.at), !look.id || look.id === id ? sc.lamp : 0], k * 4);
+    faces.set(fromStage(STAGE, sc.rows[2]), k * 3);
+  });
+  gl.uniform1f(SHOW.uPower, look ? look.power : 0);
+  gl.uniform4fv(SHOW.uLamp, lamps);
+  gl.uniform3fv(SHOW.uLampFace, faces);
+  gl.uniform3f(SHOW.uDusk, LAMP.dusk, LAMP.night, LAMP.edge);
   gl.uniform1f(SHOW.uShadow, shadow);
-  if (shadow > 0) rigUniforms(SHOW);
+  if (shadow > 0 || look) rigUniforms(SHOW);
 
   // 13 — the ending
   const back = t >= T_BACK;                              // 14 — then slowly back out of the white
@@ -1831,16 +1896,18 @@ let clock = 0, viewAt = +(params.get('screens') || 0) % VIEWS.length || 0, viewS
 const HOLD = params.has('hold') ? parseFloat(params.get('hold')) : null;      // ?hold=<seconds into the view> stops the sway there
 function studyView() {
   const since = HOLD !== null ? HOLD : clock - viewSince, sway = Math.sin(since * 0.75), id = VIEWS[viewAt], sc = SCREENS[id];
+  const power = smooth(clamp01((since - LAMP.wait) / LAMP.rise));               // 18 — a moment off, then they come on
   if (!sc)                                               // the whole placement, as the world's own camera sees it
-    return { id, pivot: [-30, 215, -80], span: [1220, 760], cam: M.mul(M.rotX(TILT_UP * DEG), M.rotY((TILT_OVER + 9 * sway) * DEG)) };
+    return { id, power, pivot: [-20, 190, -70], span: [900, 640], cam: M.mul(M.rotX(TILT_UP * DEG), M.rotY((TILT_OVER + 9 * sway) * DEG)) };
   const [e, u, n] = sc.upright.map(v => fromStage(STAGE, v));       // upright as it is
   const level = [e[0], u[0], n[0], 0, e[1], u[1], n[1], 0, e[2], u[2], n[2], 0, 0, 0, 0, 1];
-  return { id, pivot: v3.add(fromStage(STAGE, sc.mid, STAGE.at), v3.mul(u, sc.rise)), span: [sc.span, sc.span * 0.95],
+  return { id, power, pivot: v3.add(fromStage(STAGE, sc.mid, STAGE.at), v3.mul(u, sc.rise)), span: [sc.span, sc.span * 0.95],
            cam: M.mul(M.mul(M.rotX(11 * DEG), M.rotY((sc.from - sc.turn + 34 * sway) * DEG)), level) };
 }
 const studyEl = document.getElementById('study');
 function studyLabels(look, onScreen) {
   studyEl.style.display = 'block';
+  studyEl.style.color = look.power > 0.5 ? '#fff' : '#0c0c0d';
   studyEl.querySelector('b').textContent = look.id || 'PLACEMENT';
   studyEl.querySelector('i').textContent = (viewAt + 1) + ' / ' + VIEWS.length;
   for (const tag of studyEl.querySelectorAll('span')) {  // on the placement, each screen carries its letter
