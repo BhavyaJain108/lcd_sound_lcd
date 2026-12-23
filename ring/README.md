@@ -250,7 +250,7 @@ phone beyond the owner's own viewing.
 ## The poem's typeface (`type.html`, `type.js`)
 
 A separate page from the animation: a specimen of the typeface the poem will be
-set in, on the piece's sky (dimmed a little so white lettering shows).
+set in, on the piece's sky (turned well down so white lettering stands out).
 
 - `type.js` holds the letters and `TYPE.set(canvas, text, options)`, which lays
   text out on a 2D canvas. Every capital is a solid block told apart only by what
@@ -268,5 +268,6 @@ set in, on the piece's sky (dimmed a little so white lettering shows).
   step, up to `TYPING.grow` (40%) longer than the straight edge. Edges never pass
   through each other: where two meet, each keeps its own black line with a
   hairline between. The letter stays white and what has grown is flickering
-  static. `TYPING` in `type.html` holds the rates and widths.
+  static. The surface crackles: it zigzags anew at every flicker and throws thin
+  bolts that leap out and fall back. `TYPING` in `type.html` holds the rates and widths.
 - Not yet used by `index.html`.
