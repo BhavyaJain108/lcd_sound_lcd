@@ -36,7 +36,9 @@
 // A particle starts small and is larger the more layers it holds.
 //
 // The vessel starts EMPTY. Particles appear one by one, all in the same low
-// state, before the first spark.
+// state, before the first spark. warm() skips all that: it runs the opening
+// and then minutes of reaction in long steps, for a vessel that is already
+// well under way when first seen.
 //
 // No drawing in here — the browser renders it, node tests it.
 
@@ -83,6 +85,7 @@ const Sim = (() => {
   const BUCKET = 1.2;          // neighbours are looked up in cells about this wide, spacings
   const PATCH = 11;            // terrain: a fertile patch or a stretch of open water is about this wide
   const BARREN = 0.04;         // ...and open water still catches this much of the energy a fertile patch would
+  const LIVELY = 1.5;          // terrain: fertile ground gets this many times the bursts an even vessel would
   const REGION = 19;           // terrain: a region where everything runs larger or smaller is about this wide
   const SCALE = [0.75, 2.1];   // ...by this much, smallest to largest; most of the surface sits near 1
   const NEIGHBOURHOOD = [24, 14]; // a burst picks its spot from an area this wide and tall, spacings
@@ -104,6 +107,14 @@ const Sim = (() => {
   const wrapI = (i, n) => ((i % n) + n) % n;
   const wrapF = (v, size) => v - Math.floor(v / size) * size;
   const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+  // How many times something that happens `mean` times on average happens this time.
+  function howMany(rand, mean) {
+    const stop = Math.exp(-mean);
+    let n = -1, p = 1;
+    do { n++; p *= rand(); } while (p > stop && n < 1000);
+    return n;
+  }
 
   // Smooth noise over the vessel, 0..1, that wraps round with it.
   function noise(rand, width, height, period) {
@@ -177,7 +188,7 @@ const Sim = (() => {
       bursting: false,                   // true once random bursts are arriving
       injected: 0, leaked: 0, lost: 0,   // energy in, and the two ways out
       lastBurst: null,
-      grows: 0, sheds: 0, births: 0, deaths: 0, kindled: 0,
+      grows: 0, sheds: 0, births: 0, deaths: 0, kindled: 0, bursts: 0,
     };
     if (terrain) {
       // a little over half the surface is fertile; half of it runs at about
@@ -464,7 +475,7 @@ const Sim = (() => {
 
   function crystallise(sim, dt) {
     const { x, y, absent, trans, crystal, bank } = sim, cap = sim.high;
-    const recount = sim.tick % 6 === 0;                // neighbours change slowly; count them ten times a second
+    const recount = sim.tick % (dt > 0.05 ? 2 : 6) === 0;   // neighbours change slowly; count them ten times a second
     for (let i = 0; i < cap; i++) {
       let want = 0;
       if (!absent[i]) {
@@ -502,7 +513,7 @@ const Sim = (() => {
   // ---- one tick
 
   function step(sim, dt) {
-    const { gw, gh, heat, scratch, state, trans, progress, absent, rand } = sim, cap = sim.high;
+    const { gw, gh, state, trans, progress, absent, rand } = sim, cap = sim.high;
     sim.time += dt; sim.tick++;
 
     // 1. Transitions under way.
@@ -562,7 +573,8 @@ const Sim = (() => {
 
     // 4. Pairs kindle thirds (checked twenty times a second); crystals bank
     //    and pulse; everyone settles towards the size its layers give it.
-    if (sim.bursting && sim.tick % 3 === 0) kindle(sim, dt * 3);
+    if (dt > 0.03) { if (sim.bursting) kindle(sim, dt); }       // a long step: every time
+    else if (sim.bursting && sim.tick % 3 === 0) kindle(sim, dt * 3);
     crystallise(sim, dt);
     for (let i = 0; i < cap; i++) {
       const s = trans[i] && trans[i].to !== VOID ? trans[i].to : C.STATES[state[i]];
@@ -576,7 +588,10 @@ const Sim = (() => {
     //    a few small groups. On uneven terrain open water catches very little.
     //    On empty ground a burst leaves a new low particle behind, which is
     //    how a new group can begin.
-    if (sim.bursting && rand() < 1 - Math.exp(-BURST_HZ * sim.width * sim.height * dt)) {
+    //    (Nearly all of them land on fertile ground, so there are as many as
+    //    the fertile ground calls for, times LIVELY.)
+    const bursts = BURST_HZ * sim.width * sim.height * (sim.richness < 1 ? sim.richness * LIVELY : 1);
+    for (let n = sim.bursting ? howMany(rand, bursts * dt) : 0; n > 0; n--) {
       const ox = rand() * sim.width, oy = rand() * sim.height;
       const spanX = Math.min(sim.width, NEIGHBOURHOOD[0]), spanY = Math.min(sim.height, NEIGHBOURHOOD[1]);
       let bx = 0, by = 0, dense = 0, total = 0, most = 0;
@@ -590,7 +605,7 @@ const Sim = (() => {
       if (rand() < BARREN + most) {                  // a neighbourhood of open water mostly goes without
         const q = (BURST_Q[0] + (BURST_Q[1] - BURST_Q[0]) * rand() ** 2) * Math.min(3, 1 + BURST_POWER * dense);
         inject(sim, bx, by, q, BURST_RADIUS);
-        sim.lastBurst = { x: bx, y: by, q, dense, at: sim.time };
+        sim.lastBurst = { x: bx, y: by, q, dense, at: sim.time }; sim.bursts++;
         const open = OPEN_GROUND * sim.scaleAt(bx, by);
         if (clearance(sim, bx, by, open) >= open) {
           appear(sim, bx, by, C.LOW_STATES[(rand() * C.LOW_STATES.length) | 0], C.LAYER_SECONDS * 1.6, true);
@@ -600,27 +615,54 @@ const Sim = (() => {
 
     // 5b. Now and then a low snowflake simply appears on open ground. Alone it
     //     will evaporate; if two happen to land close together they kindle.
-    if (sim.bursting && rand() < 1 - Math.exp(-APPEAR_HZ * sim.width * sim.height * dt)) {
+    for (let n = sim.bursting ? howMany(rand, APPEAR_HZ * sim.width * sim.height * dt) : 0; n > 0; n--) {
       const ax = rand() * sim.width, ay = rand() * sim.height, open = OPEN_GROUND * sim.scaleAt(ax, ay);
       if (rand() < sim.fertile(ax, ay) && clearance(sim, ax, ay, open) >= open) {
         appear(sim, ax, ay, C.LOW_STATES[(rand() * C.LOW_STATES.length) | 0], C.LAYER_SECONDS * 1.6, true);
       }
     }
 
-    // 6. Heat spreads, round the edges too, and leaks.
-    const k = Math.min(DIFFUSION / (CELL * CELL) * dt, 0.2);
-    const keep = Math.exp(-LEAK * dt);
-    for (let y = 0; y < gh; y++) {
-      const row = y * gw, up = (y === 0 ? gh - 1 : y - 1) * gw, down = (y === gh - 1 ? 0 : y + 1) * gw;
-      for (let x = 0; x < gw; x++) {
-        const h = heat[row + x], left = x === 0 ? gw - 1 : x - 1, right = x === gw - 1 ? 0 : x + 1;
-        scratch[row + x] = h + k * (heat[row + left] + heat[row + right] + heat[up + x] + heat[down + x] - 4 * h);
+    // 6. Heat spreads, round the edges too, and leaks. (A long step spreads in
+    //    several passes, so that it stays stable.)
+    const spread = DIFFUSION / (CELL * CELL) * dt, passes = Math.max(1, Math.ceil(spread / 0.22)), k = spread / passes;
+    const keep = Math.exp(-LEAK * dt / passes);
+    let from = sim.heat, to = sim.scratch, total = 0;
+    for (let pass = 0; pass < passes; pass++) {
+      const still = 1 - 4 * k;
+      for (let y = 0; y < gh; y++) {
+        const row = y * gw, up = (y === 0 ? gh - 1 : y - 1) * gw - row, down = (y === gh - 1 ? 0 : y + 1) * gw - row;
+        // the two cells at the seam, then the run between them
+        for (const [c, left, right] of [[row, row + gw - 1, row + 1], [row + gw - 1, row + gw - 2, row]]) {
+          const spreadOut = still * from[c] + k * (from[left] + from[right] + from[c + up] + from[c + down]);
+          total += spreadOut; to[c] = spreadOut * keep;
+        }
+        for (let c = row + 1, end = row + gw - 1; c < end; c++) {
+          const spreadOut = still * from[c] + k * (from[c - 1] + from[c + 1] + from[c + up] + from[c + down]);
+          total += spreadOut; to[c] = spreadOut * keep;
+        }
       }
+      const swap = from; from = to; to = swap;
     }
-    for (let c = 0; c < heat.length; c++) {
-      sim.leaked += scratch[c] * (1 - keep);
-      heat[c] = scratch[c] * keep;
+    sim.leaked += total * (1 - keep);
+    sim.heat = from; sim.scratch = to;
+  }
+
+  // The opening: a spark on each of a scatter of fertile spots, and the bursts begin.
+  function ignite(sim) {
+    for (let k = Math.round(sim.width * sim.height / 120); k > 0; k--) {
+      const x = sim.rand() * sim.width, y = sim.rand() * sim.height;
+      if (sim.rand() < sim.fertile(x, y)) inject(sim, x, y, SPARK * 0.5);
     }
+    sim.bursting = true;
+  }
+
+  // Skip ahead: the opening if it has not happened yet, then `seconds` of
+  // reaction, in long steps. Coarser than watching it, and far quicker; what
+  // comes out is a vessel that has been reacting for that long.
+  function warm(sim, seconds, dt = 0.25) {
+    while (sim.emerging) step(sim, dt);
+    if (!sim.bursting) ignite(sim);
+    for (let t = 0; t < seconds; t += dt) step(sim, dt);
   }
 
   // Everything the vessel holds: heat, what the particles store, and what
@@ -657,7 +699,7 @@ const Sim = (() => {
     return { alive, busy, meanLayers: alive ? layers / alive : 0 };
   }
 
-  return { create, sow, empty, inject, appear, step, temperature, totalEnergy, stored, census, population, pulse, crowd, gather, VOID,
+  return { create, sow, empty, inject, ignite, warm, appear, step, temperature, totalEnergy, stored, census, population, pulse, crowd, gather, VOID,
            CELL, CRYSTAL_RADIUS, DIFFUSION, LEAK, SPARK, SPARK_RADIUS, BURST_HZ, BURST_Q, EMERGE_SECONDS };
 })();
 

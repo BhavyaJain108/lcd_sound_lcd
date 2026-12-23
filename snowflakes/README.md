@@ -9,6 +9,7 @@ it never repeats or settles.
 The surface is sixteen screens in size, and the screen is a camera floating slowly
 over it. Parts of it are fertile and parts are open green water, and in some regions
 everything runs larger, so as you float you pass structures of very different sizes.
+You jump in with the reaction already five minutes old, over a structure.
 
 Open `index.html` in a browser. Nothing to install or build.
 
@@ -18,7 +19,7 @@ Open `index.html` in a browser. Nothing to install or build.
 | Arrow keys | Steer: head left, right, up or down |
 | `F` | Hold still / float on |
 | `M` or **State map** | Show every state, the energy it stores, and every transition |
-| `R` or **Restart** | Empty the vessel and start again |
+| `R` or **Restart** | Start again: a fresh reaction, already under way, somewhere else |
 | `Space` | Pause |
 | `+` / `-` | Smaller, more numerous snowflakes / larger, fewer ones |
 | `D` | Switch between the formalised drawings and the hand-drawn originals |
@@ -152,8 +153,17 @@ complex without being fed.
   how close a pair must be to kindle, how tightly a triangle packs, how far shed
   layers are thrown, how near counts as a neighbour) is multiplied by the scale
   where it was born, from 0.75 to 2.1. Half the surface is below 0.92 and a tenth
-  above 1.7. After 30 minutes one run held seventeen structures, from three
-  snowflakes to 225, and about 1,300 snowflakes in all.
+  above 1.7. Fertile ground gets one and a half times the bursts an even vessel would
+  (`LIVELY`). In 25-minute runs at burst levels just below and just above that, the
+  surface levelled off at about 1,600 and 2,000 snowflakes, in twenty or so
+  structures of three to a few hundred.
+- **Skipping ahead.** `Sim.warm(sim, seconds)` runs the opening and then that many
+  seconds of reaction in quarter-second steps instead of sixtieths. Several bursts
+  can land in one step and heat spreads in several passes, so a long step stays
+  close to the real thing, though it lags it: across twelve one-screen runs, four
+  minutes skipped left 45 snowflakes on average against 72 watched, with 1.4 layers
+  each against 1.6. The page skips 300 seconds before its first frame, which took
+  1.7 seconds where it was measured.
 - **Size.** A snowflake's size is its own variation (0.7 to 1.3) times
   `0.4 + 0.15` per layer, so a single layer is about half the size of a full one.
 - One layer takes 0.75 s to come in or go out, so the shortest route from any single
@@ -188,18 +198,19 @@ Named series of progression:
 
 ## What you see
 
-1. The whole screen is green static: the colour of the Burst, the low state every
-   run starts from (`ORIGIN` in `sim.js`). The camera starts over a fertile stretch
-   and is already floating, at half a spacing a second (`DRIFT` in `main.js`), on a
-   course that sways gently either side of its heading.
-2. Over about five seconds small snowflakes of that one state appear at scattered
-   spots on the fertile ground, each at its own size and angle. There is no grid and
-   they may overlap. Once placed, a snowflake does not move on the surface; it
-   crosses the screen only because the camera floats.
-3. A spark of 90 q lands under the middle of the screen, and smaller ones on fertile
-   ground all over the surface. From then on bursts of 4 to 48 q keep landing,
-   mostly on whatever structures already exist.
-4. The opening scatter thins out: snowflakes that get no energy evaporate. Where
+1. You jump in. The surface has been skipped five minutes ahead (`HEAD_START` in
+   `main.js`), so structures are already there, and the camera starts over the most
+   crowded of a dozen random stretches, with a spark of 90 q under it. The water is
+   green static: the colour of the Burst, the low state everything began as
+   (`ORIGIN` in `sim.js`).
+2. The camera floats, at half a spacing a second (`DRIFT` in `main.js`), on a course
+   that sways gently either side of its heading. A snowflake does not move on the
+   surface; it crosses the screen only because the camera floats. There is no grid,
+   each snowflake has its own size and angle, and they may overlap.
+3. Bursts of 4 to 48 q keep landing, mostly on whatever structures already exist.
+   (Unseen, before the jump: the surface was green and empty, single Bursts appeared
+   on the fertile ground, and sparks landed all over it.)
+4. Snowflakes that get no energy evaporate. Where
    two sit close they kindle a third, then more, into small tightly packed
    structures that crystallise and pulse. Each spreads more slowly as it grows;
    structures starve and break up, and new ones begin elsewhere. All eleven states

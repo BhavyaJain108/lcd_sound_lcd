@@ -1,16 +1,17 @@
 'use strict';
 // Runs the show. The surface is many screens across, and the screen is a
-// camera floating slowly over it. It starts as green static — green water,
-// the colour of the Burst, the low state every run begins with — and Bursts
-// appear in it. A spark goes in under the camera, and others across the
-// surface, and from then on small random bursts of energy keep arriving, so
-// the reaction never repeats and never finishes. Parts of the surface are
-// fertile and parts are open water, and in some regions everything runs
-// larger: floating on, we meet larger and smaller structures.
+// camera floating slowly over it. We jump in where the reaction is already
+// minutes old — the vessel is skipped ahead before the first frame — and
+// over a structure, with a spark under the camera for good measure. The water
+// is green static, the colour of the Burst, the low state everything began
+// as. Small random bursts of energy keep arriving, so the reaction never
+// repeats and never finishes. Parts of the surface are fertile and parts are
+// open water, and in some regions everything runs larger: floating on, we
+// meet larger and smaller structures.
 
 (() => {
-  const SPARK_AFTER = 1.5;   // seconds between the last particle appearing and the spark
   const TICK = 1 / 60;
+  const HEAD_START = 300;    // seconds the reaction has already been running when we jump in
   const WORLD = 4;           // the surface is this many screens across, and this many down
   const DRIFT = 0.5;         // how fast we float over it, spacings per second
   const SWAY = [[0.45, 19], [0.2, 7.3]];   // the course wanders: radians either way, every so many seconds
@@ -22,7 +23,7 @@
   const restartButton = document.getElementById('restart-button');
 
   let sim = null, density = 14, seed = (Date.now() % 100000) | 1;
-  let seconds = 0, owed = 0, last = 0, readyAt = -1, paused = false;
+  let seconds = 0, owed = 0, last = 0, paused = false;
   let fps = 60;
   // the camera: its top-left corner on the surface, the way it is heading and
   // the way it has been told to head (radians, 0 = right), and how fast, 0..1
@@ -32,18 +33,23 @@
     view = Render.layout(density);
     sim = Sim.create(Math.round(view.width * WORLD), Math.round(view.height * WORLD), seed++, true);
     Render.bind(sim);
-    // start over the most fertile of a few stretches, so there is something to see
+    dive();
+  }
+
+  // Jump in: skip the vessel ahead, and put the camera over the most crowded
+  // of a few stretches, with a spark under it.
+  function dive() {
+    Sim.warm(sim, HEAD_START);
+    const reach = Math.min(view.width, view.height) * 0.4;
     let best = -1;
-    for (let k = 0; k < 40; k++) {
-      const x = Math.random() * sim.width, y = Math.random() * sim.height;
-      let ground = 0;
-      for (const [ox, oy] of [[0, 0], [-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]) {
-        ground += sim.fertile(x + ox * view.width, y + oy * view.height);
-      }
-      if (ground > best) { best = ground; cam.x = x - view.width / 2; cam.y = y - view.height / 2; }
+    for (let k = 0; k < 12; k++) {
+      const x = Math.random() * sim.width, y = Math.random() * sim.height, crowd = Sim.crowd(sim, x, y, reach);
+      if (crowd > best) { best = crowd; cam.x = x - view.width / 2; cam.y = y - view.height / 2; }
     }
+    Sim.inject(sim, cam.x + view.width / 2, cam.y + view.height / 2);
     Render.look(cam.x, cam.y);
-    readyAt = -1; owed = 0;
+    Render.flood();
+    owed = 0;
   }
 
   // Float on: the course sways a little either side of where it was told to head.
@@ -59,8 +65,7 @@
 
   function restart() {
     Sim.sow(sim);
-    Render.flood();
-    readyAt = -1; owed = 0;
+    dive();
   }
 
   function sparkAt(x, y) {
@@ -71,22 +76,7 @@
   function advance(dt) {
     seconds += dt; owed += dt;
     float(dt);
-    while (owed >= TICK) {
-      owed -= TICK;
-      Sim.step(sim, TICK);
-      if (sim.emerging || sim.bursting) continue;
-      if (readyAt < 0) readyAt = sim.time;
-      if (sim.time - readyAt > SPARK_AFTER) {
-        // the opening spark under the camera, smaller ones on fertile ground
-        // all over the surface, and then the bursts begin
-        Sim.inject(sim, cam.x + view.width / 2, cam.y + view.height / 2);
-        for (let k = 0; k < WORLD * WORLD * 3; k++) {
-          const x = Math.random() * sim.width, y = Math.random() * sim.height;
-          if (Math.random() < sim.fertile(x, y)) Sim.inject(sim, x, y, Sim.SPARK * 0.5);
-        }
-        sim.bursting = true;
-      }
-    }
+    while (owed >= TICK) { owed -= TICK; Sim.step(sim, TICK); }
   }
 
   function frame(now) {
@@ -105,8 +95,7 @@
     let heat = 0;
     for (let c = 0; c < sim.heat.length; c++) heat += sim.heat[c];
     const p = Sim.population(sim);
-    const phase = paused ? 'paused' : sim.emerging ? `${sim.origin.name} appearing`
-      : !sim.bursting ? 'waiting for the spark' : 'reacting';
+    const phase = paused ? 'paused' : afloat ? 'floating' : 'holding still';
     let members = 0;
     for (let i = 0; i < sim.cap; i++) if (!sim.absent[i] && sim.crystal[i] > 0.5) members++;
     status.textContent = `${phase}  ·  ${Render.R.visible} of ${p.alive} snowflakes in view  ·  ${p.meanLayers.toFixed(1)} layers each  ·  ` +

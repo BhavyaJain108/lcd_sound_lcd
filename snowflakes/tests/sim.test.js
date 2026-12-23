@@ -307,10 +307,7 @@ test('uneven terrain: open water and fertile patches, and regions where everythi
   scale.sort((p, q) => p - q);
   assert.ok(scale[0] < 0.8 && scale[scale.length >> 1] < 1.1 && scale[scale.length - 1] > 1.9, 'scale does not vary enough');
 
-  run(sim, Sim.EMERGE_SECONDS + 4);
-  for (let k = 0; k < 48; k++) Sim.inject(sim, sim.rand() * sim.width, sim.rand() * sim.height, Sim.SPARK * 0.5);
-  sim.bursting = true;
-  run(sim, 240);
+  Sim.warm(sim, 300);              // skip five minutes ahead
   assert.ok(Math.abs(books(sim)) < 2);
 
   // life keeps to the fertile ground
@@ -342,4 +339,38 @@ test('uneven terrain: open water and fertile patches, and regions where everythi
   const structures = [...sizes.values()].filter(n => n >= 3).sort((p, q) => q - p);
   assert.ok(structures.length >= 8, `only ${structures.length} structures`);
   assert.ok(structures[0] >= 5 * structures[structures.length >> 1], `largest ${structures[0]}, typical ${structures[structures.length >> 1]}`);
+});
+
+test('skipping ahead in long steps gives a vessel like one watched for as long', () => {
+  // bursts arrive at the same rate however long the step
+  const count = dt => {
+    const sim = Sim.create(100, 56, 9);
+    Sim.empty(sim); sim.emerging = false; sim.bursting = true;
+    for (let t = 0; t < 20; t += dt) Sim.step(sim, dt);
+    return sim.bursts;
+  };
+  const expected = Sim.BURST_HZ * 100 * 56 * 20, fine = count(DT), coarse = count(0.25);
+  assert.ok(Math.abs(fine - expected) < 0.12 * expected, `${fine} bursts in fine steps, expected about ${expected}`);
+  assert.ok(Math.abs(coarse - expected) < 0.12 * expected, `${coarse} bursts in long steps, expected about ${expected}`);
+
+  // a one-screen vessel after four minutes, watched and skipped: the same kind of place
+  const tally = sim => {
+    let members = 0;
+    for (let i = 0; i < sim.cap; i++) if (!sim.absent[i] && sim.crystal[i] > 0.5) members++;
+    return { ...Sim.population(sim), members };
+  };
+  const watched = [], skipped = [];
+  for (let seed = 40; seed < 46; seed++) {
+    const a = settled(20, 11, seed);
+    Sim.ignite(a); run(a, 240); watched.push(tally(a));
+    const b = Sim.create(20, 11, seed);
+    Sim.warm(b, 240); skipped.push(tally(b));
+    assert.ok(Math.abs(books(b)) < 0.5);
+    assert.equal(b.emerging, false); assert.equal(b.bursting, true);
+  }
+  const mean = (rows, key) => rows.reduce((sum, row) => sum + row[key], 0) / rows.length;
+  assert.ok(mean(skipped, 'alive') > 0.5 * mean(watched, 'alive') && mean(skipped, 'alive') < 2 * mean(watched, 'alive'),
+    `${mean(skipped, 'alive')} snowflakes skipped, ${mean(watched, 'alive')} watched`);
+  assert.ok(mean(skipped, 'members') > 5, 'nothing crystallised while skipping ahead');
+  assert.ok(Math.abs(mean(skipped, 'meanLayers') - mean(watched, 'meanLayers')) < 0.35);
 });
