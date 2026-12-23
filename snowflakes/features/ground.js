@@ -9,8 +9,11 @@
 //
 //   'ground' draws those unseen snowflakes into the height buffer (ctx.height:
 //            red is levels up from the floor, green is levels down, each
-//            level kit.LEVEL). They never change, so they are laid out once
-//            per vessel and the GPU places them each frame.
+//            level kit.LEVEL). Near the rock they never change. Far from
+//            any rock the floor is restless: mounds and pits swell up, spread
+//            and sink away, each on its own slow beat, so the contours there
+//            keep changing shape. All are laid out once per vessel and the
+//            GPU places (and times) them each frame.
 //   'edges'  reads the height buffer and shows only the edges between levels:
 //            grains on an edge that faces the light go pale, grains on one
 //            facing away go dark. Level ground is left alone.
@@ -23,6 +26,10 @@
   const PITCH = 0.62;         // the unseen snowflakes sit about this far apart, times the scale there, spacings
   const TERRACES = 0.2;       // the ground steps down from the rock across the nearest this-much of the surface (as a share of it)
   const PITS = 0.05;          // out on the flat floor beyond, this share of spots go deeper still
+  // Far from any rock the floor is restless: mounds and pits that swell up, spread and sink away again, each on its own slow beat.
+  const RESTLESS = 0.4;       // the share of spots that hold one, furthest from the rock (none at the foot of the terraces)
+  const BEAT = [9, 46];       // seconds one takes to come and go, shortest to longest
+  const SWELL = [1.4, 3.2];   // how much broader than a snowflake's own outline they are
   const EDGE_REACH = 0.1;     // an edge is found by comparing the ground this far either side, spacings
   const EDGE_GRAINS = 0.55;   // a full step facing straight at the light (or away) colours this share of its grains
   const EDGE_LIT = 0.45;      // a grain on an edge facing the light goes this far towards the Palette's `lit` colour
@@ -35,11 +42,21 @@
       // vKind: which layer's outline. vData.x: +1 raises the ground, -1 lowers it.
       this.shapes = ctx.kit.quads(`${GLSL.HEAD}
         uniform sampler2DArray uLayers;
+        uniform float uTime;
         ${GLSL.QUAD_IN}
         out vec4 colour;
         void main() {
+          // vData.z: seconds it takes to come and go (0: it never changes); vData.y: where in that it starts
+          vec2 at = vLocal;
+          float live = 1.0;
+          if (vData.z > 0.0) {
+            float beat = fract(uTime / vData.z + vData.y);
+            live = smoothstep(0.0, 0.3, beat) * (1.0 - smoothstep(0.6, 1.0, beat));
+            at /= mix(0.45, 1.0, smoothstep(0.0, 0.8, beat));          // it spreads as it goes
+            if (abs(at.x) > 1.0 || abs(at.y) > 1.0) discard;
+          }
           // the outline blurred and then firmed up: a level area with a sloping edge
-          float here = smoothstep(0.07, 0.34, texture(uLayers, vec3(vLocal * 0.5 + 0.5, vKind), 1.5).a) * ${LEVEL.toFixed(2)};
+          float here = smoothstep(0.07, 0.34, texture(uLayers, vec3(at * 0.5 + 0.5, vKind), 1.5).a) * ${LEVEL.toFixed(2)} * live;
           colour = vData.x > 0.0 ? vec4(here, 0.0, 0.0, 1.0) : vec4(0.0, here, 0.0, 1.0);
         }`);
     },
@@ -63,13 +80,22 @@
             // 0 out on the floor, 1 at the rock
             const near = Math.min(1, Math.max(0, (sim.lie(x, y) - (sim.terrain.water - TERRACES)) / TERRACES));
             let layers = 0, way = 1;
+            // 0 at the foot of the terraces, 1 at the spots furthest from any rock
+            const floorAt = sim.terrain.water - TERRACES, far = Math.min(1, Math.max(0, (floorAt - sim.lie(x, y)) / floorAt));
+            let beat = 0, swell = 1.5;
             if (near > 0) { if (rand() < fill) layers = Math.min(5, Math.floor(near * 3.6 + rand())); }
             else if (rand() < PITS * fill) { way = -1; layers = 1 + ((rand() * 3) | 0); }
+            else if (rand() < RESTLESS * far * Math.sqrt(far)) {
+              way = rand() < 0.5 ? -1 : 1; layers = 1 + ((rand() * 3) | 0);
+              beat = BEAT[0] + (BEAT[1] - BEAT[0]) * rand() * rand();
+              swell = SWELL[0] + (SWELL[1] - SWELL[0]) * rand() * (0.4 + 0.6 * far);
+            }
             if (!layers) continue;
             const turn = rand() * 6.283, gene = 0.7 + rand() * 0.6;
-            const half = 1.5 * size * gene * scale * (0.4 + 0.15 * layers) / 2;   // broad, so neighbours join into terraces
+            const half = swell * size * gene * scale * (0.4 + 0.15 * layers) / 2;   // broad, so neighbours join into terraces
             const order = Chem.LAYERS.map((_, k) => k).sort(() => rand() - 0.5).slice(0, layers);
-            for (const layer of order) data.push(x, y, Math.cos(turn), Math.sin(turn), half, layer, way, 0, 0, 0);
+            // (each layer of a restless one keeps its own time, so its outline changes as it goes)
+            for (const layer of order) data.push(x, y, Math.cos(turn), Math.sin(turn), half, layer, way, rand(), beat * (0.8 + 0.4 * rand()), 0);
           }
         }
       }

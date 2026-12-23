@@ -180,6 +180,7 @@ complex without being fed.
   seconds; kindling asks first whether it would happen even with every neighbour
   ready, and only then looks the neighbours up. With 9,000 snowflakes one step of
   the page's vessel took 2.6 ms where it was measured, thirty times a second.
+- **Borders.** The page's terrain also sets `border: 0.93`: of the snowflakes that would appear out on open water (shed layers landing, a third kindled beside a pair, one left by a burst), 93% never do. So the rock fills in and reacts but keeps its outline. In a two-minute run the snowflakes off the rock fell from 339 to 243 while those on it rose from 7,400 to 9,200.
 - **Skipping ahead.** `Sim.warm(sim, seconds)` runs the opening and then that many
   seconds of reaction in fifth-of-a-second steps instead of sixtieths. Several bursts
   can land in one step and heat spreads in several passes, so a long step stays
@@ -329,7 +330,7 @@ button, where it can be switched off or moved up and down the drawing order.
 
 | Feature | Key | What it adds |
 |---|---|---|
-| `ground`, `edges` | | The height of the ground, and the lit and shaded edges between its levels |
+| `ground`, `edges` | | The height of the ground, and the lit and shaded edges between its levels. Near the rock the ground is fixed terraces; far from any rock the floor is restless, with mounds and pits that swell, spread and sink away on beats of 9 to 46 seconds |
 | `shadows` | | The shadow each tier of snowflake layers throws on what is below |
 | `water` | | The light through rippling water on the snowflakes |
 | `float` | `F` | The camera's slow drift |

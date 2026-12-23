@@ -57,7 +57,7 @@ const Render = (() => {
   // A bloom also stains the sea round it, more faintly, in far broader bands with wavering, blurred edges:
   // how far past the coral's own reach (times, plus spacings); spacings one run of the gradient covers;
   // seconds a run takes to pass; how far a grain of sea goes towards the gradient's colour; how much of that colour is greyed
-  const SEA = { reach: [1.6, 3], run: 8, every: 22, strength: 0.45, greyed: 0.2 };
+  const SEA = { reach: [2.8, 10], run: 12, every: 26, strength: 0.5, greyed: 0.2 };
   // The colours come from the Palette (palette.js) and can change while the
   // page runs. DEEP: each layer's colour, and the water's, as the static's
   // grains start out before they pale. RGB: a lighter ink of each, for the
@@ -200,8 +200,8 @@ const Render = (() => {
             // and only then dissolves, slowly.
             float gone = clamp((age - I.z) / max(I.w, 0.01), 0.0, 1.0);
             reach *= 1.0 + 0.4 * gone;
-            float seeped = reach * (1.0 - exp(-age / 5.0));
-            float here = (1.0 - smoothstep(seeped - 3.0, seeped, wavy)) * (1.0 - smoothstep(0.45, 1.0, wavy / reach))
+            float seeped = reach * (1.0 - exp(-age / 8.0));
+            float here = (1.0 - smoothstep(seeped - 5.0, seeped, wavy)) * (1.0 - smoothstep(0.3, 1.0, wavy / reach))
                        * (0.7 + 0.65 * smoothstep(-0.1, 0.35, (age - I.z) / max(I.w, 0.01))) * (1.0 - smoothstep(0.4, 1.0, gone));
             if (here > 0.003) {
               float at = 1.0 - abs(fract((wavy / ${SEA.run.toFixed(1)} - age / ${SEA.every.toFixed(1)}) * 0.5) * 2.0 - 1.0);

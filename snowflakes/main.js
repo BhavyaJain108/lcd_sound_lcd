@@ -23,9 +23,10 @@
   const IN = 14;             // and zoomed right in, this many
   // The surface: three quarters open water, the rest rock — fertile ground
   // packed solid with snowflakes from the start, in masses tens of spacings
-  // across with ragged edges, that hold together even where no energy reaches.
+  // across with ragged edges, that hold together even where no energy reaches
+  // and keep their outline: hardly anything new appears out on the water.
   const SURFACE = { patch: 34, water: 0.75, shore: 0.03, rough: 0.3, region: 40, scale: [1.2, 2.1], skew: 1.5,
-                    lively: 4, packed: true, hold: 1 };
+                    lively: 4, packed: true, hold: 1, border: 0.93 };
   const GLIDE = 1.5;         // how quickly the camera takes up the drift it is asked for (and loses it), per second
 
   const stage = document.getElementById('stage');

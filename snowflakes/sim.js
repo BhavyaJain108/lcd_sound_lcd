@@ -98,6 +98,7 @@ const Sim = (() => {
     lively: 1.5,        // fertile ground gets this many times the bursts an even vessel would
     packed: false,      // start with the fertile ground already packed solid with snowflakes: rock
     hold: 0,            // how far a crystal on fertile ground keeps its members when it is starved, 0..1
+    border: 0,          // how firmly the fertile ground's edge holds, 0..1: the share of would-be newcomers on open water that never appear
   };
   const BARREN = 0.04;         // open water still catches this much of the energy a fertile patch would
   const PACK_HEAT = 0.35;      // q of heat each snowflake of a packed start brings with it
@@ -373,9 +374,14 @@ const Sim = (() => {
   // A particle appears at (x, y), growing from its centre. `fromOutside` says
   // whether the energy it holds is new to the vessel.
   function appear(sim, x, y, state, seconds, fromOutside, potential = 1) {
+    x = wrapF(x, sim.width); y = wrapF(y, sim.height);
+    if (sim.terrain && sim.terrain.border > 0) {       // off the fertile ground, most never appear: the rock keeps its outline
+      const ground = sim.fertile(x, y);
+      if (ground < 1 && sim.rand() >= ground + (1 - ground) * (1 - sim.terrain.border)) return -1;
+    }
     const i = freeSlot(sim);
     if (i < 0) return -1;
-    place(sim, i, wrapF(x, sim.width), wrapF(y, sim.height), state, potential);
+    place(sim, i, x, y, state, potential);
     sim.trans[i] = { from: VOID, to: state, sign: +1, barrier: 0, stored: 0, heat: 0, seconds, fromOutside };
     sim.births++;
     return i;
