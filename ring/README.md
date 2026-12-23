@@ -190,6 +190,11 @@ and one that is on is bright static.
   They buzz (`EARTH.buzz`: most of each pixel is raw noise, new every frame) and are not quite solid
   (`EARTH.through`: a share of their pixels, different every frame, show what is behind), so they read as
   almost part of the air. Their corners and edges are square, not rounded.
+- **The light shows through.** The travelling light is full white. It is worked out for any point of a
+  television or phone, not only its screen (`beamAt()`), so a body shows it too (`EARTH.back`): a lit
+  television seen from behind glows, and where one overlaps the figure the part with the light behind it
+  stays solid instead of thinning. Screens are fuzzy as the bodies are: black with specks of noise where no
+  light is (`EARTH.dark`), and a share of their pixels show what is behind.
 - Still to come: agreeing how this lighting should look, then putting the screens into the piece.
 
 ## The words

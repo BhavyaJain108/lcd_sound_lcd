@@ -149,6 +149,11 @@
       They buzz, almost part of the air round them, and their edges are
       sharp and square.
 
+  23. The travelling light is at full white, and it shows through a
+      television's or phone's body as well as on its screen, so it is seen
+      from behind and where one overlaps the figure. Screens are fuzzy as
+      the bodies are.
+
   The words that used to come through in the sky over the flag are kept in
   POEM, unused, for the typeface that is to come.
 
@@ -690,7 +695,7 @@ const LAMP = { soft: 420 * 420,              // keeps a lamp's light from runnin
                                              // screens: darkest when the screens blaze, back to full day when the lights are
                                              // round the open front and no screen has any to show
                edge: 9,                      // how sharp the shadows they throw are (the sun's is 14)
-               glare: 2.4,                   // how strongly a lit face's light spills over what is round it
+               glare: 3.4,                   // how strongly a lit face's light spills over what is round it
                gleam: [0.05, 0.50, 9],       // what of them shows on the figure's wet body: how much as soft light on the side
                                              // facing a screen, how much as that screen's reflection, and how tight the reflection is
                // 19 — the light goes round. The screens are windows onto one ring of screen round the figure, and
@@ -752,7 +757,9 @@ const EARTH = { shade: 0.30, light: 0.55,    // 22 — a television's or a phone
                                              // shade, and how much more in full light (the ground itself runs from about 0.6 to 1.2)
                 buzz: 0.8,                   // ... and it buzzes: how much of each pixel is raw noise, new every frame (0 = the calm static)
                 through: 0.22,               // and it is not quite solid: this share of its pixels, different every frame, show what is behind
-                over: 0.5 };                 // where one is in front of the figure it thins: this share of its pixels show the figure through it
+                over: 0.5,                   // where one is in front of the figure it thins: this share of its pixels show the figure through it
+                back: 0.9,                   // the travelling light shows through a body too, so it is seen from behind: how strongly
+                dark: 0.2 };                 // a screen with no light behind it is black, but fuzzy: how bright its specks of noise are
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
                                              // to nothing by this far: it comes out of the blur just above the device
 // The stage set down where the figure stands, `round` radians round the globe
@@ -1237,6 +1244,19 @@ out vec4 o;
 ${HASH}
 ${METAL}
 ${RIG_SDF}
+// 19 — how much of the travelling light is behind a point of a screen (or of its body): from the dark level up to 1
+float beamAt(vec3 p) {
+  vec3 st = uStage * (p - uStageAt);                   // 19 — where this point of the face is round the ring
+  if (uScreens > 6.5) st.xz -= uRing.xz;               // (the ring of phones is round the head, not the feet)
+  float lights = 0.0;
+  for (int k = 0; k < ${LAMP.beam.sides * LAMP.beam.lights}; k++) {     // every column, on every side of the ring
+    float off = atan(st.x, st.z) - uBeam.x + uBeam.w * float(k % ${LAMP.beam.lights}) + ${(Math.PI * 2 / LAMP.beam.sides).toFixed(5)} * float(k / ${LAMP.beam.lights});
+    off = atan(sin(off), cos(off));
+    lights += exp(-off * off / (uBeam.z * uBeam.z));
+  }
+  float beam = uBeam.y + (1.0 - uBeam.y) * smoothstep(0.30, 0.66, min(lights, 1.0));   // a column has an edge: black outside it, not a long fade
+  return beam;
+}
 void main() {
   vec3 ro, rd;
   sight(gl_FragCoord.xy, ro, rd);
@@ -1262,7 +1282,7 @@ void main() {
   if (uScreens > 0.5 && hit) {
     vec2 first = screens(p);
     if (min(first.x, first.y) < min(body(p), pole(p))
-        && float(pcg3d(uvec3(uvec2(gl_FragCoord.xy), uint(uTick) + 4409u)).x) / 4294967296.0 < ${EARTH.over.toFixed(2)}) {
+        && float(pcg3d(uvec3(uvec2(gl_FragCoord.xy), uint(uTick) + 4409u)).x) / 4294967296.0 < ${EARTH.over.toFixed(2)} * (1.0 - uPower * beamAt(p))) {   // (but not where the light is: that is still seen)
       float on = t;
       for (int i = 0; i < 40; i++) {
         float d = body(ro + rd * on);
@@ -1294,15 +1314,7 @@ void main() {
   vec2 sc = uScreens > 0.5 ? screens(p) : vec2(1e5);
   if (sc.y < min(sc.x, min(figure, post))) {             // 17 — a screen's face: marked by carrying no halo; red is its tone
     float seam = 0.5 + 0.5 * smoothstep(0.5 * uMap.z, 1.7 * uMap.z, seamC(p));
-    vec3 st = uStage * (p - uStageAt);                   // 19 — where this point of the face is round the ring
-    if (uScreens > 6.5) st.xz -= uRing.xz;               // (the ring of phones is round the head, not the feet)
-    float lights = 0.0;
-    for (int k = 0; k < ${LAMP.beam.sides * LAMP.beam.lights}; k++) {     // every column, on every side of the ring
-      float off = atan(st.x, st.z) - uBeam.x + uBeam.w * float(k % ${LAMP.beam.lights}) + ${(Math.PI * 2 / LAMP.beam.sides).toFixed(5)} * float(k / ${LAMP.beam.lights});
-      off = atan(sin(off), cos(off));
-      lights += exp(-off * off / (uBeam.z * uBeam.z));
-    }
-    float beam = uBeam.y + (1.0 - uBeam.y) * smoothstep(0.30, 0.66, min(lights, 1.0));   // a column has an edge: black outside it, not a long fade
+    float beam = beamAt(p);
     float tone = mix(clamp(0.34 + 1.6 * lum, 0.0, 1.0) * seam, beam * (0.84 + 0.16 * seam), uPower);
     o = vec4(tone * a, 0.0, 0.0, a);
     return;
@@ -1310,7 +1322,9 @@ void main() {
   if (sc.x < min(figure, post)) {                        // 22 — the body of a television or a phone is made of the planet's ground,
     float shade = 0.55 + 0.45 * dot(n, normalize(vec3(-0.35, 0.80, 0.50)));   // so it is lit as ground is: red is how much light falls on it
     if (uPower > 0.0) shade += 6.0 * (lum - lum0);        // (with the lit screens' light on it too)
-    o = vec4(clamp(shade, 0.0, 1.0) * a, 0.0, a, a);
+    // 23 — and the travelling light shows through it: its red is half shade, half glow
+    float glow = uPower * beamAt(p) * ${EARTH.back.toFixed(2)};
+    o = vec4((glow > 0.02 ? 0.5 + 0.5 * glow : 0.5 * clamp(shade, 0.0, 1.0)) * a, 0.0, a, a);
     return;
   }
   o = vec4(lum * a, post < figure ? vec2(0.0, a) : vec2(a, 0.0), a);
@@ -1331,10 +1345,10 @@ void main() {
     float x = float(i) * 0.375, w = exp(-0.5 * x * x);
     vec4 a = texture(uSrc, uv + uStepC * float(i));
     vec4 b = texture(uSrc, uv + uStepR * float(i));
-    vec4 g = texture(uSrc, uv + uStepC * float(i) * 2.6);          // 18 — a screen's face (it carries no halo mark), spread wide: its glare
+    vec4 g = texture(uSrc, uv + uStepC * float(i) * 1.5);          // 18 — a screen's face (it carries no halo mark), spread wide: its glare
     c += w * (uFirst > 0.5 ? a.g : a.r);
     r += w * (uFirst > 0.5 ? b.b : b.g);
-    f += w * (uFirst > 0.5 ? max(g.a - g.g - g.b, 0.0) * g.r / max(g.a, 1e-3) : g.b);   // (weighed by how bright it is there)
+    f += w * (uFirst > 0.5 ? max(g.a - g.g - g.b, 0.0) * g.r / max(g.a, 1e-3) + g.b * smoothstep(0.5, 0.95, g.r / max(g.a, 1e-3)) : g.b);   // (weighed by how bright it is there; and a body the light shows through)
     sum += w;
   }
   o = vec4(c / sum, r / sum, f / sum, 1.0);
@@ -1461,19 +1475,21 @@ void main() {
   vec3 body = wet * room * min(1.0, uFloor + uGain * lum);
   // 17 — a screen's face, not switched on: the static seen dimly through dark glass
   float face = uScreens > 0.5 && cov > 0.001 ? 1.0 - clamp((fig.g + fig.b) / cov, 0.0, 1.0) : 0.0;
-  vec3 glass = mix(uLow, uHigh, t) * room * (0.05 + 0.09 * lum);           // dark, black glass, not a mirror
-  glass = mix(glass, mix(vec3(0.90, 0.91, 0.94), vec3(1.0), float(pcg3d(uvec3(uvec2(p), uFrame + 811u)).x) / 4294967296.0) * min(1.0, 0.02 + 1.35 * lum), uPower);   // (snow, new every frame, not a smooth sheen)   // 18 — on: bright static
+  vec3 glass = vec3(0.015) + ${EARTH.dark.toFixed(2)} * pow(float(pcg3d(uvec3(uvec2(p), uFrame + 97u)).x) / 4294967296.0, 3.0);   // black, and fuzzy: specks of noise, new every frame
+  glass = mix(glass, vec3(1.0), uPower * min(1.0, 1.5 * lum));           // 18 — with the light behind it: full white
   // 22 — the body of a television or a phone: the planet's own static, a little darker than the ground
   // It buzzes, as if it were part of the air round it: mostly raw noise, new every frame, and here and there a pixel lets the world behind through.
   float prop = uScreens > 0.5 && cov > 0.001 ? clamp(fig.b / cov, 0.0, 1.0) : 0.0;
   vec3 fizz = vec3(pcg3d(uvec3(uvec2(p), uFrame + 3001u))) / 4294967296.0;
-  vec3 earth = mix(uLow, uHigh, mix(t, fizz.x, ${EARTH.buzz.toFixed(2)})) * room * (${EARTH.shade.toFixed(2)} + ${EARTH.light.toFixed(2)} * lum);
-  float there = cov * (1.0 - prop * step(fizz.y, ${EARTH.through.toFixed(2)}));
+  float glowing = prop * smoothstep(0.5, 0.95, lum);       // 23 — a body with the travelling light behind it: white
+  vec3 earth = mix(mix(uLow, uHigh, mix(t, fizz.x, ${EARTH.buzz.toFixed(2)})) * room * (${EARTH.shade.toFixed(2)} + ${EARTH.light.toFixed(2)} * min(lum, 0.5) * 2.0), vec3(1.0), glowing);
+  float alight = max(glowing, face * uPower * smoothstep(0.25, 0.7, lum)); // where the light is, it is solid; elsewhere screens are fuzzy as bodies are
+  float there = cov * (1.0 - max(prop, face) * (1.0 - alight) * step(fizz.y, ${EARTH.through.toFixed(2)}));
   vec3 col = mix(field, mix(mix(body, earth, prop), glass, face), there);
 
   vec3 spread = texture(uGlow, gl_FragCoord.xy / uRes).rgb;
   if (uScreens > 0.5 && uPower > 0.0)                    // 18 — a lit face glares: its light spills over what is round it
-    col = mix(col, vec3(1.0), min(${LAMP.glare.toFixed(2)} * uPower * pow(spread.b, 1.2) * (1.0 - 0.9 * (1.0 - face) * cov), 0.9));   // (not over what is solid: that stays a dark shape against it)
+    col = mix(col, vec3(1.0), min(${LAMP.glare.toFixed(2)} * uPower * pow(spread.b, 1.1) * (1.0 - 0.9 * (1.0 - face) * (1.0 - glowing) * cov), 0.96));   // (not over what is solid: that stays a dark shape against it)
   vec2 halo = clamp(spread.rg * 2.0, 0.0, 1.0);          // 1 at an edge, 0 away
   float pd = distance(gl_FragCoord.xy, uPulse.xy) / max(uPulse.z, 1.0);
   float dens = (max(pow(halo.r, 1.5), pow(halo.g, 1.5)) * uDensity + uPulseAmt * exp(-pd * pd)) * (1.0 - cov);
