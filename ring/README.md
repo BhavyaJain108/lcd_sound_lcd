@@ -150,20 +150,20 @@ and one that is on is bright static.
   - the planet is so small that its ground soon turns away from a lamp; `LAMP.wrap` lets the light a
     good way round the curve anyway, or the pool would be only a patch at the figure's feet.
 - The light goes round (`LAMP.beam`). The screens are treated as windows onto one ring of screen round the
-  figure. A pair of stars orbits the figure on that ring, the second `apart` behind the first and riding
-  lower (`high`). A star is a bright middle, a soft glow and four thin points (`core`, `halo`, `flare`); a
-  point of a face is lit by how near it is to a star on the ring (worked out per pixel in the figure pass,
-  `uBeam`), so the stars are seen crossing each screen and passing from one to the next. Each screen's
-  light on the ground, its shadow of the figure and its gleam on the body rise and fall as the stars pass
-  it, so they go round too.
+  figure. Columns of light travel round that ring, spaced evenly (`sides`: 2 puts one opposite the other;
+  each can be a short chain, `lights` and `gap`). A point of a face is bright only while a column is at
+  that point's place on the ring (worked out per pixel in the figure pass, `uBeam`), so a column is seen
+  crossing each screen and passing from one to the next. Each screen's light on the ground, its shadow of
+  the figure and its gleam on the body rise and fall as a column passes it, so they go round too.
 - World and sky answer the screens. `blaze` in `render()` is how much of all the screens is alight: at 1
-  the sun's light on the ground is down by `LAMP.dusk` and the sky by `LAMP.sky`; at 0, when the chain is
-  round the open front and no screen shows it, it is full day again.
-- **Flashing.** `rate` is orbits a second. At 1.5 the whole picture goes darker and lighter one and a half
-  times a second. Flashes of a large part of the picture faster than about three a second can trigger
-  seizures in people with photosensitive epilepsy, so going much faster is a risk to take knowingly; a
-  warning before it plays would be wise. A visitor whose device asks for reduced motion gets `calm` orbits
-  a second instead.
+  the sun's light on the ground is down by `LAMP.dusk` and the sky by `LAMP.sky`; at 0 it is full day.
+  With two opposite columns there is always some screen alight, so it swings between dark (a column on the
+  wall) and half-light (the columns at the sides), twice a turn.
+- **Flashing.** `rate` is turns a second; with two columns everything happens twice a turn, so at 0.75 the
+  whole picture goes darker and lighter one and a half times a second. Flashes of a large part of the
+  picture faster than about three a second can trigger seizures in people with photosensitive epilepsy,
+  so going much faster is a risk to take knowingly; a warning before it plays would be wise. A visitor
+  whose device asks for reduced motion gets `calm` turns a second instead.
 - Still to come: agreeing how this lighting should look, then putting the screens into the piece.
 
 ## The words
