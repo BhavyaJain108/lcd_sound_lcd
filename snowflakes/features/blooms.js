@@ -11,8 +11,16 @@
 // Either way it lies on the snowflakes and respects their height and shape,
 // and it stains the sea round it faintly in far broader, wavering bands.
 //
-// HOW ONE STARTS: a burst of energy lands on a crowd in or near the view when
-// one is due (see EVERY), or you click a coral.
+// MOST OF THE ROCK IN VIEW IS ALWAYS BLOOMING. Several times a second the
+// feature looks at random spots of rock in and just round the view; if one is
+// not within reach of a bloom that is still on the coral, a new bloom starts
+// there. So when the page opens the view fills with blooms over a few
+// seconds, as one runs off another takes its ground in a different gradient,
+// and as the camera floats, rock coming into view blooms too. Blooms left
+// well behind the view are dropped.
+//
+// HOW ELSE ONE STARTS: a burst of energy lands on a crowd in or near the view
+// when one is due (see EVERY), or you click a coral.
 // HOW ONE ENDS: on the clock, and slowly. When its time on the coral is up
 // (`lasts`) it runs off into the water: a pour sends out no more waves and
 // the last ones run on to the edge; oil drains off the higher layers and
@@ -36,6 +44,9 @@
 //   POUR, OIL  each kind's reach (spacings; each bloom's is 0.6 to 1.4 times this), how long it lasts on
 //              the coral, and how long it then takes to run off and dissolve in the water (seconds)
 //   OILY       the share of blooms that are oil
+//   COVER      keeping the rock in view covered: seconds between looks; how many random spots a look
+//              tries; a spot counts as covered within this share of a bloom's reach; and the share of
+//              all the places that blooms still on the coral may take (the rest are left for dissolving ones)
 //   MARGIN     a bloom is only started within this many screen px of the view
 //   CHAIN      how a bloom sets off another: the chance it does; how far through its time; how
 //              many times over (generations); the next one's reach against its own; the heat it puts in (q)
@@ -44,14 +55,15 @@
   const EVERY = [2.5, 6];
   const CROWD = 3;
   const NEAR = 2.6;
-  const POUR = { reach: 12, lasts: 20, dissolves: 26 };
-  const OIL = { reach: 10, lasts: 30, dissolves: 34 };
+  const POUR = { reach: 14, lasts: 22, dissolves: 22 };
+  const OIL = { reach: 12, lasts: 30, dissolves: 26 };
+  const COVER = { every: 0.2, tries: 28, within: 0.62, most: 0.6 };
   const OILY = 0.5;
   const MARGIN = 160;
   const CHAIN = { chance: 0.75, after: 0.35, generations: 2, smaller: 0.72, heat: 14 };
 
   const spot = [0, 0];
-  let seen = null, next = 0, sim = null, context = null;
+  let seen = null, next = 0, look = 0, sim = null, context = null;
 
   // Start one at (x, y): out of the biggest, most central snowflake near there.
   function bloom(x, y, ctx, parent = null) {
@@ -71,7 +83,7 @@
     let gradient = names[(Math.random() * names.length) | 0];
     if (parent && names.length > 1) while (gradient === parent.gradient) gradient = names[(Math.random() * names.length) | 0];
     ctx.kit.blooms.add({
-      x: sim.x[source], y: sim.y[source], kind: kind === OIL ? 'oil' : 'pour', lasts: kind.lasts, dissolves: kind.dissolves, gradient, start: ctx.seconds,
+      x: sim.x[source], y: sim.y[source], kind: kind === OIL ? 'oil' : 'pour', lasts: kind.lasts * (0.7 + 0.8 * Math.random()), dissolves: kind.dissolves, gradient, start: ctx.seconds,
       reach: parent ? Math.max(4, parent.reach * CHAIN.smaller) : kind.reach * (0.6 + 0.8 * Math.random()),
       generation: parent ? parent.generation + 1 : 0, chained: false,
     });
@@ -94,7 +106,7 @@
     },
 
     bind(vessel, ctx) {
-      sim = vessel; seen = sim.lastBurst; next = ctx.seconds + 1.5;
+      sim = vessel; seen = sim.lastBurst; next = ctx.seconds + 1.5; look = ctx.seconds + 0.5;
       ctx.kit.blooms.clear();
     },
 
@@ -113,6 +125,38 @@
           const wx = x - Math.floor(x / vessel.width) * vessel.width, wy = y - Math.floor(y / vessel.height) * vessel.height;
           if (Sim.crowd(vessel, wx, wy, 1.2) < CROWD) continue;
           if (bloom(x, y, ctx, b)) { Sim.inject(vessel, wx, wy, CHAIN.heat, 1.2); break; }
+        }
+      }
+      // Keep the rock in view covered. First drop the blooms left well behind the view.
+      const far = MARGIN * 2.5;
+      for (let k = going.length - 1; k >= 0; k--) {
+        const b = going[k], edge = far + b.reach * 2 * ctx.unit;
+        ctx.toScreen(b.x, b.y, spot);
+        if (spot[0] < -edge || spot[1] < -edge || spot[0] > ctx.W + edge || spot[1] > ctx.H + edge) going.splice(k, 1);
+      }
+      if (ctx.seconds >= look) {
+        look = ctx.seconds + COVER.every;
+        let onCoral = 0;
+        for (let k = 0; k < going.length; k++) if (ctx.seconds - going[k].start < going[k].lasts) onCoral++;
+        if (going.length < ctx.kit.blooms.MOST && onCoral < COVER.most * ctx.kit.blooms.MOST) {
+          // of a handful of random spots of rock, the one furthest outside every bloom still on the coral
+          let bx = 0, by = 0, best = 0;
+          for (let tries = 0; tries < COVER.tries; tries++) {
+            ctx.toWorld(-MARGIN + Math.random() * (ctx.W + 2 * MARGIN), -MARGIN + Math.random() * (ctx.H + 2 * MARGIN), spot);
+            const x = spot[0] - Math.floor(spot[0] / vessel.width) * vessel.width, y = spot[1] - Math.floor(spot[1] / vessel.height) * vessel.height;
+            if (Sim.crowd(vessel, x, y, 1.2) < CROWD) continue;
+            let clear = 9;                               // how far outside the nearest bloom's cover, in reaches
+            for (let k = 0; k < going.length && clear > 0; k++) {
+              const b = going[k];
+              if (ctx.seconds - b.start > b.lasts - 2) continue;        // running off: its ground is free again
+              let dx = Math.abs(b.x - x) % vessel.width, dy = Math.abs(b.y - y) % vessel.height;
+              if (dx > vessel.width / 2) dx = vessel.width - dx;
+              if (dy > vessel.height / 2) dy = vessel.height - dy;
+              clear = Math.min(clear, Math.hypot(dx, dy) / (COVER.within * b.reach) - 1);
+            }
+            if (clear > best) { best = clear; bx = x; by = y; }
+          }
+          if (best > 0) bloom(bx, by, ctx);
         }
       }
       const burst = vessel.lastBurst;

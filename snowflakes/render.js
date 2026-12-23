@@ -49,7 +49,7 @@ const Render = (() => {
   const COPY_MARGIN = 4;      // a wrapped copy of the vessel is drawn if it comes within this many spacings of the screen
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
   // Blooms: a coral bursting into a gradient (see "blooms" below, and features/blooms.js)
-  const BLOOMS = 12;          // the most at once, counting those still dissolving
+  const BLOOMS = 48;          // the most at once, counting those still dissolving
   const SEEP = 2.6;           // a liquid crosses the hollows of a snowflake this many times slower than it runs along the strokes
   const GEO_SPAN = 3.2;       // the longest way along a shape that the texture can hold, in half-widths
   const POUR = { every: 2.8, speed: 1.8, band: 0.8 };   // a pour: seconds between waves, spacings a second, the share of the gap a wave fills
@@ -57,7 +57,7 @@ const Render = (() => {
   // A bloom also stains the sea round it, more faintly, in far broader bands with wavering, blurred edges:
   // how far past the coral's own reach (times, plus spacings); spacings one run of the gradient covers;
   // seconds a run takes to pass; how far a grain of sea goes towards the gradient's colour; how much of that colour is greyed
-  const SEA = { reach: [2, 5], run: 8, every: 22, strength: 0.62, greyed: 0.2 };
+  const SEA = { reach: [1.6, 3], run: 8, every: 22, strength: 0.45, greyed: 0.2 };
   // The colours come from the Palette (palette.js) and can change while the
   // page runs. DEEP: each layer's colour, and the water's, as the static's
   // grains start out before they pale. RGB: a lighter ink of each, for the
@@ -351,7 +351,7 @@ const Render = (() => {
                        + (source ? 0.38 * (tiers - 1.0 - uTier) : 0.0);
             float turn = age / ${POUR.every.toFixed(2)} - away / ${(POUR.speed * POUR.every).toFixed(2)};
             float along = fract(turn) / ${POUR.band.toFixed(2)};
-            float depth = source ? 9.0 : max(1.0, 2.4 - 0.2 * hub) + 3.6 * (1.0 - smoothstep(0.2, 0.9, along)) + 0.8 * (chunk - 0.5);
+            float depth = source ? 9.0 : max(1.6, 3.2 - 0.15 * hub) + 3.6 * (1.0 - smoothstep(0.2, 0.9, along)) + 0.8 * (chunk - 0.5);
             float wet = 1.0 - smoothstep(depth - 0.2, depth + 0.2, uTier);
             here = turn > 0.0 && along < 1.0 ? wet * smoothstep(0.0, 0.05, along) * (1.0 - smoothstep(0.78, 1.0, along)) : 0.0;
             // When its time is up no more waves leave the source. Those already
@@ -375,7 +375,7 @@ const Render = (() => {
             float crept = I.x * 1.15 * (1.0 - exp(-age / 7.0));
             float edge = away + 0.9 * (smoothNoise(spot * 0.6 + 3.0) - 0.5) + 0.3 * (smoothNoise(spot * 1.9 + 11.0) - 0.5);
             // it lies only so deep: deep by the source, a skin further out; layers above it stay dry
-            float depth = source ? 9.0 : max(0.9, 3.0 - 0.25 * hub) + 0.7 * (chunk - 0.5);
+            float depth = source ? 9.0 : max(1.6, 3.6 - 0.18 * hub) + 0.7 * (chunk - 0.5);
             // When its time is up it runs off: it drains down off the higher
             // layers, and clears from the source outwards as it slides to the
             // edge and into the water, thinning as it goes.
@@ -387,7 +387,7 @@ const Render = (() => {
             // and it thins with distance from the source, unevenly: further
             // out, whole patches of it are missing, more of them the further
             // you go, and what is there is sparser
-            float thin = 1.0 - smoothstep(0.15, 1.0, hub / I.x);
+            float thin = 1.0 - smoothstep(0.45, 1.0, hub / I.x);
             float clump = 0.6 * smoothNoise(spot * 1.1 + 40.0 + B.z) + 0.4 * smoothNoise(spot * 3.1 + 71.0 + B.z);
             here *= smoothstep(clump - 0.14, clump + 0.14, thin * 1.25) * mix(0.3, 1.0, thin);
             vec2 swirl = 0.3 * fold(spot * 0.45, uTime * 0.05) + 0.14 * fold(spot * 1.2 + 7.0, uTime * 0.09);
