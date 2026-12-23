@@ -71,14 +71,14 @@ function drawWave(time) {                         // the wave on its own, along 
   cx.strokeStyle = '#fff'; cx.lineWidth = Math.max(2, 0.8 * u); cx.lineJoin = 'miter'; cx.stroke();
 }
 
-const setup = (c, stanza, firstWord) => POEMS.setup(c, stanza, firstWord, c.parentNode.clientWidth, scale, state.shape, still.matches);
+const setup = (c, stanza, firstWord) => POEMS.setup(c, [stanza], firstWord, c.parentNode.clientWidth, scale, state.shape, still.matches);
 function setAll() {
   const poem = document.getElementById('poem');
   let word = 0;
   blocks = POEM.map((stanza, i) => {
     const c = poem.children[i] || poem.appendChild(document.createElement('canvas'));
     c.setAttribute('role', 'img');
-    c.setAttribute('aria-label', stanza.map(l => l[0]).join(' ').toUpperCase());
+    c.setAttribute('aria-label', stanza.map(l => l[0]).join(' ').replace(/~/g, '').replace(/\//g, ' ').toUpperCase());
     const B = setup(c, stanza, word);
     word += B.words;
     return B;

@@ -2,11 +2,12 @@
   The poem, set and moving: shared by the typeface page (type.html) and the
   animation (index.html). Needs type.js.
 
-  POEMS.setup(canvas, stanza, firstWord, width, scale, shape, calm, height)
-      sizes the canvas for one stanza `width` CSS px wide at `scale` canvas px
-      to a CSS px, and returns the block B that the others work on
+  POEMS.setup(canvas, stanzas, firstWord, width, scale, shape, calm, height, columns)
+      sizes the canvas for a list of stanzas `width` CSS px wide at `scale`
+      canvas px to a CSS px, and returns the block B that the others work on
       (calm: true = nothing moves; height, if given, is how tall the whole
-      is to stand, CSS px: its lines are stretched to it).
+      is to stand, CSS px: its lines are stretched to it; columns: how many
+      side by side, 1 if not given).
   POEMS.layout(B, time)   where every letter stands at `time` seconds
   POEMS.field(B, glyphs)  works the stanza out for those places
   POEMS.draw(B, time)     draws it on the canvas and into B.img: white,
@@ -21,22 +22,29 @@ const POEMS = (() => {
   // The poem, a stanza to a sentence. Every line is stretched to the full width, so a line's words decide how
   // wide its letters stand; the number beside it is how tall it stands against letters of their drawn shape
   // (1 = as drawn, less = pressed flat and wide, more = tall and narrow).
-  // Broken where the width and the sense both allow: no line is squeezed much, and each stanza turns on a word.
-  //   1  the passive opening lies low; HYPNOTIZED looms over it.
+  // The common words give way to the others. A word marked ~ is set small and stands low in its line; the
+  // room it leaves over its head is taken by the letters of the line above, which come down into it. Two
+  // words joined by / are set small one over the other, in the room of one. A whole line of common words
+  // is simply a low line.
+  // Broken where the width and the sense both allow, each stanza turning on a word:
+  //   1  the passive opening is a low line; HYPNOTIZED looms over it.
   //   2  a list going under: SEDATED, is spread flat, BEHAVED & / ORGANIZED are two ranks of one height,
   //      and the sentence runs on past AND to drop its weight on ALGORITHMS.
-  //   3  OF ESCAPE stands up out of it; I HAVE BEEN comes back exactly as it began.
-  //   4  each line longer than the last, ending on PREMIUM OF / PROPAGANDA, the lockup.
+  //   3  ESCAPE stands up out of it; I HAVE BEEN comes back exactly as it began.
+  //   4  ending on PREMIUM / PROPAGANDA, the lockup.
   const POEM = [
-    [['I have been', 0.8], ['hypnotized', 1.15], ['by screens.', 1]],
-    [['Comforted,', 1], ['sedated,', 0.6], ['behaved &', 0.85], ['organized', 0.85], ['by my apps and', 0.9], ['algorithms.', 1.2]],
-    [['In moments', 0.9], ['of escape', 1.25], ['I have been', 0.8], ['able to create', 1], ['a few pieces.', 0.9]],
-    [['Explore', 0.7], ['the most', 0.7], ['premium of', 0.9], ['propaganda', 1.25]],
+    [['I have been', 0.5], ['hypnotized', 1.15], ['~by screens.', 1]],
+    [['Comforted,', 1], ['sedated,', 0.6], ['behaved ~&', 0.85], ['organized', 0.85], ['by/my apps ~and', 0.95], ['algorithms.', 1.2]],
+    [['~in moments', 0.9], ['~of escape', 1.25], ['I have been', 0.5], ['~able ~to create', 1], ['~a ~few pieces.', 0.9]],
+    [['Explore', 0.7], ['~the most', 0.8], ['premium ~of', 0.9], ['propaganda', 1.25]],
   ];
   const BLOCK = { measure: 640,                     // a line this many grid units long is set with letters as drawn; fixes the size of the wave and the black lines
                   letter: 5,                        // room between two letters of a word, grid units
                   word: 11,                         // between two words
                   line: 9,                          // between two lines
+                  stanza: 8,                        // and this much more between two stanzas
+                  column: 16,                       // between two columns, when the stanzas are set side by side
+                  small: 0.52,                      // a common word's size against the words round it
                   flicker: 33,                      // milliseconds between one drawing and the next
                   settle: 3 };                      // the words' places are worked out afresh every this many drawings
   const SWELL = { grow: 0.4,                        // an edge is this much longer than the straight line between its corners
@@ -84,34 +92,57 @@ const POEMS = (() => {
     for (let i = 0; i < 40; i++) { const a = (lo + hi) / 2; if (a / Math.sin(a) < 1 + SWELL.grow) lo = a; else hi = a; }
     most = Math.tan(lo / 2) / 2; }
   // What does not change from one drawing to the next: the block's size, and the arrays worked in.
-  function setup(c, stanza, firstWord, full, scale, shape, calm, high) {
+  // `stanzas` are set one under another, or in `cols` columns side by side.
+  function setup(c, stanzas, firstWord, full, scale, shape, calm, high, cols) {
+    cols = Math.max(1, Math.min(cols || 1, stanzas.length));
     let count = firstWord;
-    const lines = stanza.map(([text, tall]) => {
-      const words = text.toUpperCase().split(/\s+/).map(w => {
-        const letters = [...w].filter(TYPE.has);
-        return { id: count++, letters, wide: letters.reduce((a, ch) => a + TYPE.parts(ch, shape).w, 0) + BLOCK.letter * (letters.length - 1) };
+    const word = text => {
+      const letters = [...text.toUpperCase()].filter(TYPE.has).map(ch => ({ ch, w: TYPE.parts(ch, shape).w }));
+      return { id: count++, letters, wide: letters.reduce((a, l) => a + l.w, 0) + BLOCK.letter * (letters.length - 1) };
+    };
+    const read = ([text, tall], first) => {
+      const cells = text.split(/\s+/).map(token => {
+        const small = token[0] === '~', rows = (small ? token.slice(1) : token).split('/').map(word);
+        const size = rows.length > 1 ? 1 / rows.length : small ? BLOCK.small : 1;
+        return { rows, small: small && rows.length === 1, wide: Math.max(...rows.map(r => r.wide)) * size };
       });
-      return { words, tall, wide: words.reduce((a, w) => a + w.wide, 0) + BLOCK.word * (words.length - 1) };
-    });
-    const widest = BLOCK.measure, reach = SWELL.out + WAVE.most * WAVE.height + WAVE.fuzz;   // room all round for the border, grid units
-    const inner = full / (1 + 2 * reach / widest), unit = inner / widest * scale, pad = Math.ceil(reach * unit) + 2;   // unit: canvas px to a grid unit, for a plain line
-    const innerPx = Math.round(inner * scale);
-    for (const l of lines) l.plain = innerPx / l.wide * TYPE.H * l.tall;                                               // a line's height when nothing is pushing
-    let ink = lines.reduce((a, l) => a + l.plain, 0); const gap = BLOCK.line * unit;                                       // the lines' heights in all; the room between two
-    if (high) {                                   // asked to stand `high` CSS px in all: every line is stretched up or pressed down alike
-      const want = Math.max(ink * 0.4, high * scale - 2 * pad - gap * (lines.length - 1));
-      for (const l of lines) l.plain *= want / ink;
-      ink = want;
+      return { cells, tall, first, wide: cells.reduce((a, cell) => a + cell.wide, 0) + BLOCK.word * (cells.length - 1) };
+    };
+    const all = stanzas.map(stanza => stanza.map((line, i) => read(line, i === 0)));
+    const total = all.reduce((a, st) => a + st.length, 0), columns = [];      // the stanzas in order, each column given about as many lines
+    let column = [], lined = 0;
+    for (const st of all) {
+      if (column.length && columns.length < cols - 1 && lined + st.length / 2 > total * (columns.length + 1) / cols) { columns.push(column); column = []; }
+      column.push(...st); lined += st.length;
     }
-    const W = innerPx + 2 * pad, H = Math.round(ink + gap * (lines.length - 1)) + 2 * pad, N = W * H;
+    columns.push(column);
+    cols = columns.length;
+    const reach = SWELL.out + WAVE.most * WAVE.height + WAVE.fuzz;                               // room all round for the border, grid units
+    const wide = full / (cols + ((cols - 1) * BLOCK.column + 2 * reach) / BLOCK.measure);        // a column's width, CSS px
+    const unit = wide / BLOCK.measure * scale, pad = Math.ceil(reach * unit) + 2, colPx = Math.round(wide * scale);   // unit: canvas px to a grid unit, for a plain line
+    const between = Math.round(BLOCK.column * unit), gap = BLOCK.line * unit;
+    for (const lines of columns) {
+      lines.gaps = lines.reduce((a, l, i) => a + (i ? gap + (l.first ? BLOCK.stanza * unit : 0) : 0), 0);
+      for (const l of lines) l.plain = colPx / l.wide * TYPE.H * l.tall;                         // a line's height when nothing is pushing
+      lines.ink = lines.reduce((a, l) => a + l.plain, 0);
+    }
+    // every column stands as tall as the tallest, or as tall as asked: its lines are stretched up or pressed down alike
+    const tallest = high ? high * scale - 2 * pad : Math.max(...columns.map(lines => lines.ink + lines.gaps));
+    for (const lines of columns) {
+      const want = Math.max(lines.ink * 0.3, tallest - lines.gaps);
+      for (const l of lines) l.plain *= want / lines.ink;
+      lines.ink = want;
+    }
+    const W = cols * colPx + (cols - 1) * between + 2 * pad, H = Math.round(tallest) + 2 * pad, N = W * H;
     c.width = W; c.height = H; c.style.width = W / scale + 'px'; c.style.height = H / scale + 'px';
-    const B = { c, scale, shape, calm, words: count - firstWord, cx: c.getContext('2d', { willReadFrequently: true }), W, H, N, unit, pad, lines, ink, gap, innerPx, out: SWELL.out * unit,
+    const B = { c, scale, shape, calm, words: count - firstWord, cx: c.getContext('2d', { willReadFrequently: true }), W, H, N, unit, pad, columns, gap, colPx, between, out: SWELL.out * unit,
               base: new Uint8Array(N), first: new Float32Array(N), which: new Int32Array(N), U: new Float32Array(N), V: new Float32Array(N),
               ridge: new Uint8Array(N), lower: new Int32Array(N), vx: new Int16Array(N), vy: new Int16Array(N),
               pair: new Int32Array(N), side: new Float32Array(N), along: new Float32Array(N), half: new Float32Array(N),
               span: [], mid: [], dir: [], of: [], R: new Float32Array(4096), K: new Float32Array(4096), img: new ImageData(W, H),
               x0: pad, y0: pad, x1: W - pad - 1, y1: H - pad - 1 };
     B.img.data.fill(255);
+    layout(B, 0, true);                             // with nothing pushing: which letters stand over each common word, and take its room from then on
     return B;
   }
   function push(word, time) {                       // how hard a word is pushing now: 1 = its plain share
@@ -119,26 +150,70 @@ const POEMS = (() => {
     return Math.exp(FIGHT.strength * (0.62 * Math.sin(Math.PI * 2 * (time * a + chance(word, 3, 9))) + 0.38 * Math.sin(Math.PI * 2 * (time * b * 1.7 + chance(word, 4, 9)))));
   }
   // Where every letter stands now, each word and line at the size its push has won it.
-  function layout(B, time) {
-    const { lines, unit, pad, ink, gap, innerPx, shape } = B, glyphs = [];
-    for (const line of lines) {
-      for (const w of line.words) w.push = B.calm ? 1 : push(w.id, time);
-      line.push = Math.pow(line.words.reduce((a, w) => a + w.push * w.wide, 0) / line.words.reduce((a, w) => a + w.wide, 0), FIGHT.lines) * line.plain;
-    }
-    const pushes = lines.reduce((a, l) => a + l.push, 0), between = BLOCK.word * unit;
-    let y = pad;
-    for (const line of lines) {
-      const high = ink * line.push / pushes, uy = high / TYPE.H, room = innerPx - between * (line.words.length - 1);
-      const shares = line.words.reduce((a, w) => a + w.wide * w.push, 0);
-      let x = pad;
-      for (const w of line.words) {
-        const wide = room * w.wide * w.push / shares, ux = wide / w.wide;
-        let pen = 0;
-        for (const ch of w.letters) { glyphs.push({ c: ch, X: Math.round(x + pen * ux), Y: Math.round(y), ux, uy, word: w.id }); pen += TYPE.parts(ch, shape).w + BLOCK.letter; }
-        x += wide + between;
+  function layout(B, time, decide) {
+    const { columns, unit, pad, gap, colPx, between } = B, glyphs = [], wordGap = BLOCK.word * unit, inner = gap * 0.6;
+    columns.forEach((lines, ci) => {
+      const left = pad + ci * (colPx + between);
+      for (const line of lines) {
+        let sum = 0, weight = 0;
+        for (const cell of line.cells) {
+          cell.push = 0;
+          for (const w of cell.rows) { w.push = B.calm || decide ? 1 : push(w.id, time); cell.push = Math.max(cell.push, w.push); }
+          sum += cell.push * cell.wide; weight += cell.wide;
+        }
+        line.push = Math.pow(sum / weight, FIGHT.lines) * line.plain;
       }
-      y += high + gap;
-    }
+      const pushes = lines.reduce((a, l) => a + l.push, 0);
+      let y = pad;
+      lines.forEach((line, li) => {
+        if (li) y += gap + (line.first ? BLOCK.stanza * unit : 0);
+        const high = lines.ink * line.push / pushes, room = colPx - wordGap * (line.cells.length - 1);
+        const shares = line.cells.reduce((a, cell) => a + cell.wide * cell.push, 0);
+        let x = left;
+        for (const cell of line.cells) {
+          const wide = room * cell.wide * cell.push / shares, n = cell.rows.length;
+          cell.low = cell.small && li > 0;          // a common word stands low, unless nothing is above it to use the room
+          const rowHigh = n > 1 ? (high - inner * (n - 1)) / n : cell.low ? high * BLOCK.small : high;
+          cell.rows.forEach((w, ri) => {
+            const top = n > 1 ? y + ri * (rowHigh + inner) : y + high - rowHigh, ux = wide / w.wide;
+            let pen = 0;
+            for (const l of w.letters) { l.l = x + pen * ux; l.r = l.l + l.w * ux; l.t = top; l.b = top + rowHigh; l.word = w.id; pen += l.w + BLOCK.letter; }
+          });
+          x += wide + wordGap;
+        }
+        y += high;
+      });
+      // From the bottom line up: the room over a common word goes to the letters of the line above it. Those
+      // letters come down into it, and the whole line above shifts sideways so that they stand exactly over it.
+      for (let li = lines.length - 1; li > 0; li--) {
+        const floor = [], knots = [[left, left]];
+        for (const cell of lines[li - 1].cells) floor.push(...cell.rows[cell.rows.length - 1].letters);    // the letters that reach the line above's foot
+        for (const cell of lines[li].cells) {
+          if (!cell.low) continue;
+          const own = cell.rows[0].letters, from = own[0].l, to = own[own.length - 1].r;
+          if (decide) {
+            cell.over = floor.filter(l => (l.l + l.r) / 2 >= from && (l.l + l.r) / 2 <= to);
+            if (!cell.over.length) cell.over = [floor.reduce((a, l) => Math.abs((l.l + l.r) - (from + to)) < Math.abs((a.l + a.r) - (from + to)) ? l : a)];
+          }
+          const over = cell.over;
+          if (!over || !over.length || over[0].l <= knots[knots.length - 1][0]) continue;
+          knots.push([over[0].l, Math.max(from, knots[knots.length - 1][1])], [over[over.length - 1].r, to]);
+          cell.foot = own[0].t - gap * 0.7;         // how far down they come
+        }
+        if (knots.length === 1) continue;
+        knots.push([left + colPx, left + colPx]);
+        const shift = x => {
+          let k = 1;
+          while (k < knots.length - 1 && x > knots[k][0]) k++;
+          const [a, A] = knots[k - 1], [b, Bx] = knots[k];
+          return b > a ? A + (Bx - A) * (x - a) / (b - a) : A;
+        };
+        for (const cell of lines[li - 1].cells) for (const w of cell.rows) for (const l of w.letters) { const a = shift(l.l), b = shift(l.r); l.l = a; l.r = Math.max(b, a + 1); }
+        for (const cell of lines[li].cells) if (cell.low && cell.over && cell.foot) for (const l of cell.over) l.b = Math.max(l.b, cell.foot);
+      }
+      for (const line of lines) for (const cell of line.cells) for (const w of cell.rows) for (const l of w.letters)
+        glyphs.push({ c: l.ch, X: Math.round(l.l), Y: Math.round(l.t), ux: (l.r - l.l) / l.w, uy: (l.b - l.t) / TYPE.H, word: l.word });
+    });
     return glyphs;
   }
   // For every pixel: which edge's arc covers it, which meeting of two surfaces it is nearest, how far along
