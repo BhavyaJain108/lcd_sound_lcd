@@ -19,6 +19,7 @@ Open `index.html` in a browser. Nothing to install or build.
 | Click / tap | Send energy in at that point |
 | Arrow keys | Move while held (two at once for diagonals); the float then carries on that way |
 | `F` | Hold still / float on |
+| `L` or **Features** | List the features of the world: switch each on or off, or move it earlier or later |
 | `M` or **State map** | Show every state, the energy it stores, and every transition |
 | `R` or **Restart** | Start again: a fresh reaction, already under way, somewhere else |
 | `Space` | Pause |
@@ -232,7 +233,7 @@ Named series of progression:
    snowflakes grow layers and shed them, patches change colour, crystals pulse paler
    in sweeps, and the light through the water plays over it. At its edges
    snowflakes are kindled out into the water and evaporate back.
-4. The camera floats at two spacings a second (`DRIFT` in `main.js`) on a course
+4. The camera floats at two spacings a second (`DRIFT` in `features/float.js`) on a course
    that sways gently either side of its heading. A snowflake does not move on the
    surface; it crosses the screen only because the camera floats. The surface wraps
    round, so sooner or later you pass the same rock again, changed.
@@ -244,8 +245,7 @@ a share of the grains under its own blurred outline, shifted down and to the rig
 by 0.1 spacings per tier (the light comes from the upper left). So a shadow falls on
 the water, on lower layers of the same snowflake and on lower neighbours, never on
 anything at its own height or above, and a snowflake of many layers stands out of
-the screen over the ones around it. Shadows that overlap multiply (`SHADOW_*` in
-`render.js`).
+the screen over the ones around it. Shadows that overlap multiply (`features/shadows.js`).
 
 The ground has depth too, though it is the same green at every depth. Most of it is
 the floor: the lowest, most stable level, flat and unmarked. Across the fifth of the
@@ -259,7 +259,7 @@ faces the light from the upper left, dark if it faces away. So what you see is
 contours around the rock and a scatter of pits, and three kinds of level: pits and
 floor, the terraces, and the rock standing on them with its shadows. The ground
 never changes; it is laid out once per surface (`TERRACES`, `PITS`, `EDGE_*` in
-`render.js`).
+`features/ground.js`).
 
 Zooming stays on the same surface, and the point under the cursor stays put. The
 static is stretched or shrunk with everything else and its churn makes the grain
@@ -294,6 +294,144 @@ clump shifts gently rather than sweeping. Layers
 come and go through a soft edge that travels outwards or inwards. Crystals are not
 outlined; they show only as the static around them pulsing paler.
 
+## Adding a feature
+
+Everything in the picture beyond the static and the vessel is a *feature*: one
+object, in one file under `features/`, registered with `World.add()`. To add one,
+write the file and add one line to `index.html`, before `main.js`:
+
+```html
+<script src="features/my-thing.js"></script>
+```
+
+No other file needs editing. `features/burst-rings.js` is a complete example in
+under fifty lines; copy it. Features show up in the on-screen list (`L`), where each can
+be switched off or moved.
+
+### The object
+
+```js
+World.add({
+  id: 'my-thing',          // unique
+  name: 'My thing',        // shown in the list
+  on: true,                // starts switched on? (default true)
+  stage: 'over',           // when draw() runs: 'ground', 'flakes' or 'over' (default 'over')
+  order: 50,               // place within the stage; lower runs first (default 50)
+  key: 'b',                // optional: a lowercase key that switches it on and off
+
+  init(ctx) {},            // once, when drawing is ready: compile programs, make buffers
+  bind(sim, ctx) {},       // for every new vessel, and again on Restart (same sim object then): lay out what belongs to it
+  resize(ctx) {},          // after the screen changed size
+  frame(dt, ctx) {},       // once a frame while not paused, before the vessel steps
+  step(sim, dt, ctx) {},   // after every step of the vessel (30 a second, dt = 1/30)
+  draw(ctx) {},            // every frame, in its stage (also while paused)
+  tier(tier, ctx) {},      // just before each tier (0..4) of snowflake layers is drawn
+});
+```
+
+Every hook is optional. `init`, `bind` and `resize` are called whether the feature
+is on or off; the rest only while it is on. Keep per-frame work free of
+allocations (make arrays once, in `init` or `bind`).
+
+Keys already taken: `Space` `M` `R` `H` `F` `L` `D` `B` `+` `-` `Esc` and the arrows.
+
+### Stages, in the order a frame is drawn
+
+1. The static steps and is put on screen (not a feature).
+2. `'ground'`: for things that lie on or in the surface, under the snowflakes.
+   Built in: `ground` (order 10) adds terraces and pits to the height buffer;
+   `edges` (order 60) shows the height buffer's edges. A feature with an order
+   between them can add its own heights and get edges for free.
+3. `'flakes'`: `snowflakes` (order 50) draws the snowflakes, tier by tier, calling
+   every feature's `tier()` hook before each tier. `shadows` uses that hook.
+   `water` (order 60) is only a switch for the light in the snowflakes' shader.
+4. `'over'`: above everything. `float` (order 0) only uses `frame()`.
+
+### In `draw(ctx)`
+
+On entry the screen is the target, the viewport is the whole screen and blending
+is enabled. Choose the blending yourself (`ctx.kit.blend`). You may leave any
+program, texture, vertex array or blend function behind; if you draw into another
+framebuffer, bind the screen again (`gl.bindFramebuffer(gl.FRAMEBUFFER, null)`)
+before you return. Use texture unit 0 freely.
+
+In `tier(tier, ctx)` the snowflakes' vertex array is bound and their layer texture
+is on unit 0; draw that tier's quads with
+`gl.drawArrays(gl.TRIANGLES, ctx.tier.first, ctx.tier.count)` and a program made
+from `ctx.kit.FLAKE_VERT` (see `features/shadows.js`).
+
+### `ctx`
+
+One object, the same every time, kept up to date. Distances on the surface are in
+*spacings*; the vessel is `sim.width` by `sim.height` spacings and wraps round.
+
+| Field | What it is |
+|---|---|
+| `gl` | The WebGL2 context |
+| `kit` | The drawing helpers below |
+| `sim` | The vessel (see below) |
+| `W`, `H` | The screen, CSS px |
+| `dpr`, `fw`, `fh` | Device px per CSS px; the drawing buffer, device px |
+| `unit`, `unitPx` | CSS px per spacing; device px per spacing (both change with the zoom) |
+| `zoom` | 1 zoomed right out, up to 4 zoomed right in |
+| `seconds` | Seconds of running time (stops while paused) |
+| `frame` | A counter that goes up each time the static steps (for grain) |
+| `paused` | Whether the page is paused |
+| `origin` | `[x, y]`: the screen's top-left corner on the surface, spacings. Not wrapped: it can be any size or negative |
+| `view` | `[w, h]`: how many spacings the screen shows |
+| `camera` | `{ x, y, heading, course, drift(dx, dy) }`: where the camera is (spacings, as `origin` but before snapping to pixels), the way it is heading and has been told to head (radians, 0 = right). In `frame()`, call `drift(dx, dy)` to ask it to move at that many spacings a second; it eases towards the sum of what all features ask |
+| `light` | `[0.555, 0.832]`: the way shadows fall on screen (x right, y down). The light comes from the upper left |
+| `layers` | The snowflake layers: a `TEXTURE_2D_ARRAY`, layer n = `Chem.LAYERS[n]` (corona, burst, lattice, web, star). a: weathered opacity, rg: surface normal, b: shade |
+| `height` | `{ tex, fbo }`: the height of the ground as the screen shows it, screen-sized RGBA8, cleared every frame. Red: levels up from the floor; green: levels down; one level is `kit.LEVEL` (0.1). Add to it with `kit.blend('add')` |
+| `tier` | `{ index, first, count }`, during a `tier()` hook |
+| `toScreen(x, y, out?)` | Surface to screen (CSS px), by the copy of the vessel nearest the middle of the screen. Returns `[sx, sy]` (pass an array as `out` to avoid making one) |
+| `toWorld(sx, sy, out?)` | Screen (CSS px) to surface, wrapped into the vessel |
+| `eachCopy(fn)` | Calls `fn(originX, originY)` for each wrapped copy of the vessel on screen: a point `(x, y)` of that copy is at `((x - originX) * unit, (y - originY) * unit)` CSS px. `kit.quads` and `kit.grains` do this for you |
+
+### `ctx.kit`
+
+| Helper | What it does |
+|---|---|
+| `grains()` | The easy way to draw. Grains of colour in simple shapes, placed on the surface afresh each frame. Returns `{ clear(), add(x, y, half, kind, r, g, b, share, turn = 0), draw(ctx) }`. `x, y`: centre, spacings. `half`: half its width, spacings. `kind`: 0 a soft disc, 1 a ring, 2 + n the outline of snowflake layer n. `r g b`: colour, 0..1. `share`: the share of the shape's pixels that become grains, 0..1. `turn`: radians. Call `kit.blend(...)` before `draw` |
+| `quads(frag, dynamic = false)` | Your own shader on quads placed on the surface by the GPU. An instance is `kit.QUAD_FLOATS` (10) floats: centre x, y (spacings); cos and sin of its turn; half its width (spacings); one number (`vKind`); four numbers (`vData`). Returns `{ fill(data, count?), use(), draw(ctx), uniforms, count }`. `fill` takes an array of those floats (or a `Float32Array` and how many quads of it to use). `use()` makes the program current and returns its uniform locations, to set your own. `draw` draws every quad in every wrapped copy on screen, and fills these uniforms if your shader declares them: `uFrame` (uint), `uLayers` (sampler2DArray, bound to `ctx.layers`), `uUnitPx` (float), `uLight` (vec2), `uTime` (float). Pass `dynamic = true` if you refill it every frame |
+| `blend(how)` | `'replace'` (grains that cover what is under them), `'multiply'` (darken), `'add'` (sum; for the height buffer), `'mix'` (towards the colour drawn, by its alpha) |
+| `program(vert, frag)` | Compile and link; returns `{ prog, uniforms }` with every uniform's location by name |
+| `FULLSCREEN`, `fullscreen()` | A vertex shader for a triangle covering the screen, and the call that draws it |
+| `GLSL.HEAD` | The first lines of a fragment shader (`#version 300 es` and precisions) |
+| `GLSL.QUAD_IN` | Declares what a `quads` fragment shader receives: `vLocal` (vec2, -1..1 across the quad), `vTurn` (vec2), `vKind` (float), `vData` (vec4) |
+| `GLSL.PCG` | `uvec3 pcg(uvec3)`: a hash |
+| `GLSL.GRAIN` | `float grain(uint salt, uint every)`: 0..1, one value per screen pixel, re-rolled every `every` frames (a power of two). Needs `GLSL.PCG` before it; declares `uniform uint uFrame` |
+| `FLAKE_VERT` | The snowflakes' vertex shader, for `tier()` hooks: varyings `vLocal`, `vTurn` (vec2), `vLayer`, `vEdge`, `vGlow`, `vSeed` (float), and `uniform vec2 uLift` (a shift in clip units) |
+| `LEVEL`, `FLAKE_SIZE`, `SOFT`, `BLUR` | One level of ground in the height buffer (0.1); a snowflake's sprite width in spacings per unit of `sim.size` (1.08); the softness of a growing edge; the usual blur (texture LOD bias) of an outline |
+| `RGB`, `DEEP` | Each layer's ink, and its deepened version the grains start from: `{ corona, burst, lattice, web, star }`, each `[r, g, b]` 0..255 |
+
+The look everything shares: **one screen pixel is one grain**. Nothing is drawn
+with smooth alpha. A shape is a share of pixels switched to a colour (`discard`
+the rest), re-rolled every few frames so it buzzes. Colours run from the layers'
+colours through pastels to white. The static's water is the green of `DEEP.burst`.
+
+### The vessel
+
+Read anything on `sim`; change it only through `Sim`'s functions.
+
+- Size and terrain: `sim.width`, `sim.height`; `sim.fertile(x, y)` (0 open water
+  to 1 rock ground); `sim.lie(x, y)` (0..1, the ground's rank: rock is where it
+  is above `sim.terrain.water`); `sim.scaleAt(x, y)` (how large everything runs
+  there, 1.2 to 2.1); `sim.time` (seconds of reaction).
+- Snowflakes: slots `0 .. sim.high - 1`. Slot `i` holds one if `!sim.absent[i]`
+  (or is appearing or vanishing if `sim.trans[i]`). `sim.x[i]`, `sim.y[i]`;
+  `sim.size[i]` (relative size); `sim.state[i]` (index into `Chem.STATES`, each
+  `{ id, name, layers: [names], mask, E }`); `sim.crystal[i]` (0..1);
+  `sim.bank[i]` (heat it holds); `sim.turn[i]` (radians); `sim.scale[i]`.
+- Heat: `sim.heat`, a `Float32Array` of `sim.gw` by `sim.gh` cells, each
+  `Sim.CELL` (0.5) spacings; `Sim.temperature(sim, i)` at snowflake `i`.
+- `sim.lastBurst`: `{ x, y, q, dense, at }`, a new object each time a burst lands.
+- `Sim.inject(sim, x, y, q, radius)`: pour in `q` of heat (the opening spark is
+  `Sim.SPARK` = 90, radius 1.4). `Sim.appear(sim, x, y, state, seconds, true)`:
+  a snowflake appears (`state` from `Chem.byId`, e.g. `Chem.byId.star`).
+  `Sim.crowd(sim, x, y, radius)`: how many snowflakes within `radius`.
+  `Sim.gather(sim, x, y, radius)`: their slots (an array reused by the next call).
+
 ## Files
 
 | File | Purpose |
@@ -303,8 +441,13 @@ outlined; they show only as the static around them pulsing paler.
 | `sheet.html` | The nine figures of the sheet, formalised |
 | `chemistry.js` | States, energies, transitions, rates |
 | `sim.js` | The vessel: heat, growing, shedding, kindling, crystals, bursts, terrain |
-| `render.js` | WebGL2: static and the snowflakes made of it; and the state map |
-| `main.js` | Timeline, the floating camera and input |
+| `world.js` | The list of features: what a feature is, and running, switching and ordering them |
+| `render.js` | WebGL2: the static, the snowflakes made of it, the state map, and the kit and ctx features draw with |
+| `features/ground.js` | Feature: the relief of the ground (terraces and pits into the height buffer; lit and shaded edges) |
+| `features/shadows.js` | Feature: shadows under the snowflakes' layers |
+| `features/float.js` | Feature: the camera floats |
+| `features/burst-rings.js` | Example feature, off to start with: a ring where each burst lands |
+| `main.js` | Start-up, the camera, zoom, input, and the list of features on screen |
 | `layers.js`, `layers/` | The five hand-drawn cut-outs (generated) |
 | `tools/extract_layers.py` | Regenerates the layers from the sheet |
 | `tests/sim.test.js` | `node --test snowflakes/tests/*.test.js` |

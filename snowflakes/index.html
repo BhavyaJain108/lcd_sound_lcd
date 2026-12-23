@@ -34,23 +34,42 @@
            border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; cursor: pointer; }
   button:hover { border-color: var(--text); }
   button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .bare .hud, .mapping #hint, .mapping #status { display: none; }
+  /* the list of features: under the buttons, each a switch with arrows to reorder it */
+  #features { right: 16px; top: 52px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+              padding: 6px 8px 8px; max-height: calc(100% - 110px); overflow: auto; }
+  #features[hidden] { display: none; }
+  #features .stage { color: var(--text); text-transform: uppercase; margin-top: 4px; }
+  #features .row { display: flex; gap: 4px; align-items: center; }
+  #features button { border-color: transparent; background: none; padding: 1px 6px; text-align: left; }
+  #features button:hover { border-color: var(--text); }
+  #features .switch { flex: 1; white-space: pre; }
+  #features .switch[aria-pressed="false"] { color: var(--text); }
+  #features .nudge:disabled { visibility: hidden; }
+  .bare .hud, .mapping #hint, .mapping #status, .mapping #features { display: none; }
 </style>
 </head>
 <body>
 <canvas id="stage" aria-label="Snowflake chain reaction. Click to send energy in."></canvas>
 <canvas id="map" hidden aria-label="Map of every state and transition"></canvas>
-<div id="hint" class="hud">Click to send energy in · scroll or pinch to zoom · arrows move · F holds still</div>
+<div id="hint" class="hud">Click to send energy in · scroll or pinch to zoom · arrows move · F holds still · L lists features</div>
 <div id="controls" class="hud">
+  <button id="features-button" type="button" aria-pressed="false">Features</button>
   <button id="map-button" type="button" aria-pressed="false">State map</button>
   <button id="restart-button" type="button">Restart</button>
 </div>
+<div id="features" class="hud" hidden aria-label="Features of the world: switch each on or off, or move it"></div>
 <div id="status" class="hud" role="status"></div>
 <script src="layers.js"></script>
 <script src="shapes.js"></script>
 <script src="chemistry.js"></script>
 <script src="sim.js"></script>
+<script src="world.js"></script>
 <script src="render.js"></script>
+<!-- the features of the world: one file each. To add one, add its line here. -->
+<script src="features/ground.js"></script>
+<script src="features/shadows.js"></script>
+<script src="features/float.js"></script>
+<script src="features/burst-rings.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

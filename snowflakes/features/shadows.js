@@ -1,0 +1,51 @@
+'use strict';
+// Shadows under the snowflakes' layers. Layers stand in tiers: every
+// snowflake's lowest layer lies on the surface, its next stands one tier up,
+// and so on, and all of one tier is drawn before any of the next. Just before
+// a tier is drawn, each of its layers darkens a share of the grains under its
+// own blurred outline, shifted the way shadows fall, further for each tier it
+// stands above the surface. So a shadow lands on the ground, on lower layers
+// of the same snowflake and on lower neighbours, never on anything at its own
+// height or above, and a snowflake of many layers stands out of the screen.
+
+(() => {
+  const REACH = 0.1;                  // a layer's shadow falls this far from it, spacings, for each tier it stands above the surface
+  const SHADE = [0.56, 0.53, 0.66];   // what a shadowed grain keeps of its colour (shadows on shadows multiply)
+  const GRAINS = 1.5;                 // how solid a shadow is: this times the blurred outline is the share of grains it darkens
+
+  World.add({
+    id: 'shadows', name: 'Shadows under layers', stage: 'flakes', order: 40,
+    init(ctx) {
+      const { GLSL, FLAKE_VERT, SOFT } = ctx.kit;
+      // the snowflakes' own quads (kit.FLAKE_VERT), shifted by uLift
+      this.program = ctx.kit.program(FLAKE_VERT, `${GLSL.HEAD}
+    uniform sampler2DArray uLayers;
+    uniform uint uFrame;
+    in vec2 vLocal, vTurn;
+    in float vLayer, vEdge, vGlow, vSeed;
+    out vec4 colour;
+    ${GLSL.PCG}
+    void main() {
+      float outline = texture(uLayers, vec3(vLocal * 0.5 + 0.5, vLayer), 2.5).a;
+      float cover = outline * ${GRAINS.toFixed(2)}
+                  * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
+      uvec2 p = uvec2(gl_FragCoord.xy);
+      uint beat = pcg(uvec3(p, 11u)).x & 3u;
+      uvec3 h = pcg(uvec3(p, (uFrame + beat) / 4u * 8u + 5u));
+      if (float(h.x) / 4294967296.0 >= cover) discard;
+      colour = vec4(${SHADE.map(c => c.toFixed(2)).join(', ')}, 1.0);
+    }`);
+    },
+    // Called before each tier is drawn, with the snowflakes' vertex array bound
+    // and their layers on texture unit 0.
+    tier(tier, ctx) {
+      const gl = ctx.gl, u = this.program.uniforms, reach = REACH * (tier + 1) * ctx.unit;   // CSS px
+      gl.useProgram(this.program.prog);
+      gl.uniform1i(u.uLayers, 0);
+      gl.uniform1ui(u.uFrame, ctx.frame);
+      gl.uniform2f(u.uLift, 2 * reach * ctx.light[0] / ctx.W, -2 * reach * ctx.light[1] / ctx.H);
+      ctx.kit.blend('multiply');
+      gl.drawArrays(gl.TRIANGLES, ctx.tier.first, ctx.tier.count);
+    },
+  });
+})();

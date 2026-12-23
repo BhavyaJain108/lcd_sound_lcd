@@ -1,5 +1,5 @@
 'use strict';
-// Drawing, in WebGL2. Three things live here:
+// Drawing, in WebGL2. The core of it lives here:
 //
 //   1. the STATIC — the voter-model churn from the interplanetary repo, run on
 //      the GPU so every screen pixel is its own grain. Each frame a pixel may
@@ -13,20 +13,15 @@
 //      through rippling water: bright threads drift across, but they show only
 //      where they cross a snowflake — the bare static does not catch them.
 //      Layers are stacked in TIERS: every snowflake's lowest layer lies on the
-//      surface, its next stands one tier up, and so on. Each tier throws a
-//      shadow, of grains, down and to the right on everything below it: the
-//      water, lower layers of the same snowflake, and lower neighbours. So a
-//      snowflake of many layers stands out of the screen above its neighbours.
-//      The GROUND is not flat either, though it is one green at every depth.
-//      Most of it is the floor: the lowest, most stable level. Towards the
-//      rock it rises in steps, and here and there on the floor it drops into
-//      a pit. Those steps are shaped by snowflakes that are never seen: each
-//      layer of one raises (or, in a pit, lowers) the ground under its
-//      outline by a level. They are drawn into a height buffer, and only
-//      the EDGES between levels show: grains on an edge that faces the light
-//      go pale, grains on one facing away go dark. They never change, so they
-//      are laid out once and the GPU places them each frame.
+//      surface, its next stands one tier up, and so on, and all of one tier
+//      is drawn before any of the next.
 //   3. the STATE MAP — every state, the energy it stores, every transition.
+//   4. the KIT and the CTX that features draw with (see world.js and README.md,
+//      "Adding a feature"). Everything else in the picture — the relief of the
+//      ground, the shadows, whatever comes next — is a feature in features/.
+//
+// A frame: the static steps and is shown; then the features draw, stage by
+// stage: 'ground', 'flakes' (the snowflakes are a feature there), 'over'.
 //
 // The screen is a CAMERA over a vessel much larger than it shows, and the
 // camera floats. The static is kept per screen pixel, so each frame it is
@@ -49,18 +44,9 @@ const Render = (() => {
   const BLUR = 1.2;           // extra softening of the weathered outline when it is drawn
   const WATER_SPAN = 4;       // spacings per unit of the water's wave pattern: the water is part of the surface, and zooms with it
   const FACETS = 4.5;         // facets across half a sprite
-  const SHADOW_REACH = 0.1;   // a layer's shadow falls this far from it, spacings, for each tier it stands above the surface
-  const SHADOW_TOWARDS = [0.555, 0.832];   // down and to the right on screen: the light comes from the upper left
-  const SHADOW_SHADE = [0.56, 0.53, 0.66]; // what a shadowed grain keeps of its colour (shadows on shadows multiply)
-  const SHADOW_GRAINS = 1.5;  // how solid a shadow is: this times the blurred outline is the share of grains it darkens
-  const SUNK_PITCH = 0.62;    // the unseen snowflakes that shape the ground sit about this far apart, times the scale there, spacings
-  const TERRACES = 0.2;       // the ground steps down from the rock across the nearest this-much of the surface (as a share of it)
-  const PITS = 0.05;          // out on the flat floor beyond, this share of spots go deeper still
+  const LIGHT = [0.555, 0.832];   // which way shadows fall on screen (x right, y down): the light comes from the upper left
   const LEVEL = 0.1;          // one level of ground, as stored in the height buffer
-  const EDGE_REACH = 0.1;     // an edge is found by comparing the ground this far either side, spacings
-  const EDGE_GRAINS = 0.55;   // a full step facing straight at the light (or away) colours this share of its grains
-  const EDGE_LIT = [0.9, 1.0, 0.9, 0.45];     // a grain on an edge facing the light goes this far towards this colour
-  const EDGE_SHADE = [0.0, 0.17, 0.03, 0.62];  // and one on an edge facing away, towards this
+  const COPY_MARGIN = 4;      // a wrapped copy of the vessel is drawn if it comes within this many spacings of the screen
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
   const RGB = Shapes.RGB;
   // Each ink, deepened: the colour the static's grains start from before they pale.
@@ -80,6 +66,8 @@ const Render = (() => {
     style: 'stylised', layerTex: {}, radii: {}, thumbs: {},
     quads: new Float32Array(0), quadBuffer: null, quadVao: null,
     seen: new Float32Array(0), tiers: [],   // the particles in view, and where each tier's quads start
+    height: null,                           // the height of the ground as the screen shows it: { tex, fbo }
+    copies: new Float32Array(18), ncopies: 0,   // the wrapped copies of the vessel on screen this frame: the origin to draw each from
     images: null,
   };
 
@@ -202,35 +190,6 @@ const Render = (() => {
       gl_Position = vec4(aPos + uLift, 0.0, 1.0);
     }`;
 
-  // A layer's shadow: the same quad, shifted, drawn before the layer and
-  // multiplied into whatever is already there. It is made of grains too: a
-  // share of the pixels under the layer's blurred outline are darkened, the
-  // rest left alone, re-rolled every few frames like everything else.
-  const SHADOW_FRAG = `#version 300 es
-    precision highp float; precision highp int; precision highp sampler2DArray;
-    uniform sampler2DArray uLayers;
-    uniform uint uFrame;
-    in vec2 vLocal, vTurn;
-    in float vLayer, vEdge, vGlow, vSeed;
-    out vec4 colour;
-    uvec3 pcg(uvec3 v) {
-      v = v * 1664525u + 1013904223u;
-      v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-      v ^= v >> 16u;
-      v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-      return v;
-    }
-    void main() {
-      float outline = texture(uLayers, vec3(vLocal * 0.5 + 0.5, vLayer), 2.5).a;
-      float cover = outline * ${SHADOW_GRAINS.toFixed(2)}
-                  * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
-      uvec2 p = uvec2(gl_FragCoord.xy);
-      uint beat = pcg(uvec3(p, 11u)).x & 3u;
-      uvec3 h = pcg(uvec3(p, (uFrame + beat) / 4u * 8u + 5u));
-      if (float(h.x) / 4294967296.0 >= cover) discard;
-      colour = vec4(${SHADOW_SHADE.map(c => c.toFixed(2)).join(', ')}, 1.0);
-    }`;
-
   // A snowflake is made of the same grain as the static: every screen pixel
   // inside it is one grain of the layer's colour, re-rolled every few frames.
   // Its outline arrives already faded, texturised and dispersed (see
@@ -244,6 +203,7 @@ const Render = (() => {
     uniform vec3 uDeep[5];            // each layer's grain colour before it pales
     uniform uint uFrame;
     uniform vec2 uDrift;              // how far the camera has floated, px: the water stays with the surface
+    uniform float uWater;             // 1 with the light through the water, 0 without it
     ${WATER}
     in vec2 vLocal, vTurn;
     in float vLayer, vEdge, vGlow, vSeed;
@@ -276,7 +236,7 @@ const Render = (() => {
       vec2 turned = vec2(slope.x * vTurn.x - slope.y * vTurn.y, slope.x * vTurn.y + slope.y * vTurn.x);
       vec3 n = normalize(vec3(turned, sqrt(max(0.05, 1.0 - dot(slope, slope)))));
       // the light comes down through the water: its direction leans with the ripple above this spot
-      vec3 water = ripple(gl_FragCoord.xy + uDrift);
+      vec3 water = mix(vec3(1.0, 0.0, 0.0), ripple(gl_FragCoord.xy + uDrift), uWater);   // without it: undisturbed, straight down
       vec3 light = normalize(vec3(-0.3 - 0.9 * water.y, -0.45 + 0.9 * water.z, 0.75));
       float lit = max(dot(n, light), 0.0);
       float pale = float[4](0.0, 0.0, 0.14, 0.34)[h.y & 3u];
@@ -284,68 +244,78 @@ const Render = (() => {
       colour = vec4(mix(uDeep[int(vLayer + 0.5)] * (0.75 + 0.25 * t.b), vec3(1.0), pale), 1.0);
     }`;
 
-  // The unseen snowflakes that shape the ground: one instance per layer,
-  // placed by the GPU from where it lies on the surface, and added into the
-  // height buffer (red: levels up from the floor; green: levels down).
-  const GROUND_VERT = `#version 300 es
-    layout(location = 0) in vec2 aCorner;       // the quad's corner, -1..1
-    layout(location = 1) in vec2 iCentre;       // where it is on the surface, spacings
-    layout(location = 2) in vec2 iTurn;         // cos and sin of how it is turned
-    layout(location = 3) in vec3 iShape;        // half its width in spacings; which layer; +1 raises the ground, -1 lowers it
-    uniform vec2 uOrigin;                       // the screen's top-left corner on the surface, spacings
-    uniform vec2 uPerSpacing;                   // clip units per spacing
-    out vec2 vLocal;
-    out float vLayer, vWay;
-    void main() {
-      vLocal = aCorner; vLayer = iShape.y; vWay = iShape.z;
-      vec2 at = iCentre + iShape.x * vec2(aCorner.x * iTurn.x - aCorner.y * iTurn.y, aCorner.x * iTurn.y + aCorner.y * iTurn.x) - uOrigin;
-      gl_Position = vec4(at.x * uPerSpacing.x - 1.0, 1.0 - at.y * uPerSpacing.y, 0.0, 1.0);
-    }`;
+  // ---------------------------------------------------- shared with features
 
-  const GROUND_FRAG = `#version 300 es
-    precision highp float; precision highp sampler2DArray;
-    uniform sampler2DArray uLayers;
-    in vec2 vLocal;
-    in float vLayer, vWay;
-    out vec4 colour;
-    void main() {
-      // the outline blurred and then firmed up: a level area with a sloping edge
-      float here = smoothstep(0.07, 0.34, texture(uLayers, vec3(vLocal * 0.5 + 0.5, vLayer), 1.5).a) * ${LEVEL.toFixed(2)};
-      colour = vWay > 0.0 ? vec4(here, 0.0, 0.0, 1.0) : vec4(0.0, here, 0.0, 1.0);
-    }`;
-
-  // The edges of the ground, drawn over the static. Level ground is left
-  // alone whatever its depth. Where the height changes, a share of the grains
-  // are coloured by which way that slope faces: towards the light, pale;
-  // away from it, dark.
-  const EDGES_FRAG = `#version 300 es
-    precision highp float; precision highp int;
-    uniform sampler2D uHeight;
-    uniform ivec2 uSize;
-    uniform int uReach;
-    uniform uint uFrame;
-    out vec4 colour;
+  // Pieces of GLSL for a feature's shaders.
+  const GLSL = {
+    // first line of any shader
+    HEAD: '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2DArray;',
+    // uvec3 pcg(uvec3): three well-mixed 32-bit numbers from three
+    PCG: `
     uvec3 pcg(uvec3 v) {
       v = v * 1664525u + 1013904223u;
       v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
       v ^= v >> 16u;
       v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
       return v;
-    }
-    float level(ivec2 q) {
-      vec4 t = texelFetch(uHeight, clamp(q, ivec2(0), uSize - 1), 0);
-      return (t.r - t.g) / ${LEVEL.toFixed(2)};
-    }
+    }`,
+    // float grain(uint salt, uint every): 0..1, one value per screen pixel,
+    // re-rolled every `every` frames (a power of two), each pixel on its own
+    // beat. Needs PCG before it, and declares `uniform uint uFrame`.
+    GRAIN: `
+    uniform uint uFrame;
+    float grain(uint salt, uint every) {
+      uvec2 p = uvec2(gl_FragCoord.xy);
+      uint beat = pcg(uvec3(p, salt + 101u)).x & (every - 1u);
+      return float(pcg(uvec3(p, (uFrame + beat) / every * 64u + salt)).x) / 4294967296.0;
+    }`,
+    // what a fragment shader for kit.quads() receives
+    QUAD_IN: `
+    in vec2 vLocal;     // where on the quad, -1..1 each way
+    in vec2 vTurn;      // cos and sin of how the quad is turned
+    in float vKind;     // the instance's own number (yours to use)
+    in vec4 vData;      // the instance's own four numbers (yours to use)`,
+  };
+
+  // Quads placed on the surface, one per instance, by the GPU: an instance is
+  // ten floats — where its centre is (x, y, in spacings), how it is turned
+  // (cos, sin), half its width in spacings, one number and then four more
+  // that are the feature's own.
+  const QUAD_FLOATS = 10;
+  const QUAD_VERT = `#version 300 es
+    layout(location = 0) in vec2 aCorner;       // the quad's corner, -1..1
+    layout(location = 1) in vec2 iCentre;
+    layout(location = 2) in vec2 iTurn;
+    layout(location = 3) in vec2 iSize;         // half its width; its own number
+    layout(location = 4) in vec4 iData;
+    uniform vec2 uOrigin;                       // the screen's top-left corner on the surface, spacings
+    uniform vec2 uPerSpacing;                   // clip units per spacing
+    out vec2 vLocal, vTurn;
+    out float vKind;
+    out vec4 vData;
     void main() {
-      ivec2 p = ivec2(gl_FragCoord.xy);
-      float across = level(p + ivec2(uReach, 0)) - level(p - ivec2(uReach, 0));
-      float up = level(p + ivec2(0, uReach)) - level(p - ivec2(0, uReach));
-      // the light comes from the upper left; a slope faces it if the ground rises away from it
-      float facing = ${SHADOW_TOWARDS[0].toFixed(3)} * across - ${SHADOW_TOWARDS[1].toFixed(3)} * up;
-      uint beat = pcg(uvec3(p, 23u)).x & 7u;
-      uvec3 h = pcg(uvec3(p, (uFrame + beat) / 8u * 8u + 3u));
-      if (float(h.x) / 4294967296.0 >= min(abs(facing) * ${EDGE_GRAINS.toFixed(2)}, 0.85)) discard;
-      colour = facing > 0.0 ? vec4(${EDGE_LIT.map(c => c.toFixed(2)).join(', ')}) : vec4(${EDGE_SHADE.map(c => c.toFixed(2)).join(', ')});
+      vLocal = aCorner; vTurn = iTurn; vKind = iSize.y; vData = iData;
+      vec2 at = iCentre + iSize.x * vec2(aCorner.x * iTurn.x - aCorner.y * iTurn.y, aCorner.x * iTurn.y + aCorner.y * iTurn.x) - uOrigin;
+      gl_Position = vec4(at.x * uPerSpacing.x - 1.0, 1.0 - at.y * uPerSpacing.y, 0.0, 1.0);
+    }`;
+
+  // The fragment shader kit.grains() draws with: grains of one colour in a
+  // simple shape. vKind: 0 a soft disc, 1 a ring, 2 and up the outline of
+  // snowflake layer (vKind - 2). vData: red, green, blue, and the share of
+  // the shape's pixels that become grains.
+  const GRAINS_FRAG = () => `${GLSL.HEAD}
+    uniform sampler2DArray uLayers;
+    ${GLSL.QUAD_IN}
+    out vec4 colour;
+    ${GLSL.PCG}
+    ${GLSL.GRAIN}
+    void main() {
+      float r = length(vLocal), shape;
+      if (vKind < 0.5) shape = 1.0 - smoothstep(0.35, 1.0, r);
+      else if (vKind < 1.5) shape = 1.0 - smoothstep(0.0, 0.2, abs(r - 0.8));
+      else shape = min(1.0, texture(uLayers, vec3(vLocal * 0.5 + 0.5, vKind - 2.0), ${BLUR.toFixed(1)}).a * 1.9);
+      if (grain(17u, 4u) >= shape * vData.a) discard;
+      colour = vec4(vData.rgb, 1.0);
     }`;
 
   function program(gl, vert, frag) {
@@ -382,35 +352,150 @@ const Render = (() => {
     return { vao, buffer };
   }
 
+  // A set of quads on the surface, drawn with the fragment shader `frag`
+  // (which should declare GLSL.QUAD_IN). `dynamic`: it will be refilled often.
+  //   set.fill(data, count)  — data: QUAD_FLOATS floats per quad (an array, or a Float32Array of which the first count quads are used)
+  //   set.use()              — make its program current and return its uniform locations, to set your own before drawing
+  //   set.draw(ctx)          — draw every quad, in every wrapped copy of the vessel that is on screen
+  // draw() fills these uniforms itself if the shader declares them: uFrame
+  // (uint), uLayers (sampler2DArray: the snowflake layers), uUnitPx (float:
+  // device px per spacing), uLight (vec2: ctx.light), uTime (float: seconds).
+  // It does not choose the blending: call kit.blend() first.
+  function quads(frag, dynamic = false) {
+    const gl = R.gl, p = program(gl, QUAD_VERT, frag), u = p.uniforms;
+    const vao = gl.createVertexArray(), buffer = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, R.cornerBuffer);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    for (const [at, size, offset] of [[1, 2, 0], [2, 2, 8], [3, 2, 16], [4, 4, 24]]) {
+      gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, size, gl.FLOAT, false, QUAD_FLOATS * 4, offset);
+      gl.vertexAttribDivisor(at, 1);
+    }
+    gl.bindVertexArray(null);
+    return {
+      count: 0, prog: p.prog, uniforms: u,
+      fill(data, count = data.length / QUAD_FLOATS) {
+        const floats = data instanceof Float32Array ? data.subarray(0, count * QUAD_FLOATS) : new Float32Array(data);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, floats, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
+        this.count = count;
+      },
+      use() { gl.useProgram(p.prog); return u; },
+      draw(c) {
+        if (!this.count) return;
+        gl.useProgram(p.prog);
+        gl.uniform2f(u.uPerSpacing, 2 * c.unit / c.W, 2 * c.unit / c.H);
+        if (u.uFrame) gl.uniform1ui(u.uFrame, c.frame);
+        if (u.uUnitPx) gl.uniform1f(u.uUnitPx, c.unitPx);
+        if (u.uLight) gl.uniform2f(u.uLight, c.light[0], c.light[1]);
+        if (u.uTime) gl.uniform1f(u.uTime, c.seconds);
+        if (u.uLayers) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, c.layers); gl.uniform1i(u.uLayers, 0); }
+        gl.bindVertexArray(vao);
+        for (let k = 0; k < R.ncopies; k++) {
+          gl.uniform2f(u.uOrigin, R.copies[k * 2], R.copies[k * 2 + 1]);
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.count);
+        }
+      },
+    };
+  }
+
+  // Grains of colour in simple shapes, placed on the surface afresh each
+  // frame: clear(), add() each one, then draw(ctx).
+  //   add(x, y, half, kind, r, g, b, share, turn = 0)
+  //     x, y   where its centre is, spacings        half   half its width, spacings
+  //     kind   0 a soft disc, 1 a ring, 2 + n the outline of snowflake layer n
+  //     r g b  its colour, 0..1 each                share  the share of the shape's pixels that become grains, 0..1
+  function grains() {
+    const set = quads(GRAINS_FRAG(), true);
+    let data = new Float32Array(QUAD_FLOATS * 64), n = 0;
+    return {
+      clear() { n = 0; },
+      add(x, y, half, kind, r, g, b, share, turn = 0) {
+        if ((n + 1) * QUAD_FLOATS > data.length) { const bigger = new Float32Array(data.length * 2); bigger.set(data); data = bigger; }
+        const q = n++ * QUAD_FLOATS;
+        data[q] = x; data[q + 1] = y; data[q + 2] = Math.cos(turn); data[q + 3] = Math.sin(turn);
+        data[q + 4] = half; data[q + 5] = kind; data[q + 6] = r; data[q + 7] = g; data[q + 8] = b; data[q + 9] = share;
+      },
+      draw(c) { if (n) { set.fill(data, n); set.draw(c); } },
+    };
+  }
+
+  // How what is drawn next combines with what is already there.
+  function blend(how) {
+    const gl = R.gl;
+    if (how === 'replace') gl.blendFunc(gl.ONE, gl.ZERO);                          // grains that cover what is under them
+    else if (how === 'multiply') gl.blendFunc(gl.ZERO, gl.SRC_COLOR);              // darken: what is there, times what is drawn
+    else if (how === 'add') gl.blendFunc(gl.ONE, gl.ONE);                          // sum: for the height buffer
+    else if (how === 'mix') gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);    // towards the colour drawn, by its alpha
+    else throw new Error(`no blend called ${how}`);
+  }
+
+  // Draw one triangle that covers the screen (for a program made with kit.FULLSCREEN).
+  function fullscreen() {
+    R.gl.bindVertexArray(R.blank);
+    R.gl.drawArrays(R.gl.TRIANGLES, 0, 3);
+  }
+
+  // What features draw with. (ctx.kit)
+  const kit = {
+    GLSL, FULLSCREEN, FLAKE_VERT, QUAD_FLOATS, LEVEL, FLAKE_SIZE, SOFT, BLUR, RGB, DEEP,
+    program: (vert, frag) => program(R.gl, vert, frag),
+    quads, grains, blend, fullscreen,
+  };
+
+  // What features are handed: the state of the picture this frame. One
+  // object, kept up to date; see README.md, "Adding a feature".
+  const ctx = {
+    gl: null, kit, sim: null,
+    W: 0, H: 0, dpr: 1, fw: 0, fh: 0,     // the screen in CSS px; device px per CSS px; the drawing buffer in device px
+    unit: 0, unitPx: 0,                   // CSS px per spacing; device px per spacing
+    zoom: 1, seconds: 0, frame: 0, paused: false,
+    origin: [0, 0],                       // the screen's top-left corner on the surface, spacings (whole pixels; not wrapped)
+    view: [0, 0],                         // how many spacings the screen shows, across and down
+    camera: null,                         // main.js's camera: { x, y, heading, course, drift(dx, dy) }
+    light: LIGHT,
+    layers: null,                         // the snowflake layers: a texture array, one layer each (rg normal, b shade, a opacity)
+    height: null,                         // the height of the ground on screen: { tex, fbo }
+    tier: { index: 0, first: 0, count: 0 },   // during a tier() hook: which tier, and its vertices in the snowflakes' vertex array
+    // surface -> screen (CSS px), by the copy of the vessel nearest the middle of the screen
+    toScreen(x, y, out = [0, 0]) {
+      const s = this.sim, halfW = this.view[0] / 2, halfH = this.view[1] / 2;
+      let dx = x - this.origin[0] - halfW, dy = y - this.origin[1] - halfH;
+      dx -= Math.round(dx / s.width) * s.width; dy -= Math.round(dy / s.height) * s.height;
+      out[0] = (dx + halfW) * this.unit; out[1] = (dy + halfH) * this.unit;
+      return out;
+    },
+    // screen (CSS px) -> surface, wrapped into the vessel
+    toWorld(x, y, out = [0, 0]) {
+      const s = this.sim, wx = this.origin[0] + x / this.unit, wy = this.origin[1] + y / this.unit;
+      out[0] = wx - Math.floor(wx / s.width) * s.width; out[1] = wy - Math.floor(wy / s.height) * s.height;
+      return out;
+    },
+    // fn(originX, originY) for each wrapped copy of the vessel on screen: a
+    // point (x, y) of that copy is at ((x - originX) * unit, (y - originY) * unit) in CSS px
+    eachCopy(fn) { for (let k = 0; k < R.ncopies; k++) fn(R.copies[k * 2], R.copies[k * 2 + 1]); },
+  };
+
   function init(stage) {
     const gl = stage.getContext('webgl2', { alpha: false, antialias: false, premultipliedAlpha: false });
     if (!gl) throw new Error('this browser does not offer WebGL2');
-    R.stage = stage; R.gl = gl;
+    R.stage = stage; R.gl = gl; ctx.gl = gl;
     R.programs = {
       step: program(gl, FULLSCREEN, STATIC_STEP),
       show: program(gl, FULLSCREEN, STATIC_SHOW),
       flake: program(gl, FLAKE_VERT, FLAKE_FRAG),
-      shadow: program(gl, FLAKE_VERT, SHADOW_FRAG),
-      ground: program(gl, GROUND_VERT, GROUND_FRAG),
-      edges: program(gl, FULLSCREEN, EDGES_FRAG),
     };
     R.blank = gl.createVertexArray();
     const q = stream(gl, R.programs.flake.prog, [['aPos', 2], ['aLocal', 2], ['aTurn', 2], ['aLayer', 1], ['aEdge', 1], ['aGlow', 1], ['aSeed', 1]]);
     R.quadVao = q.vao; R.quadBuffer = q.buffer;
     R.cellsTex = gl.createTexture();
-    // the snowflakes that shape the ground: one unit quad, and a buffer with one entry per layer
-    R.sunkVao = gl.createVertexArray(); R.sunkBuffer = gl.createBuffer();
-    gl.bindVertexArray(R.sunkVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    R.cornerBuffer = gl.createBuffer();          // one unit quad, shared by every set of quads
+    gl.bindBuffer(gl.ARRAY_BUFFER, R.cornerBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(CORNERS), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, R.sunkBuffer);
-    for (const [at, size, offset] of [[1, 2, 0], [2, 2, 8], [3, 3, 16]]) {
-      gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, size, gl.FLOAT, false, 28, offset);
-      gl.vertexAttribDivisor(at, 1);
-    }
-    gl.bindVertexArray(null);
     buildLayers('stylised');
+    ctx.layers = R.layerTex[R.style];
+    World.init(ctx);
   }
 
   // ------------------------------------------------------------------- layers
@@ -531,7 +616,7 @@ const Render = (() => {
   // 'stylised' (the formal drawings) or 'drawn' (the hand-drawn cut-outs).
   function setStyle(style) {
     if (!R.layerTex[style]) buildLayers(style);
-    R.style = style;
+    R.style = style; ctx.layers = R.layerTex[style];
   }
 
   // ---------------------------------------------------------------- geometry
@@ -572,6 +657,8 @@ const Render = (() => {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, R.height.tex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     R.flip = 0;
+    ctx.W = R.W; ctx.H = R.H; ctx.dpr = R.dpr; ctx.fw = R.fw; ctx.fh = R.fh; ctx.height = R.height;
+    scale(R.unit);
     return { width: R.W / R.unit, height: R.H / R.unit };
   }
 
@@ -586,48 +673,15 @@ const Render = (() => {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     R.staticPx = R.camPx; R.staticUnit = R.unit * R.dpr;
-    sink(sim);
+    ctx.sim = sim;
     flood();
-  }
-
-  // Lay out the unseen snowflakes that shape the ground. Out in the open
-  // there are none: that is the floor. Towards the rock there are more, with
-  // more layers, each layer a level up, so the ground climbs to the rock in
-  // steps shaped like their outlines. And a few spots on the floor get ones
-  // that go down instead: pits.
-  function sink(sim) {
-    const gl = R.gl, pitch = 0.7, data = [];
-    R.sunkCount = 0;
-    if (!sim.terrain) return;
-    let a = 12345;
-    const rand = () => { a = (Math.imul(a, 1664525) + 1013904223) | 0; return (a >>> 0) / 4294967296; };
-    const cols = Math.max(1, Math.round(sim.width / pitch)), rows = Math.max(1, Math.round(sim.height / pitch));
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < cols; col++) {
-        const x = (col + rand()) * sim.width / cols, y = (row + rand()) * sim.height / rows;
-        const scale = sim.scaleAt(x, y), fill = Math.min(1, (pitch / (SUNK_PITCH * scale)) ** 2);
-        // 0 out on the floor, 1 at the rock
-        const near = Math.min(1, Math.max(0, (sim.lie(x, y) - (sim.terrain.water - TERRACES)) / TERRACES));
-        let layers = 0, way = 1;
-        if (near > 0) { if (rand() < fill) layers = Math.min(5, Math.floor(near * 3.6 + rand())); }
-        else if (rand() < PITS * fill) { way = -1; layers = 1 + ((rand() * 3) | 0); }
-        if (!layers) continue;
-        const turn = rand() * 6.283, gene = 0.7 + rand() * 0.6;
-        const half = 1.5 * FLAKE_SIZE * gene * scale * (0.4 + 0.15 * layers) / 2;   // broad, so neighbours join into terraces
-        const order = Chem.LAYERS.map((_, k) => k).sort(() => rand() - 0.5).slice(0, layers);
-        for (const layer of order) data.push(x, y, Math.cos(turn), Math.sin(turn), half, layer, way);
-      }
-    }
-    R.sunkCount = data.length / 7;
-    gl.bindBuffer(gl.ARRAY_BUFFER, R.sunkBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
   }
 
   // Re-seed every pixel on the next frame.
   function flood() { R.flood = true; }
 
   // Zoom: make one spacing this many screen pixels.
-  function scale(unit) { R.unit = unit; }
+  function scale(unit) { R.unit = unit; ctx.unit = unit; ctx.unitPx = unit * R.dpr; ctx.view[0] = R.W / unit; ctx.view[1] = R.H / unit; }
 
   // Put the screen's top-left corner at (x, y) on the surface, in spacings.
   // It may be anywhere: the vessel wraps round. Snapped to whole pixels, so
@@ -635,6 +689,7 @@ const Render = (() => {
   function look(x, y) {
     const px = R.unit * R.dpr;
     R.camPx = [Math.round(x * px), Math.round(y * px)];
+    ctx.origin[0] = R.camPx[0] / px; ctx.origin[1] = R.camPx[1] / px;
   }
 
   // ---------------------------------------------------------------- per frame
@@ -792,74 +847,76 @@ const Render = (() => {
 
     gl.enable(gl.BLEND);
 
-    // the ground: its height into a buffer, then its edges over the static.
-    // The vessel wraps round, so near a seam the ground is drawn again a
-    // vessel's width or height away.
-    if (R.sunkCount) {
-      const u = P.ground.uniforms, px = R.unit * R.dpr, wrap = (v, size) => v - Math.floor(v / size) * size;
-      const left = wrap(R.camPx[0] / px, sim.width), top = wrap(R.camPx[1] / px, sim.height), edge = 4;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, R.height.fbo);
-      gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.useProgram(P.ground.prog);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
-      gl.uniform1i(u.uLayers, 0);
-      gl.uniform2f(u.uPerSpacing, 2 * R.unit / R.W, 2 * R.unit / R.H);
-      gl.blendFunc(gl.ONE, gl.ONE);                  // levels add up
-      gl.bindVertexArray(R.sunkVao);
-      // a copy with its corner at (ox, oy) from the screen's shows on screen only if it reaches into it
-      for (const oy of [-top - sim.height, -top, -top + sim.height]) {
-        if (oy > R.H / R.unit + edge || oy + sim.height < -edge) continue;
-        for (const ox of [-left - sim.width, -left, -left + sim.width]) {
-          if (ox > R.W / R.unit + edge || ox + sim.width < -edge) continue;
-          gl.uniform2f(u.uOrigin, -ox, -oy);
-          gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, R.sunkCount);
-        }
+    // Now the features, stage by stage. First what they all go by this frame.
+    ctx.sim = sim; ctx.seconds = seconds; ctx.frame = R.frame; ctx.paused = !stepping;
+    // the wrapped copies of the vessel that reach onto the screen: a copy with
+    // its corner at (ox, oy) from the screen's is drawn from the origin (-ox, -oy)
+    const px = R.unit * R.dpr, wrap = (v, size) => v - Math.floor(v / size) * size;
+    const left = wrap(R.camPx[0] / px, sim.width), top = wrap(R.camPx[1] / px, sim.height);
+    R.ncopies = 0;
+    for (let j = -1; j <= 1; j++) {
+      const oy = -top + j * sim.height;
+      if (oy > R.H / R.unit + COPY_MARGIN || oy + sim.height < -COPY_MARGIN) continue;
+      for (let i = -1; i <= 1; i++) {
+        const ox = -left + i * sim.width;
+        if (ox > R.W / R.unit + COPY_MARGIN || ox + sim.width < -COPY_MARGIN) continue;
+        R.copies[R.ncopies * 2] = -ox; R.copies[R.ncopies * 2 + 1] = -oy; R.ncopies++;
       }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      const ue = P.edges.uniforms;
-      gl.useProgram(P.edges.prog);
-      gl.bindVertexArray(R.blank);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, R.height.tex);
-      gl.uniform1i(ue.uHeight, 0);
-      gl.uniform2i(ue.uSize, R.fw, R.fh);
-      gl.uniform1i(ue.uReach, Math.max(1, Math.round(EDGE_REACH * px)));
-      gl.uniform1ui(ue.uFrame, R.frame);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-
-    const verts = buildQuads(sim);
-    if (verts) {
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
-      const u = P.flake.uniforms, us = P.shadow.uniforms;
-      gl.useProgram(P.flake.prog);
-      gl.uniform1i(u.uLayers, 0);
-      gl.uniform2f(u.uLift, 0, 0);
-      gl.uniform1f(u.uTime, seconds); gl.uniform1f(u.uWaterScale, 1 / (WATER_SPAN * R.unit * R.dpr));
-      gl.uniform2f(u.uDrift, R.camPx[0], -R.camPx[1]);
-      gl.uniform3fv(u.uDeep, Chem.LAYERS.flatMap(name => DEEP[name].map(c => c / 255 * GRAIN_DEPTH)));
-      gl.uniform1ui(u.uFrame, R.frame);
-      gl.useProgram(P.shadow.prog);
-      gl.uniform1i(us.uLayers, 0);
-      gl.uniform1ui(us.uFrame, R.frame);
-      gl.bindVertexArray(R.quadVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.quadBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, R.quads.subarray(0, verts * 10), gl.DYNAMIC_DRAW);
-      // tier by tier: its shadows, multiplied into everything below, then the tier itself
-      for (let tier = 0; tier < Chem.LAYERS.length; tier++) {
-        const first = R.tiers[tier], n = R.tiers[tier + 1] - first;
-        if (!n) continue;
-        const reach = SHADOW_REACH * (tier + 1) * R.unit;        // screen px
-        gl.useProgram(P.shadow.prog);
-        gl.uniform2f(us.uLift, 2 * reach * SHADOW_TOWARDS[0] / R.W, -2 * reach * SHADOW_TOWARDS[1] / R.H);
-        gl.blendFunc(gl.ZERO, gl.SRC_COLOR);
-        gl.drawArrays(gl.TRIANGLES, first, n);
-        gl.useProgram(P.flake.prog);
-        gl.blendFunc(gl.ONE, gl.ZERO);
-        gl.drawArrays(gl.TRIANGLES, first, n);
-      }
+    // the ground starts level every frame; features raise and lower it
+    gl.bindFramebuffer(gl.FRAMEBUFFER, R.height.fbo);
+    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    for (let k = 0; k < World.STAGES.length; k++) {
+      World.draw(World.STAGES[k], ctx);
+      // whatever a feature left behind, the next stage starts from the same place
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, R.fw, R.fh);
+      gl.enable(gl.BLEND);
     }
     gl.bindVertexArray(null);
   }
+
+  // The snowflakes: a feature like any other, in the 'flakes' stage. Tier by
+  // tier; before each tier the tier() hooks run (that is where the shadows
+  // are drawn), then the tier itself.
+  const DEEP_GRAINS = new Float32Array(Chem.LAYERS.flatMap(name => DEEP[name].map(c => c / 255 * GRAIN_DEPTH)));
+  World.add({
+    id: 'snowflakes', name: 'Snowflakes', stage: 'flakes', order: 50,
+    draw(c) {
+      const gl = R.gl, P = R.programs, sim = c.sim;
+      const verts = buildQuads(sim);
+      if (!verts) return;
+      const u = P.flake.uniforms;
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
+      gl.useProgram(P.flake.prog);
+      gl.uniform1i(u.uLayers, 0);
+      gl.uniform2f(u.uLift, 0, 0);
+      gl.uniform1f(u.uTime, c.seconds); gl.uniform1f(u.uWaterScale, 1 / (WATER_SPAN * R.unit * R.dpr));
+      gl.uniform1f(u.uWater, World.isOn('water') ? 1 : 0);
+      gl.uniform2f(u.uDrift, R.camPx[0], -R.camPx[1]);
+      gl.uniform3fv(u.uDeep, DEEP_GRAINS);
+      gl.uniform1ui(u.uFrame, R.frame);
+      gl.bindVertexArray(R.quadVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.quadBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, R.quads.subarray(0, verts * 10), gl.DYNAMIC_DRAW);
+      for (let tier = 0; tier < Chem.LAYERS.length; tier++) {
+        const first = R.tiers[tier], n = R.tiers[tier + 1] - first;
+        if (!n) continue;
+        c.tier.index = tier; c.tier.first = first; c.tier.count = n;
+        World.run('tier', tier, c);
+        // a hook may have changed any of these
+        gl.useProgram(P.flake.prog);
+        gl.bindVertexArray(R.quadVao);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
+        gl.blendFunc(gl.ONE, gl.ZERO);
+        gl.drawArrays(gl.TRIANGLES, first, n);
+      }
+    },
+  });
+
+  // The light through rippling water that plays on the snowflakes. It is part
+  // of the snowflakes' own shader (WATER, above); this is its switch.
+  World.add({ id: 'water', name: 'Light through water', stage: 'flakes', order: 60 });
 
   // screen px -> vessel coordinates, in spacings (not wrapped: the vessel's own functions do that)
   function toVessel(x, y) { return [R.camPx[0] / (R.unit * R.dpr) + x / R.unit, R.camPx[1] / (R.unit * R.dpr) + y / R.unit]; }
@@ -969,5 +1026,5 @@ const Render = (() => {
     return y;
   }
 
-  return { loadImages, init, layout, bind, flood, scale, look, draw, drawMap, setStyle, toVessel, R };
+  return { loadImages, init, layout, bind, flood, scale, look, draw, kit, ctx, drawMap, setStyle, toVessel, R };
 })();
