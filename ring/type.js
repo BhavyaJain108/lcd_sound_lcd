@@ -18,7 +18,12 @@
     'short'  60 wide, 48 high
 
   TYPE.set(canvas, text, options) lays text out on a 2D canvas, left-aligned,
-  wrapped by word, in one flat colour on a clear ground.
+  wrapped by word, in one flat colour on a clear ground. It returns where every
+  word and letter landed, and a paint() that draws one letter, so a page can
+  type the text out and work on it word by word.
+
+  TYPE.distance(mask, w, h) gives, for every pixel, how far the nearest inked
+  pixel is: what a word needs to swell like a balloon cut by the screen.
 */
 const TYPE = (() => {
   const H = 48, GAP = 6, SPACE = 24, LINE = 1.25;      // box height; between letters; between words; line pitch, in cap heights
@@ -82,16 +87,18 @@ const TYPE = (() => {
 
   // Lay `text` out on `canvas`, as wide as the canvas's box. Options:
   //   shape 'block' | 'cut', proportion 'tall' | 'short', cap: the most a capital may stand, CSS px,
-  //   color, spread: true to set every letter as its own word (an alphabet).
-  function set(canvas, text, { shape = 'cut', proportion = 'tall', cap = 48, color = '#fff', spread = false } = {}) {
+  //   color, spread: true to set every letter as its own word (an alphabet),
+  //   inset: clear margin all round, CSS px, draw: false to lay out and size the canvas without drawing.
+  // Returns { ux, uy, tail, words: [{ glyphs: [{ c, X, Y }], x0, y0, x1, y1 }], paint(cx, glyph, dx, dy) }, in canvas pixels.
+  function set(canvas, text, { shape = 'cut', proportion = 'short', cap = 48, color = '#fff', spread = false, inset = 0, draw = true } = {}) {
     const [sx, sy] = PROPORTION[proportion];
     const list = spread ? [...text.toUpperCase()].filter(c => G[c]).map(c => [c]) : words(text);
     const space = spread ? 12 : SPACE;
-    const wide = canvas.clientWidth || canvas.parentNode.clientWidth;
+    const full = canvas.clientWidth || canvas.parentNode.clientWidth, wide = full - 2 * inset;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const longest = Math.max(1, ...list.map(wordWidth)) * sx;
     const unit = Math.min(cap / (H * sy), wide / longest);           // CSS px to a grid unit
-    const ux = unit * sx * dpr, uy = unit * sy * dpr;                // device px to a grid unit, across and up
+    const ux = unit * sx * dpr, uy = unit * sy * dpr;                // canvas px to a grid unit, across and up
     const lines = [[]];
     let pen = 0;
     for (const w of list) {
@@ -101,41 +108,73 @@ const TYPE = (() => {
       lines[lines.length - 1].push([pen, w]);
       pen += ww;
     }
-    const pitch = Math.round(H * LINE * uy), tail = Math.round(12 * uy);
-    canvas.width = Math.round(wide * dpr);
-    canvas.height = (lines.length - 1) * pitch + Math.round(H * uy) + tail;
+    const pitch = Math.round(H * LINE * uy), tail = Math.round(12 * uy), edge = Math.round(inset * dpr), high = Math.round(H * uy);
+    canvas.width = Math.round(full * dpr);
+    canvas.height = (lines.length - 1) * pitch + high + tail + 2 * edge;
     canvas.style.height = canvas.height / dpr + 'px';
     const cx = canvas.getContext('2d');
     cx.clearRect(0, 0, canvas.width, canvas.height);
-    cx.fillStyle = color;
-    const trace = (polys, X, Y) => {
-      cx.beginPath();
+    const trace = (to, polys, X, Y) => {
+      to.beginPath();
       for (const poly of polys) {
-        poly.forEach(([x, y], i) => cx[i ? 'lineTo' : 'moveTo'](X + Math.round(x * ux), Y + Math.round(y * uy)));
-        cx.closePath();
+        poly.forEach(([x, y], i) => to[i ? 'lineTo' : 'moveTo'](X + Math.round(x * ux), Y + Math.round(y * uy)));
+        to.closePath();
       }
-      cx.fill();
+      to.fill();
     };
+    const paint = (to, { c, X, Y }, dx = 0, dy = 0) => {
+      const g = G[c], alt = shape === 'cut' && g.cut || {};
+      to.fillStyle = color;
+      trace(to, alt.out || g.out || [r(0, 0, g.w, H)], X + dx, Y + dy);
+      const cuts = alt.cuts || g.cuts || [];
+      if (cuts.length) {
+        to.globalCompositeOperation = 'destination-out';
+        trace(to, cuts, X + dx, Y + dy);
+        to.globalCompositeOperation = 'source-over';
+      }
+    };
+    const placed = [];
     lines.forEach((line, row) => {
-      const Y = row * pitch;
+      const Y = edge + row * pitch;
       for (const [at, w] of line) {
         let x = at;
-        for (const c of w) {
-          const g = G[c], alt = shape === 'cut' && g.cut || {};
-          const X = Math.round(x * ux);
-          trace(alt.out || g.out || [r(0, 0, g.w, H)], X, Y);
-          const cuts = alt.cuts || g.cuts || [];
-          if (cuts.length) {
-            cx.globalCompositeOperation = 'destination-out';
-            trace(cuts, X, Y);
-            cx.globalCompositeOperation = 'source-over';
-          }
-          x += g.w + GAP;
-        }
+        const glyphs = w.map(c => { const g = { c, X: edge + Math.round(x * ux), Y }; x += G[c].w + GAP; return g; });
+        placed.push({ glyphs, x0: glyphs[0].X, y0: Y, x1: edge + Math.round((x - GAP) * ux), y1: Y + high });
       }
     });
-    return { lines: lines.length, cap: H * unit * sy };
+    if (draw) for (const w of placed) for (const g of w.glyphs) paint(cx, g);
+    return { ux, uy, tail, words: placed, paint };
   }
 
-  return { set, glyphs: Object.keys(G) };
+  // How far every pixel is from the nearest inked one (mask: 1 = ink), in pixels.
+  function distance(mask, w, h) {
+    const FAR = 1e20, n = Math.max(w, h);
+    const f = new Float64Array(n), d = new Float64Array(n), z = new Float64Array(n + 1), v = new Int32Array(n);
+    const g = new Float64Array(w * h);
+    for (let i = 0; i < g.length; i++) g[i] = mask[i] ? 0 : FAR;
+    const line = len => {                                 // squared distances along one row or column, from f into d
+      let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+      for (let q = 1; q < len; q++) {
+        let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+        while (s <= z[k]) { k--; s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+        k++; v[k] = q; z[k] = s; z[k + 1] = Infinity;
+      }
+      k = 0;
+      for (let q = 0; q < len; q++) { while (z[k + 1] < q) k++; d[q] = (q - v[k]) * (q - v[k]) + f[v[k]]; }
+    };
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < h; y++) f[y] = g[y * w + x];
+      line(h);
+      for (let y = 0; y < h; y++) g[y * w + x] = d[y];
+    }
+    const out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) f[x] = g[y * w + x];
+      line(w);
+      for (let x = 0; x < w; x++) out[y * w + x] = Math.sqrt(d[x]);
+    }
+    return out;
+  }
+
+  return { set, distance, glyphs: Object.keys(G) };
 })();

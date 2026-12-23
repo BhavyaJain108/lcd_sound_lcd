@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring poem typeface</title>
-<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It sets a short four-sentence poem, the full alphabet and a two-word lockup in white letters over a pale, flickering sky of static with slow darker clouds. Two switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short). Also called a font specimen or lettering study.">
+<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It types out a short four-sentence poem in white letters over a pale, flickering sky of static with slow darker clouds; each word, once typed, swells like a balloon until it has filled into a solid bar. The full alphabet and a two-word lockup follow. Switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short), and replay the typing. Also called a font specimen or lettering study.">
 <style>
   /* One visual world: the sky of the Ring piece, a little dimmed, with white lettering laid on it.
      Layout: a single left-aligned column of set text; the two switches stay at the bottom edge. */
@@ -43,10 +43,10 @@
 <main>
   <section class="poem" aria-label="The poem">
     <p class="tag">Poem typeface, first draft</p>
-    <canvas class="set" role="img" data-text="I have been hypnotized by screens."></canvas>
-    <canvas class="set" role="img" data-text="Comforted, sedated, behaved &amp; organized by my apps and algorithms."></canvas>
-    <canvas class="set" role="img" data-text="In moments of escape I have been able to create a few pieces."></canvas>
-    <canvas class="set" role="img" data-text="Explore the most premium of propaganda"></canvas>
+    <canvas class="set" role="img" data-live data-text="I have been hypnotized by screens."></canvas>
+    <canvas class="set" role="img" data-live data-text="Comforted, sedated, behaved &amp; organized by my apps and algorithms."></canvas>
+    <canvas class="set" role="img" data-live data-text="In moments of escape I have been able to create a few pieces."></canvas>
+    <canvas class="set" role="img" data-live data-text="Explore the most premium of propaganda"></canvas>
   </section>
   <section aria-label="Alphabet">
     <h2 class="tag">Alphabet</h2>
@@ -70,29 +70,110 @@
     <button type="button" id="proportion-tall" data-key="proportion" data-value="tall">Tall 48 &times; 60</button>
     <button type="button" id="proportion-short" data-key="proportion" data-value="short">Short 60 &times; 48</button>
   </div>
+  <div class="pick"><button type="button" id="replay">Replay</button></div>
 </nav>
 <script src="type.js"></script>
 <script>
 // ---- the lettering -------------------------------------------------------------------------------
 const CAP = 48;                                   // the most a capital stands, CSS px; long words shrink the line to fit
-const state = { shape: 'cut', proportion: 'tall' };
+const TYPING = { rate: 13,                        // letters typed a second
+                 wait: 0.35,                      // seconds a finished word stands before it starts to swell
+                 swell: 5,                        // seconds it takes to fill
+                 reach: 30,                       // how far its edges travel in all, grid units: enough to close the widest bay
+                 out: 3,                          // how far it may swell past its own box, grid units
+                 gap: 0.6 };                      // seconds between one sentence and the next
+const state = { shape: 'cut', proportion: 'short' };
+const still = matchMedia('(prefers-reduced-motion: reduce)');
 const FACTS = {
   tall:  'Each capital fills a box 48 wide and 60 high. Stems are two fifths of the width, so a letter such as O is 48 parts ink to 12 parts opening. Slits are a tenth of the width. Lines sit a quarter of a capital apart.',
   short: 'Each capital fills a box 60 wide and 48 high. Stems are two fifths of the width, so a letter such as O is 48 parts ink to 12 parts opening. Slits are a tenth of the width. Lines sit a quarter of a capital apart.',
 };
+let lives = [];                                   // the sentences that type themselves out, in order
 function setAll() {
+  lives = [];
   for (const c of document.querySelectorAll('canvas.set')) {
     c.setAttribute('aria-label', c.dataset.text.toUpperCase());
-    TYPE.set(c, c.dataset.text, { ...state, cap: CAP, spread: 'spread' in c.dataset });
+    const live = 'live' in c.dataset && !still.matches;
+    const laid = TYPE.set(c, c.dataset.text, { ...state, cap: CAP, inset: 3, spread: 'spread' in c.dataset, draw: !live });
+    if (!live) continue;
+    let n = 0;
+    for (const w of laid.words) { w.at = n / TYPING.rate; n += w.glyphs.length + 1; w.end = (n - 2) / TYPING.rate; }
+    lives.push({ c, cx: c.getContext('2d'), laid, t0: null, done: false, typed: (n - 2) / TYPING.rate });
   }
-  for (const b of document.querySelectorAll('.pick button')) b.setAttribute('aria-pressed', String(state[b.dataset.key] === b.dataset.value));
+  for (const b of document.querySelectorAll('.pick button[data-key]')) b.setAttribute('aria-pressed', String(state[b.dataset.key] === b.dataset.value));
   document.getElementById('facts').textContent = FACTS[state.proportion];
 }
-for (const b of document.querySelectorAll('.pick button')) b.addEventListener('click', () => { state[b.dataset.key] = b.dataset.value; setAll(); });
+for (const b of document.querySelectorAll('.pick button[data-key]')) b.addEventListener('click', () => { state[b.dataset.key] = b.dataset.value; setAll(); });
+document.getElementById('replay').addEventListener('click', () => { setAll(); scrollTo({ top: 0, behavior: still.matches ? 'auto' : 'smooth' }); });
+
+// A typed word swells like a balloon cut by the screen: its edges move outward together, rounding as they go,
+// until the openings inside it and between its letters have closed. It may pass its own box only a little.
+function swelling(w, laid) {
+  const out = TYPING.out * Math.min(laid.ux, laid.uy), m = Math.ceil(out) + 2;
+  const W = w.x1 - w.x0 + 2 * m, H = w.y1 - w.y0 + 2 * m + laid.tail;
+  const off = document.createElement('canvas'); off.width = W; off.height = H;
+  const ox = off.getContext('2d', { willReadFrequently: true });
+  for (const g of w.glyphs) laid.paint(ox, g, m - w.x0, m - w.y0);
+  const px = ox.getImageData(0, 0, W, H).data, base = new Uint8Array(W * H), mask = new Uint8Array(W * H);
+  for (let i = 0; i < base.length; i++) { base[i] = px[i * 4 + 3]; mask[i] = base[i] > 127 ? 1 : 0; }
+  const img = new ImageData(W, H);
+  img.data.fill(255);
+  return { x: w.x0 - m, y: w.y0 - m, W, H, m, out, base, dist: TYPE.distance(mask, W, H), img, bx: W - m - 1, by: m + (w.y1 - w.y0) - 1 };
+}
+function swell(cx, s, r) {                        // r: how far the edges have moved, canvas px
+  const { W, H, m, base, dist, img, bx, by } = s, lim = Math.min(r, s.out), d = img.data;
+  for (let y = 0, i = 0; y < H; y++) {
+    const oy = Math.max(m - y, y - by, 0);
+    for (let x = 0; x < W; x++, i++) {
+      let a = base[i];
+      if (a < 255) {
+        let f = r - dist[i] + 1;
+        if (f > 0) {
+          const ox = Math.max(m - x, x - bx, 0);
+          f = Math.min(f, lim - Math.sqrt(ox * ox + oy * oy) + 0.5, 1) * 255;
+          if (f > a) a = f;
+        }
+      }
+      d[i * 4 + 3] = a;
+    }
+  }
+  cx.putImageData(img, s.x, s.y);
+}
+function type(now) {
+  const high = innerHeight;
+  lives.forEach((L, i) => {
+    if (L.t0 === null) {
+      const box = L.c.getBoundingClientRect(), seen = box.top < high * 0.8 && box.bottom > 0;
+      const before = lives[i - 1], free = !before || (before.t0 !== null && now >= before.t0 + (before.typed + TYPING.gap) * 1000);
+      if (seen && free) L.t0 = now;
+      return;
+    }
+    if (L.done) return;
+    const t = (now - L.t0) / 1000, { laid, cx } = L, reach = TYPING.reach * Math.max(laid.ux, laid.uy);
+    cx.clearRect(0, 0, L.c.width, L.c.height);
+    let done = true;
+    for (const w of laid.words) {
+      const into = (t - w.end - TYPING.wait) / TYPING.swell;
+      if (into <= 0) {
+        const shown = Math.min(w.glyphs.length, Math.max(0, Math.floor((t - w.at) * TYPING.rate) + 1));
+        for (let k = 0; k < shown; k++) laid.paint(cx, w.glyphs[k]);
+        done = false;
+      } else {
+        w.s = w.s || swelling(w, laid);
+        const e = Math.min(1, into);
+        swell(cx, w.s, reach * e * e * (3 - 2 * e));
+        if (e < 1) done = false;
+      }
+    }
+    L.done = done;
+  });
+  requestAnimationFrame(type);
+}
 function start(saved) {
   if (saved && FACTS[saved.proportion]) state.proportion = saved.proportion;
   if (saved && (saved.shape === 'block' || saved.shape === 'cut')) state.shape = saved.shape;
   setAll();
+  requestAnimationFrame(type);
 }
 window.claude?.hot?.snapshot?.(() => state);
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
@@ -173,7 +254,6 @@ function program(fs, names) {
 if (gl) {
   const churn = program(CHURN, ['uPrev', 'uFrame', 'uSky', 'uHow']), show = program(SHOW, ['uField', 'uLook']);
   const vao = gl.createVertexArray();
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
   let field = null, W = 0, H = 0, frame = 0, began = performance.now();
   function target() {
     const tex = gl.createTexture();

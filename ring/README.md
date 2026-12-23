@@ -261,4 +261,9 @@ set in, on the piece's sky (dimmed a little so white lettering shows).
 - `type.html` sets the poem, the alphabet and the lockup, with two switches for
   shape and proportion. Capitals stand 48 px at most on a 60 px line and shrink
   so the longest word fits the column.
+- The poem types itself out a sentence at a time as it comes into view. A word
+  that has been typed swells like a balloon cut by the screen: its edges move
+  outward together (`TYPE.distance` gives how far each pixel is from the ink)
+  until its openings have closed and it is a solid bar. `TYPING` in `type.html`
+  holds the typing rate, the wait, how long the swell takes and how far it goes.
 - Not yet used by `index.html`.
