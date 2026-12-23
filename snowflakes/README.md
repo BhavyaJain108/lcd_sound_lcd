@@ -300,8 +300,13 @@ Every base colour is in `palette.js` and can be changed while the page runs. Pre
 `P` or the Colours button for a panel with a swatch to pick for each one, and the
 ready-made schemes:
 
-- **Ocean** (the default): blues from navy to ice, and whites.
-- **Drawing**: the colours of the original sheet, with green water.
+- **Reef** (the default): the sea's blues and whites, with corals that burst in warm colours.
+- **Ocean**: the same sea, with corals that burst in sea colours.
+- **Deep**: nearly black water, dim rock, corals that glow.
+- **Lagoon**: turquoise shallows over sand.
+- **Drawing**: the colours of the original sheet, with green water; its corals burst in the eight gradients saved in `../gradients/`.
+
+Each scheme also names the gradients its corals burst in (`BLOOMS` in `palette.js`); the panel shows them as strips. The gradients themselves are in `gradients.js`: six made for this piece and the eight saved ones.
 
 | Colour | What takes it |
 |---|---|
@@ -332,6 +337,7 @@ button, where it can be switched off or moved up and down the drawing order.
 | `creatures` | `C` | About 40 schools of small grain dashes that swim in the open water, turn away from the shore, lean towards warmth and scatter from a large burst nearby |
 | `arcs` | `A` | When a burst lands on a crowd that is already very hot, a forked, flickering discharge of pale grain jumps 3 to 20 spacings of open water and carries half that patch's heat to the rock it lands on |
 | `sound` | `S` | The reaction made audible with the Web Audio API, after the first click: a hiss for the static, a plucked note for each burst on screen, a swell on the crystals' pulse, ticks for growing and shedding |
+| `blooms` | `G` | Corals burst: where a burst of energy lands on a crowd in view, or where you click one, that coral blooms into a gradient for 20 to 30 seconds. Half are a pour out of the biggest snowflake there, in waves; half are oil welling out of every snowflake round it. Up to six at once. The liquid runs along each snowflake's strokes, down its layers, and lies on the snowflakes, not the sea floor |
 | `burst-rings` | `B` | Off by default: a faint mark where each burst lands. The worked example for writing a feature |
 
 Each file's opening comment says exactly what it does and lists its tunable constants.

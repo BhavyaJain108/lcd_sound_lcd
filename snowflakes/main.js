@@ -214,7 +214,7 @@
   // The colours: the ready-made schemes, a swatch to pick for each base
   // colour, and all of them as text to copy. Built once; kept in step with the Palette.
   const swatches = {}, schemeButtons = {};
-  let asText = null;
+  let asText = null, corals = null;
   function listColours() {
     const schemes = document.createElement('div');
     schemes.className = 'schemes';
@@ -233,6 +233,11 @@
       row.append(pick);
       colourPanel.append(row);
     }
+    // the gradients this scheme's corals burst in
+    const heading = document.createElement('div');
+    heading.className = 'note'; heading.textContent = 'Corals burst in:';
+    corals = document.createElement('div');
+    colourPanel.append(heading, corals);
     asText = document.createElement('textarea');
     asText.className = 'as-text'; asText.readOnly = true; asText.rows = 4;
     asText.setAttribute('aria-label', 'All the colours as text');
@@ -246,6 +251,15 @@
     for (const [part] of Palette.PARTS) if (document.activeElement !== swatches[part]) swatches[part].value = Palette.hex(part);
     for (const [name, b] of Object.entries(schemeButtons)) b.setAttribute('aria-pressed', String(Palette.current === name));
     asText.value = Palette.text();
+    corals.textContent = '';
+    for (const name of Palette.blooms()) {
+      const g = GRADIENTS.find(each => each.name === name);
+      if (!g) continue;
+      const strip = document.createElement('div'), named = document.createElement('div');
+      strip.className = 'strip'; named.className = 'named'; named.textContent = name;
+      strip.style.background = 'linear-gradient(to right, ' + g.stops.map(s => `rgb(${s.color.join(',')}) ${(s.position * 100).toFixed(1)}%`).join(', ') + ')';
+      corals.append(strip, named);
+    }
   }
   function toggleColours(show = colourPanel.hidden) {
     colourPanel.hidden = !show;

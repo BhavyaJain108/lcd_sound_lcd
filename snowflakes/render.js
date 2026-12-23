@@ -48,6 +48,12 @@ const Render = (() => {
   const LEVEL = 0.1;          // one level of ground, as stored in the height buffer
   const COPY_MARGIN = 4;      // a wrapped copy of the vessel is drawn if it comes within this many spacings of the screen
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
+  // Blooms: a coral bursting into a gradient (see "blooms" below, and features/blooms.js)
+  const BLOOMS = 6;           // the most at once
+  const SEEP = 2.6;           // a liquid crosses the hollows of a snowflake this many times slower than it runs along the strokes
+  const GEO_SPAN = 3.2;       // the longest way along a shape that the texture can hold, in half-widths
+  const POUR = { every: 2.8, speed: 1.8, band: 0.8 };   // a pour: seconds between waves, spacings a second, the share of the gap a wave fills
+  const OIL = { run: 1.3, every: 9 };                   // oil: spacings one run of the gradient covers, seconds a run takes to pass
   // The colours come from the Palette (palette.js) and can change while the
   // page runs. DEEP: each layer's colour, and the water's, as the static's
   // grains start out before they pale. RGB: a lighter ink of each, for the
@@ -63,7 +69,8 @@ const Render = (() => {
     staticUnit: 0,                      // device px per spacing when the static last stepped
     visible: 0,                         // snowflakes drawn last frame
     cellsTex: null, cells: null, owner: null, ownerDist: null,
-    style: 'stylised', layerTex: {}, radii: {}, thumbs: {},
+    style: 'stylised', layerTex: {}, alongTex: {}, radii: {}, thumbs: {},
+    gradTex: null, gradRows: {},        // the gradients blooms use, one to a row, and each one's row by name
     quads: new Float32Array(0), quadBuffer: null, quadVao: null,
     seen: new Float32Array(0), tiers: [],   // the particles in view, and where each tier's quads start
     height: null,                           // the height of the ground as the screen shows it: { tex, fbo }
@@ -204,6 +211,14 @@ const Render = (() => {
     uniform uint uFrame;
     uniform vec2 uDrift;              // how far the camera has floated, px: the water stays with the surface
     uniform float uWater;             // 1 with the light through the water, 0 without it
+    // blooms: corals bursting into a gradient
+    uniform sampler2DArray uAlong;    // how far each point of a layer is from its hub by way of the strokes (see alongShape)
+    uniform sampler2D uGradients;     // the gradients, one to a row
+    uniform float uUnitPx;            // buffer px per spacing
+    uniform float uTier;              // how high this layer stands: 0 lies on the surface
+    uniform int uBlooms;              // how many are going on
+    uniform vec4 uBloomAt[${BLOOMS}];        // where each comes out (buffer px); when it began (seconds); its kind: 0 a pour, 1 oil
+    uniform vec4 uBloomIs[${BLOOMS}];        // how far it reaches (spacings); its gradient's row; how long it lasts (seconds)
     ${WATER}
     in vec2 vLocal, vTurn;
     in float vLayer, vEdge, vGlow, vSeed;
@@ -215,17 +230,91 @@ const Render = (() => {
       v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
       return v;
     }
+    // smooth noise, 0..1, one cell per unit
+    float smoothNoise(vec2 p) {
+      vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+      ivec2 c = ivec2(i) + 65536;
+      float a = float(pcg(uvec3(c, 91u)).x), b = float(pcg(uvec3(c + ivec2(1, 0), 91u)).x);
+      float d = float(pcg(uvec3(c + ivec2(0, 1), 91u)).x), e = float(pcg(uvec3(c + ivec2(1, 1), 91u)).x);
+      return mix(mix(a, b, u.x), mix(d, e, u.x), u.y) / 4294967296.0;
+    }
+    // a slow sideways push that changes from place to place and drifts with time
+    vec2 fold(vec2 p, float time) {
+      return vec2(smoothNoise(p + vec2(0.0, time)), smoothNoise(p + vec2(31.7, -time))) - 0.5;
+    }
     void main() {
       vec3 at = vec3(vLocal * 0.5 + 0.5, vLayer);
       vec4 t = texture(uLayers, at);
       float blurred = texture(uLayers, at, ${BLUR.toFixed(1)}).a;      // the weathered outline, softened a little more
+      // two of the things each vertex carries hold two numbers apiece:
+      // its own seed (the fraction) with half its width in twentieths of a spacing (the whole part);
+      // and how much it glows (the fraction, times 0.99) with twice how many layers it has
+      float seed = fract(vSeed), girth = floor(vSeed) / 20.0;
+      float tiers = floor(vGlow / 2.0), glow = (vGlow - 2.0 * tiers) / 0.99;
       // triangular facets, different for every snowflake
-      vec2 q = vLocal * ${FACETS.toFixed(1)} + 40.0 + vSeed * 9.0;
+      vec2 q = vLocal * ${FACETS.toFixed(1)} + 40.0 + seed * 9.0;
       vec2 f = fract(q);
-      uvec3 facet = pcg(uvec3(uvec2(floor(q)) * 2u + uint(step(1.0, f.x + f.y)), uint(vSeed * 4096.0)));
+      uvec3 facet = pcg(uvec3(uvec2(floor(q)) * 2u + uint(step(1.0, f.x + f.y)), uint(seed * 4096.0)));
       float chunk = float(facet.x) / 4294967296.0, face = float(facet.y) / 4294967296.0;
       float cover = mix(blurred, t.a, 0.3) * 1.9 * mix(0.3, 1.4, chunk)
                   * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
+      // ---- blooms. A coral bursts into a gradient in one of two ways. Both
+      // treat it as a liquid on snowflakes that have height and shape: it
+      // travels ALONG each snowflake's strokes before it seeps into the
+      // hollows, it comes out at the top of a snowflake and runs down its
+      // layers, and layers standing above it stay dry and shadow it.
+      float on = 0.0, place = 0.0, row = 0.0, rim = 0.0, oily = 0.0;
+      if (uBlooms > 0) {
+        // where this snowflake's hub is on screen, and how far this grain is from it by way of the shape
+        vec2 hubAt = gl_FragCoord.xy - girth * uUnitPx * vec2(vLocal.x * vTurn.x - vLocal.y * vTurn.y, -(vLocal.x * vTurn.y + vLocal.y * vTurn.x));
+        float shape = texture(uAlong, at).r * ${GEO_SPAN.toFixed(1)} * girth;
+        vec2 spot = (gl_FragCoord.xy + uDrift) / uUnitPx;               // this grain's place on the surface, spacings
+        for (int k = 0; k < ${BLOOMS}; k++) {
+          if (k >= uBlooms) break;
+          vec4 B = uBloomAt[k], I = uBloomIs[k];
+          float hub = length(hubAt - B.xy) / uUnitPx;                   // this snowflake's distance from the source
+          if (hub > I.x + girth) continue;
+          float age = uTime - B.z, here = 0.0, where = 0.0, edging = 0.0;
+          if (B.w < 0.5) {
+            // A POUR, out of the one snowflake at the source, wave after wave.
+            // Each wave reaches a snowflake a little sooner on the side that
+            // faces the source, then has the way along its shape to go. Its
+            // crest is deep enough to wash over tall snowflakes; behind the
+            // crest it drains to a skin on the lowest layers. Every other
+            // wave carries the gradient the other way round.
+            bool source = hub < 0.05;
+            float facing = length(gl_FragCoord.xy - B.xy) / uUnitPx - hub;
+            float away = max(0.0, hub - 0.6 * girth) + 0.35 * facing + 0.9 * shape + 0.1 * (face - 0.5)
+                       + (source ? 0.38 * (tiers - 1.0 - uTier) : 0.0);
+            float turn = age / ${POUR.every.toFixed(2)} - away / ${(POUR.speed * POUR.every).toFixed(2)};
+            float along = fract(turn) / ${POUR.band.toFixed(2)};
+            float depth = source ? 9.0 : max(1.0, 2.4 - 0.2 * hub) + 3.6 * (1.0 - smoothstep(0.2, 0.9, along)) + 0.8 * (chunk - 0.5);
+            float wet = 1.0 - smoothstep(depth - 0.2, depth + 0.2, uTier);
+            here = turn > 0.0 && along < 1.0 ? wet * smoothstep(0.0, 0.05, along) * (1.0 - smoothstep(0.78, 1.0, along)) : 0.0;
+            where = mod(floor(turn), 2.0) < 0.5 ? along : 1.0 - along;
+            edging = 1.0 - smoothstep(0.0, 0.14, along);
+          } else {
+            // OIL, out of every snowflake within reach, those nearest the
+            // source first: a film that creeps along each one's shape, folds
+            // into bands shared with its neighbours, and carries the gradient
+            // there and back, run after run.
+            float mine = fract(seed * 7.31), drop = 0.3 * (tiers - 1.0 - uTier);
+            vec2 swirl = 0.3 * fold(spot * 0.45, uTime * 0.05) + 0.14 * fold(spot * 1.2 + 7.0, uTime * 0.09);
+            float away = shape + drop + swirl.x + swirl.y + 1.1 * smoothNoise(spot * 0.3 + 19.0);
+            float since = max(0.0, age - 2.5 * mine - 0.45 * hub);
+            float reach = (girth * 2.3 + 0.3 * tiers) * (1.0 - exp(-since / 4.0));
+            float edge = shape + drop + 0.25 * (smoothNoise(spot * 1.6 + 3.0) - 0.5);
+            here = since > 0.0 ? 1.0 - smoothstep(reach - 0.22, reach + 0.03, edge) : 0.0;
+            where = 1.0 - abs(fract((away / ${OIL.run.toFixed(2)} - age / ${OIL.every.toFixed(2)} + mine) * 0.5) * 2.0 - 1.0);
+            edging = smoothstep(reach - 0.4, reach - 0.08, edge) * step(since, 12.0);
+          }
+          // it thins out at the limit of its reach, and fades at the end of its time
+          here *= (1.0 - smoothstep(I.x - 1.5, I.x, hub)) * (1.0 - smoothstep(I.z - 3.5, I.z, age));
+          if (here > on) { on = here; place = where; row = I.y; rim = edging; oily = B.w; }
+        }
+        // oil lies as a film over the whole snowflake, strokes and hollows alike
+        if (oily > 0.5) cover = max(cover, 0.94 * on * smoothstep(0.03, 0.14, texture(uLayers, at, 3.0).a));
+      }
       // each pixel re-rolls every fourth frame, on its own beat, so the whole shape buzzes
       uvec2 p = uvec2(gl_FragCoord.xy);
       uint beat = pcg(uvec3(p, 7u)).x & 3u;
@@ -240,8 +329,22 @@ const Render = (() => {
       vec3 light = normalize(vec3(-0.3 - 0.9 * water.y, -0.45 + 0.9 * water.z, 0.75));
       float lit = max(dot(n, light), 0.0);
       float pale = float[4](0.0, 0.0, 0.14, 0.34)[h.y & 3u];
-      pale += (1.0 - pale) * clamp(0.4 * lit * lit + 0.7 * glimmer(water.x) + 0.6 * vGlow + 0.3 * (face - 0.4), 0.0, 1.0);   // each facet catches the light its own way
-      colour = vec4(mix(uDeep[int(vLayer + 0.5)] * (0.75 + 0.25 * t.b), vec3(1.0), pale), 1.0);
+      pale += (1.0 - pale) * clamp(0.4 * lit * lit + 0.7 * glimmer(water.x) + 0.6 * glow + 0.3 * (face - 0.4), 0.0, 1.0);   // each facet catches the light its own way
+      vec3 body = uDeep[int(vLayer + 0.5)] * (0.75 + 0.25 * t.b);
+      if (on > 0.0) {
+        // a bloom's colour, its glowing edge, and the shine on the lightest parts of its gradient:
+        // twinkling grains for a pour, broad wet gleams for oil
+        vec3 poured = texture(uGradients, vec2(clamp(place, 0.0, 1.0), row)).rgb;
+        float lightness = dot(poured, vec3(0.299, 0.587, 0.114));
+        body = mix(body, poured, 0.96 * on);
+        pale *= 1.0 - mix(0.75, 0.85, oily) * on;
+        pale += (1.0 - pale) * mix(0.55, 0.4, oily) * on * rim;
+        float twinkle = step(0.9, float(h.z >> 8u) / 16777216.0);
+        float gleam = oily > 0.5 ? 0.1 + 0.9 * (smoothstep(0.62, 0.95, lit) + 1.1 * glimmer(water.x))
+                                 : 0.18 + 1.5 * lit * lit + 1.2 * glimmer(water.x) + 0.7 * twinkle;
+        pale += (1.0 - pale) * clamp(on * smoothstep(0.5, 0.86, lightness) * gleam, 0.0, 1.0);
+      }
+      colour = vec4(mix(body, vec3(1.0), pale), 1.0);
     }`;
 
   // ---------------------------------------------------- shared with features
@@ -437,11 +540,64 @@ const Render = (() => {
     R.gl.drawArrays(R.gl.TRIANGLES, 0, 3);
   }
 
+  // Blooms: corals bursting into a gradient. A feature starts one; the
+  // snowflakes' shader draws it. Each is { x, y (spacings), kind: 'pour' or
+  // 'oil', reach (spacings), gradient (a name), start (ctx.seconds), lasts (seconds) }.
+  const blooms = {
+    list: [], at: new Float32Array(BLOOMS * 4), is: new Float32Array(BLOOMS * 4), MOST: BLOOMS,
+    add(bloom) { if (this.list.length >= BLOOMS) this.list.shift(); this.list.push(bloom); },
+    clear() { this.list.length = 0; },
+    // Set the gradients blooms may use: a list of { name, stops: [{ position 0..1, color [r, g, b] }] }.
+    gradients(list) {
+      const gl = R.gl, rows = Math.max(1, list.length), data = new Uint8Array(256 * rows * 4);
+      R.gradRows = {};
+      list.forEach((g, row) => {
+        const stops = [...g.stops].sort((a, b) => a.position - b.position);
+        R.gradRows[g.name] = (row + 0.5) / rows;
+        for (let k = 0; k < 256; k++) {
+          const at = k / 255;
+          let a = stops[0], b = stops[stops.length - 1];
+          for (let n = 0; n + 1 < stops.length; n++) if (at >= stops[n].position && at <= stops[n + 1].position) { a = stops[n]; b = stops[n + 1]; break; }
+          const mix = b.position > a.position ? Math.min(1, Math.max(0, (at - a.position) / (b.position - a.position))) : 0;
+          for (let ch = 0; ch < 3; ch++) data[(row * 256 + k) * 4 + ch] = a.color[ch] + (b.color[ch] - a.color[ch]) * mix;
+          data[(row * 256 + k) * 4 + 3] = 255;
+        }
+      });
+      if (!R.gradTex) R.gradTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, R.gradTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);     // never blend one gradient into the next
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    },
+    // Fill the shader's lists from those still going, dropping the ones that are over. Returns how many.
+    pack(c) {
+      const sim = c.sim, px = R.unit * R.dpr, halfW = R.W / R.unit / 2, halfH = R.H / R.unit / 2;
+      const midX = R.camPx[0] / px + halfW, midY = R.camPx[1] / px + halfH;
+      let n = 0;
+      for (let k = 0; k < this.list.length; k++) {
+        const b = this.list[k];
+        if (c.seconds - b.start > b.lasts || !(b.gradient in R.gradRows)) continue;
+        this.list[n] = b;
+        // where its source is on screen, the short way round the vessel
+        let dx = b.x - midX, dy = b.y - midY;
+        dx -= Math.round(dx / sim.width) * sim.width; dy -= Math.round(dy / sim.height) * sim.height;
+        this.at[n * 4] = (dx + halfW) * px; this.at[n * 4 + 1] = R.fh - (dy + halfH) * px;
+        this.at[n * 4 + 2] = b.start; this.at[n * 4 + 3] = b.kind === 'oil' ? 1 : 0;
+        this.is[n * 4] = b.reach; this.is[n * 4 + 1] = R.gradRows[b.gradient]; this.is[n * 4 + 2] = b.lasts; this.is[n * 4 + 3] = 0;
+        n++;
+      }
+      this.list.length = n;
+      return n;
+    },
+  };
+
   // What features draw with. (ctx.kit)
   const kit = {
     GLSL, FULLSCREEN, FLAKE_VERT, QUAD_FLOATS, LEVEL, FLAKE_SIZE, SOFT, BLUR, RGB, DEEP,
     program: (vert, frag) => program(R.gl, vert, frag),
-    quads, grains, blend, fullscreen,
+    quads, grains, blend, fullscreen, blooms,
   };
 
   // What features are handed: the state of the picture this frame. One
@@ -535,6 +691,57 @@ const Render = (() => {
     return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
   }
 
+  // How far each point of a layer is from the snowflake's hub ALONG THE SHAPE:
+  // the way a liquid let out at the middle would have to travel. It runs
+  // freely along the drawn strokes (the raised part) and SEEP times slower
+  // across the hollows between them, so arms and rings are reached first and
+  // the gaps fill in afterwards. In half-widths of the sprite. (Worked out on
+  // a grid half as fine as the drawing, by spreading out from the middle.)
+  function alongShape(alpha, px) {
+    const n = px >> 1, cells = n * n, solid = new Uint8Array(cells), far = new Float32Array(cells).fill(Infinity);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const j = 2 * y * px + 2 * x;
+      solid[y * n + x] = (alpha[j] + alpha[j + 1] + alpha[j + px] + alpha[j + px + 1]) / 4 > 0.3 ? 1 : 0;
+    }
+    // a heap of (distance, cell), smallest first
+    const keys = new Float32Array(cells * 9), vals = new Int32Array(cells * 9);
+    let size = 0;
+    const push = (key, val) => {
+      let at = size++;
+      while (at > 0) { const up = (at - 1) >> 1; if (keys[up] <= key) break; keys[at] = keys[up]; vals[at] = vals[up]; at = up; }
+      keys[at] = key; vals[at] = val;
+    };
+    const pop = () => {
+      const top = vals[0], key = keys[--size], val = vals[size];
+      let at = 0;
+      for (;;) {
+        let down = 2 * at + 1;
+        if (down >= size) break;
+        if (down + 1 < size && keys[down + 1] < keys[down]) down++;
+        if (keys[down] >= key) break;
+        keys[at] = keys[down]; vals[at] = vals[down]; at = down;
+      }
+      keys[at] = key; vals[at] = val;
+      return top;
+    };
+    const mid = n >> 1, step = 2 / n;
+    for (const c of [mid * n + mid, mid * n + mid - 1, (mid - 1) * n + mid, (mid - 1) * n + mid - 1]) { far[c] = 0; push(0, c); }
+    while (size > 0) {
+      const d = keys[0], c = pop();
+      if (d > far[c]) continue;
+      const cx = c % n, cy = (c / n) | 0;
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+        if (!ox && !oy) continue;
+        const x = cx + ox, y = cy + oy;
+        if (x < 0 || y < 0 || x >= n || y >= n) continue;
+        const to = y * n + x, cost = d + step * (ox && oy ? 1.4142 : 1) * (solid[to] ? 1 : SEEP);
+        if (cost < far[to]) { far[to] = cost; push(cost, to); }
+      }
+    }
+    return (x, y) => far[Math.min(n - 1, y >> 1) * n + Math.min(n - 1, x >> 1)];
+  }
+
+
   // Turn the five drawings of a style into one texture. The drawing is not
   // used as it stands. It is weathered first:
   //   faded      — the strokes are blurred into a soft body well under full strength;
@@ -549,6 +756,7 @@ const Render = (() => {
     scratch.width = scratch.height = px;
     const sg = scratch.getContext('2d', { willReadFrequently: true });
     const data = new Uint8Array(px * px * 4 * Chem.LAYERS.length);
+    const ways = new Uint8Array(px * px * Chem.LAYERS.length);      // the way along each shape, for blooms
     R.radii[style] = {}; R.thumbs[style] = {};
 
     Chem.LAYERS.forEach((name, layer) => {
@@ -561,6 +769,7 @@ const Render = (() => {
         const a = src[j * 4 + 3] / 255;
         alpha[j] = drawn ? 1 - Math.pow(1 - a, 1.25) : a;   // the brushwork is translucent; firm it up a little
       }
+      const along = alongShape(alpha, px);
       const r1 = Math.max(1, Math.round(px / 150));
       const tight = boxBlur(boxBlur(alpha, px, px, r1), px, px, r1);
       const wide = boxBlur(boxBlur(alpha, px, px, r1 * 3), px, px, r1 * 3);
@@ -585,6 +794,7 @@ const Render = (() => {
           const speck = hash2(x, y, layer * 7 + 3) < halo[j] * (0.5 + 1.1 * grit) ? 0.5 + 0.5 * clump : 0;
           const weathered = Math.min(1, body * 1.3 + speck * Math.max(0, 1 - body * 2.5));
           data[base + q + 2] = 255 * shade; data[base + q + 3] = 255 * weathered;
+          ways[layer * px * px + j] = 255 * Math.min(1, along(x, y) / GEO_SPAN);
           if (alpha[j] > 0.16) {
             const rr = Math.hypot(x + 0.5 - half, y + 0.5 - half) / half;
             if (rr < rIn) rIn = rr;
@@ -611,6 +821,17 @@ const Render = (() => {
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     R.layerTex[style] = tex;
+    const way = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, way);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, px, px, Chem.LAYERS.length, 0, gl.RED, gl.UNSIGNED_BYTE, ways);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    R.alongTex[style] = way;
   }
 
   // 'stylised' (the formal drawings) or 'drawn' (the hand-drawn cut-outs).
@@ -787,8 +1008,12 @@ const Render = (() => {
         if (layer < 0) continue;
         const ox = seen[k * 3 + 1], oy = seen[k * 3 + 2], half = FLAKE_SIZE * sim.size[i] / 2;
         const cos = Math.cos(sim.turn[i]), sin = Math.sin(sim.turn[i]);
-        const glow = sim.crystal[i] * Sim.pulse(sim, i) * Math.min(1, sim.bank[i]);
-        const seed = (sim.gene[i] * 53.7 + sim.turn[i] * 7.3) % 1;      // its own facets, fixed for its life
+        // (two numbers in each of these: see the top of the snowflakes' shader)
+        let count = 0;
+        for (let bit = 0; bit < LAYERS; bit++) count += mask >> bit & 1;
+        const glow = 2 * count + 0.99 * Math.min(1, sim.crystal[i] * Sim.pulse(sim, i) * Math.min(1, sim.bank[i]));
+        // its own facets, fixed for its life
+        const seed = Math.min(120, Math.round(half * 20)) + 0.999 * ((sim.gene[i] * 53.7 + sim.turn[i] * 7.3) % 1);
         // 9: far outside the sprite, so fully shown
         const e = t && (t.from.mask ^ t.to.mask) >> layer & 1 ? waveRadius(t, sim.progress[i]) : 9;
         for (let corner = 0; corner < 6; corner++) {
@@ -921,6 +1146,16 @@ const Render = (() => {
       gl.uniform2f(u.uDrift, R.camPx[0], -R.camPx[1]);
       gl.uniform3fv(u.uDeep, DEEP_GRAINS);
       gl.uniform1ui(u.uFrame, R.frame);
+      // blooms: the way along each shape, the gradients, and those going on
+      if (!R.gradTex) blooms.gradients([]);
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.alongTex[R.style]);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, R.gradTex);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(u.uAlong, 3); gl.uniform1i(u.uGradients, 2);
+      gl.uniform1f(u.uUnitPx, R.unit * R.dpr);
+      const going = blooms.pack(c);
+      gl.uniform1i(u.uBlooms, going);
+      if (going) { gl.uniform4fv(u.uBloomAt, blooms.at); gl.uniform4fv(u.uBloomIs, blooms.is); }
       gl.bindVertexArray(R.quadVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.quadBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, R.quads.subarray(0, verts * 10), gl.DYNAMIC_DRAW);
       for (let tier = 0; tier < Chem.LAYERS.length; tier++) {
@@ -933,6 +1168,7 @@ const Render = (() => {
         gl.bindVertexArray(R.quadVao);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
         gl.blendFunc(gl.ONE, gl.ZERO);
+        gl.uniform1f(u.uTier, tier);
         gl.drawArrays(gl.TRIANGLES, first, n);
       }
     },

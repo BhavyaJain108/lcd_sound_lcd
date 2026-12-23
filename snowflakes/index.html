@@ -58,13 +58,15 @@
                       color: var(--text); background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); border-radius: 4px;
                       padding: 4px 6px; resize: none; }
   #colours .note { color: var(--text); margin-top: 6px; }
+  #colours .strip { height: 12px; border-radius: 3px; margin: 3px 0 1px; outline: 1px solid var(--line); }
+  #colours .named { color: var(--text); }
   .bare .hud, .mapping #hint, .mapping #status, .mapping #features, .mapping #colours { display: none; }
 </style>
 </head>
 <body>
 <canvas id="stage" aria-label="Snowflake chain reaction. Click to send energy in."></canvas>
 <canvas id="map" hidden aria-label="Map of every state and transition"></canvas>
-<div id="hint" class="hud">Click to send energy in · scroll or pinch to zoom · arrows move · F holds still · L lists features · P picks colours</div>
+<div id="hint" class="hud">Click to send energy in (on a coral: it bursts) · scroll or pinch to zoom · arrows move · F holds still · L lists features · P picks colours</div>
 <div id="controls" class="hud">
   <button id="colours-button" type="button" aria-pressed="false">Colours</button>
   <button id="features-button" type="button" aria-pressed="false">Features</button>
@@ -77,6 +79,7 @@
 <script src="layers.js"></script>
 <script src="shapes.js"></script>
 <script src="chemistry.js"></script>
+<script src="gradients.js"></script>
 <script src="palette.js"></script>
 <script src="sim.js"></script>
 <script src="world.js"></script>
@@ -90,6 +93,7 @@
 <script src="features/creatures.js"></script>
 <script src="features/sound.js"></script>
 <script src="features/arcs.js"></script>
+<script src="features/blooms.js"></script>
 <script src="main.js"></script>
 </body>
 </html>
