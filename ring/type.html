@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring poem typeface</title>
-<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It types out a short four-sentence poem in white letters over a pale, flickering sky of static with slow darker clouds; each word, once typed, swells like a balloon until it has filled into a solid bar. The full alphabet and a two-word lockup follow. Switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short), and replay the typing. Also called a font specimen or lettering study.">
+<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It types out a short four-sentence poem in white letters over a pale, flickering sky of static with slow darker clouds; each word, once typed, swells like balloons pressed together, until only thin creases are left between its surfaces. The full alphabet and a two-word lockup follow. Switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short), and replay the typing. Also called a font specimen or lettering study.">
 <style>
   /* One visual world: the sky of the Ring piece, a little dimmed, with white lettering laid on it.
      Layout: a single left-aligned column of set text; the two switches stay at the bottom edge. */
@@ -81,6 +81,7 @@ const TYPING = { rate: 13,                        // letters typed a second
                  swell: 5,                        // seconds it takes to fill
                  reach: 30,                       // how far its edges travel in all, grid units: enough to close the widest bay
                  out: 3,                          // how far it may swell past its own box, grid units
+                 seam: 3,                         // the crease left where two surfaces press together, grid units wide
                  gap: 0.6 };                      // seconds between one sentence and the next
 const state = { shape: 'cut', proportion: 'short' };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -106,8 +107,11 @@ function setAll() {
 for (const b of document.querySelectorAll('.pick button[data-key]')) b.addEventListener('click', () => { state[b.dataset.key] = b.dataset.value; setAll(); });
 document.getElementById('replay').addEventListener('click', () => { setAll(); scrollTo({ top: 0, behavior: still.matches ? 'auto' : 'smooth' }); });
 
-// A typed word swells like a balloon cut by the screen: its edges move outward together, rounding as they go,
-// until the openings inside it and between its letters have closed. It may pass its own box only a little.
+// A typed word swells like balloons cut by the screen: every edge moves outward together, rounding as it goes,
+// into the openings inside the letters and between them. A surface cannot pass through another one, its own
+// included: where two meet they press together and a crease stays, so no letter fuses with itself or its
+// neighbour. The creases lie where the room is as far from one wall as from the wall facing it. The word may
+// pass its own box only a little.
 function swelling(w, laid) {
   const out = TYPING.out * Math.min(laid.ux, laid.uy), m = Math.ceil(out) + 2;
   const W = w.x1 - w.x0 + 2 * m, H = w.y1 - w.y0 + 2 * m + laid.tail;
@@ -116,12 +120,20 @@ function swelling(w, laid) {
   for (const g of w.glyphs) laid.paint(ox, g, m - w.x0, m - w.y0);
   const px = ox.getImageData(0, 0, W, H).data, base = new Uint8Array(W * H), mask = new Uint8Array(W * H);
   for (let i = 0; i < base.length; i++) { base[i] = px[i * 4 + 3]; mask[i] = base[i] > 127 ? 1 : 0; }
-  const img = new ImageData(W, H);
+  const img = new ImageData(W, H), dist = TYPE.distance(mask, W, H);
   img.data.fill(255);
-  return { x: w.x0 - m, y: w.y0 - m, W, H, m, out, base, dist: TYPE.distance(mask, W, H), img, bx: W - m - 1, by: m + (w.y1 - w.y0) - 1 };
+  // where facing walls are equally far, the distance stops rising: its slope, 1 everywhere else, falls toward 0
+  const ridge = new Uint8Array(W * H);
+  for (let y = 1; y < H - 1; y++) for (let x = 1, i = y * W + 1; x < W - 1; x++, i++) {
+    if (dist[i] < 1) continue;
+    const gx = (dist[i + 1] - dist[i - 1]) / 2, gy = (dist[i + W] - dist[i - W]) / 2;
+    if (gx * gx + gy * gy < 0.16) ridge[i] = 1;
+  }
+  const half = Math.max(0.5, TYPING.seam * Math.min(laid.ux, laid.uy) / 2 - 0.5);
+  return { x: w.x0 - m, y: w.y0 - m, W, H, m, out, base, dist, crease: TYPE.distance(ridge, W, H), half, img, bx: W - m - 1, by: m + (w.y1 - w.y0) - 1 };
 }
 function swell(cx, s, r) {                        // r: how far the edges have moved, canvas px
-  const { W, H, m, base, dist, img, bx, by } = s, lim = Math.min(r, s.out), d = img.data;
+  const { W, H, m, base, dist, crease, half, img, bx, by } = s, lim = Math.min(r, s.out), d = img.data;
   for (let y = 0, i = 0; y < H; y++) {
     const oy = Math.max(m - y, y - by, 0);
     for (let x = 0; x < W; x++, i++) {
@@ -130,7 +142,7 @@ function swell(cx, s, r) {                        // r: how far the edges have m
         let f = r - dist[i] + 1;
         if (f > 0) {
           const ox = Math.max(m - x, x - bx, 0);
-          f = Math.min(f, lim - Math.sqrt(ox * ox + oy * oy) + 0.5, 1) * 255;
+          f = Math.max(0, Math.min(f, lim - Math.sqrt(ox * ox + oy * oy) + 0.5, crease[i] - half + 0.5, 1)) * 255;
           if (f > a) a = f;
         }
       }

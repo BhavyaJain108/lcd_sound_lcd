@@ -264,6 +264,8 @@ set in, on the piece's sky (dimmed a little so white lettering shows).
 - The poem types itself out a sentence at a time as it comes into view. A word
   that has been typed swells like a balloon cut by the screen: its edges move
   outward together (`TYPE.distance` gives how far each pixel is from the ink)
-  until its openings have closed and it is a solid bar. `TYPING` in `type.html`
-  holds the typing rate, the wait, how long the swell takes and how far it goes.
+  into its openings. Surfaces never pass through each other: where two meet a
+  crease stays (found where the distance to the ink stops rising), so no letter
+  fuses with itself or its neighbour. `TYPING` in `type.html` holds the typing
+  rate, the wait, how long the swell takes, how far it goes and the crease's width.
 - Not yet used by `index.html`.
