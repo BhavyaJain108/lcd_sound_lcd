@@ -159,8 +159,8 @@ and one that is on is bright static.
   the sun's light on the ground is down by `LAMP.dusk` and the sky by `LAMP.sky`; at 0 it is full day.
   With two opposite columns there is always some screen alight, so it swings between dark (a column on the
   wall) and half-light (the columns at the sides), twice a turn.
-- **Flashing.** `rate` is turns a second; with two columns everything happens twice a turn, so at 0.75 the
-  whole picture goes darker and lighter one and a half times a second. Flashes of a large part of the
+- **Flashing.** `rate` is turns a second; with two columns everything happens twice a turn, so at 1.2 the
+  whole picture goes darker and lighter 2.4 times a second, which is close to the limit. Flashes of a large part of the
   picture faster than about three a second can trigger seizures in people with photosensitive epilepsy,
   so going much faster is a risk to take knowingly; a warning before it plays would be wise. A visitor
   whose device asks for reduced motion gets `calm` turns a second instead.

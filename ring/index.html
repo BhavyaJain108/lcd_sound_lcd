@@ -681,14 +681,14 @@ const LAMP = { soft: 420 * 420,              // keeps a lamp's light from runnin
                // 19 — the light goes round. The screens are windows onto one ring of screen round the figure, and
                // columns of light travel round that ring, one opposite the other: a face is bright only where a
                // column is behind it just then.
-               beam: { rate: 0.75,           // turns a second. With two opposite columns every screen flares twice a turn:
+               beam: { rate: 1.2,            // turns a second. With two opposite columns every screen flares twice a turn:
                                              // see the note on flashing in README.md before going faster
                        calm: 0.15,           // ... and for a visitor whose device asks for less motion
                        sides: 2,             // how many columns, spaced evenly round the ring (2 = one opposite the other)
                        lights: 1,            // each can be a short chain of columns: how many
                        gap: 0.60,            // ... and how far apart, radians of the ring
                        rest: 0.07,           // how bright a face is with no column behind it (1 = all lit all the time)
-                       wide: 0.30 },         // how wide a column is, radians of the ring (as a bell: this is its spread)
+                       wide: 0.65 },         // how wide a column is, radians of the ring (as a bell: this is its spread)
                shadow: 1.3,                  // how dark: a screen's shadow of the figure takes this times its `glow` off the ground there
                wait: 1.5, rise: 1.8 };       // looking them over: seconds before they come on, and seconds it takes
 for (const sc of Object.values(SCREENS)) {
