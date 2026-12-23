@@ -135,7 +135,8 @@ and one that is on is bright static.
 - `?screens` (or `window.RING_STUDY = 'screens'` before the script) shows them: `studyView()` picks the
   camera, `studyLabels()` the letters.
 - Switched on (`uPower`, 0 to 1; in the study each view waits `LAMP.wait` seconds and then they come on):
-  - a face becomes bright static;
+  - a face becomes bright, nearly white static, and glares: its light spills over what is round it
+    (`LAMP.glare`; the spread is made in the halo pass, `BLUR_FRAG`, from the faces alone);
   - the day dims a little: half of the sun's light on the ground goes (`LAMP.dusk`) and the sky dims by a
     fifth (`LAMP.sky`) but stays light;
   - each screen is a lamp (`lamp()` in the final pass, `uLamp`, `uLampFace`). Its light on the ground
@@ -143,6 +144,8 @@ and one that is on is bright static.
     reaches the figure's feet. Only the figure stands in a lamp's way, so each lamp throws one shadow of
     it (`LAMP.shadow` sets how dark), and the shadows fan out, darker where they cross. The figure's
     one shadow from the sun fades out as they come on;
+  - the figure's body is wet and dark, so it shows the lit screens: a soft light on the side facing each,
+    and a brighter reflection of it where the surface turns the right way (`LAMP.gleam`, in the figure pass);
   - the screens themselves throw no shadows, on or off: the sun's shadows are of the figure and the pole only;
   - the planet is so small that its ground soon turns away from a lamp; `LAMP.wrap` lets the light a
     good way round the curve anyway, or the pool would be only a patch at the figure's feet.
