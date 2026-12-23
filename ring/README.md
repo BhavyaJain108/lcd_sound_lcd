@@ -250,7 +250,7 @@ phone beyond the owner's own viewing.
 ## The poem's typeface (`type.html`, `type.js`)
 
 A separate page from the animation: a specimen of the typeface the poem will be
-set in, on the piece's sky (turned well down so white lettering stands out).
+set in: white on plain black.
 
 - `type.js` holds the letters and `TYPE.set(canvas, text, options)`, which lays
   text out on a 2D canvas. Every capital is a solid block told apart only by what
@@ -258,7 +258,7 @@ set in, on the piece's sky (turned well down so white lettering stands out).
 - Two shapes: `block` (every cut square) and `cut` (slanted cuts on the letters
   that have diagonals). Two proportions: `tall` (48 wide, 60 high) and `short`
   (60 wide, 48 high).
-- `type.html` sets one sentence of the poem (the rest, the alphabet and the
+- `type.html` sets one word of the poem (the rest, the alphabet and the
   lockup were taken off to work on it; they are in the history), with switches
   for shape and proportion. Type is twice the size at which the longest word
   fills a line, so long words break.
@@ -269,6 +269,8 @@ set in, on the piece's sky (turned well down so white lettering stands out).
   step, up to `TYPING.grow` (40%) longer than the straight edge. Edges never pass
   through each other: where two meet, each keeps its own black line with a
   hairline between. The letter stays white and what has grown is flickering
-  static. The surface crackles: it zigzags anew at every flicker and throws thin
-  bolts that leap out and fall back. `TYPING` in `type.html` holds the rates and widths.
+  static. The surface carries a wave (`WAVE` in `type.html`): a sine worked out
+  only at points a step apart and joined by straight lines, each point's height
+  randomised at every flicker, held to nothing at the corners. The page shows
+  the wave on its own above the word. `TYPING` holds the rates and widths.
 - Not yet used by `index.html`.

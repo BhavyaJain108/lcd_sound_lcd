@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring poem typeface</title>
-<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It types out one sentence of a poem in large white letters over a dark, flickering sky of static with slow darker clouds; each word, once typed, swells like balloons pressed together: the corners of every letter stay put while its edges bow outward as black arcs that crackle and throw small bolts like electricity, with flickering static filling what has grown. Switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short), and replay the typing. Also called a font specimen or lettering study.">
+<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It shows a jagged, flickering wave on its own, then types out one word in large white letters on plain black; the word, once typed, swells like balloons pressed together: the corners of every letter stay put while its edges bow outward with that wave running along them like electricity, the growth as white as the letter. Switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short), and replay the typing. Also called a font specimen or lettering study.">
 <style>
-  /* One visual world: the sky of the Ring piece, turned well down, with white lettering laid on it.
+  /* One visual world: white lettering on plain black.
      Layout: a single left-aligned column of set text; the two switches stay at the bottom edge. */
   :root {
-    --sky: #4a4a49;            /* what the page is before the sky has drawn */
+    --sky: #000000;            /* the ground: plain black */
     --ink: #ffffff;            /* the lettering */
-    --chip: rgba(18, 18, 18, 0.82);   /* labels and switches sit on this, so they stay readable on a light sky */
+    --chip: #222222;           /* labels and switches sit on this */
     --chip-on: #ffffff;
     --chip-text: #f2f2ef;
     --chip-text-on: #121212;
@@ -19,12 +19,11 @@
     color-scheme: dark;
   }
   html, body { margin: 0; min-height: 100%; background: var(--sky); color: var(--ink); }
-  #sky { position: fixed; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; z-index: 0; }
   main { position: relative; z-index: 1; max-width: 720px; margin: 0 auto; padding: 28px 16px 132px;
          display: flex; flex-direction: column; gap: 44px; }
   section { display: flex; flex-direction: column; gap: 22px; align-items: flex-start; }
   .poem { gap: 34px; }
-  canvas.set { display: block; width: 100%; }
+  canvas.set, #wave { display: block; width: 100%; }
   .tag { margin: 0; font: 600 11px/1 var(--label); letter-spacing: 0.08em; text-transform: uppercase;
          color: var(--chip-text); background: var(--chip); padding: 7px 9px; }
   .facts { margin: 0; font: 500 12px/1.55 var(--label); color: var(--chip-text); background: var(--chip);
@@ -39,11 +38,14 @@
 </style>
 </head>
 <body>
-<canvas id="sky" aria-hidden="true"></canvas>
 <main>
-  <section class="poem" aria-label="The poem">
-    <p class="tag">Poem typeface, one sentence</p>
-    <canvas class="set" role="img" data-live data-text="I have been hypnotized by screens."></canvas>
+  <section aria-label="The wave">
+    <p class="tag">The wave</p>
+    <canvas id="wave" role="img" aria-label="A jagged wave of straight segments, flickering"></canvas>
+  </section>
+  <section class="poem" aria-label="The wave on one word">
+    <p class="tag">On one word</p>
+    <canvas class="set" role="img" data-live data-text="Have"></canvas>
   </section>
 </main>
 <nav class="bar" aria-label="Typeface options">
@@ -61,19 +63,49 @@
 <script>
 // ---- the lettering -------------------------------------------------------------------------------
 const CAP = 96;                                   // the most a capital stands, CSS px
-const FIT = 2;                                    // twice the size at which the longest word fills a line, so long words break
+const FIT = 1;                                    // a word fills the line at most: none is broken
 const TYPING = { rate: 13,                        // letters typed a second
                  wait: 0.35,                      // seconds a finished word stands before it starts to swell
                  swell: 5,                        // seconds it takes to swell
                  grow: 0.4,                       // an edge may get this much longer than the straight line between its corners
                  out: 5,                          // how far a word may swell past its own box, grid units
-                 seam: 1.2,                       // the hairline left clear between two surfaces pressed together, grid units wide
-                 edge: 2,                         // the black line that is the balloon's surface, grid units wide
-                 jag: [2, 3.4, 15],                // the surface crackles: length of one zigzag, how far it wanders, how far a bolt leaps, grid units
-                 bolts: [0.6, 4],                 // share of the surface throwing a bolt at any moment; how many flickers a bolt takes to leap and fall back
-                 fuzz: [0.38, 0.15],               // what has grown is static: share of it that is see-through, and how dark its darkest grain
+                 seam: 2.2,                       // the black line left between two surfaces pressed together, grid units wide
                  flicker: 60,                     // milliseconds between one grain of static and the next
                  gap: 0.6 };                      // seconds between one sentence and the next
+// The wave that runs along a swollen letter's border. A sine, but drawn in straight lines: it is only worked
+// out at points a `step` apart and joined up. And a noisy one: at every flicker each point's height is the
+// sine times a random size, plus a random push, and now and then a point spikes.
+const WAVE = { step: 2.5,                         // length of one straight stretch, grid units
+               length: 11,                        // the sine's wavelength, grid units
+               height: 4.5,                       // a usual peak, grid units
+               size: [0.2, 1.6],                  // each peak is the sine times a random size between these
+               push: 0.9,                         // and is knocked up or down at random by as much as this (1 = a usual peak)
+               spike: [0.16, 2.4],                // share of points that spike at any flicker, and how many times taller
+               most: 3,                           // no point goes further than this many usual peaks
+               travel: 0.8 };                     // how far the sine moves along at each flicker, radians
+function chance(a, b, c) {                        // a number from 0 to 1 fixed by three whole numbers
+  let h = Math.imul(a + 1, 374761393) ^ Math.imul(b + 7, 668265263) ^ Math.imul(c + 13, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1103515245);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function wavePoint(k, tick, seed) {               // height of the wave's k-th point, in usual peaks
+  let h = Math.sin(k * WAVE.step / WAVE.length * Math.PI * 2 - tick * WAVE.travel)
+        * (WAVE.size[0] + (WAVE.size[1] - WAVE.size[0]) * chance(seed, k, tick))
+        + (chance(seed, k, tick + 7777) - 0.5) * 2 * WAVE.push;
+  if (chance(seed, k, tick + 31337) < WAVE.spike[0]) h *= WAVE.spike[1];
+  return Math.max(-WAVE.most, Math.min(WAVE.most, h));
+}
+let waveUnit = 1;                                 // CSS px to a grid unit, as the word below is set
+function drawWave(tick) {                         // the wave on its own, along a straight line
+  const c = document.getElementById('wave'), dpr = Math.min(devicePixelRatio || 1, 2), u = waveUnit * dpr;
+  const W = Math.round(c.clientWidth * dpr), H = Math.round((WAVE.most * WAVE.height * 2 + 4) * u);
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.height = H / dpr + 'px'; }
+  const cx = c.getContext('2d'), st = WAVE.step * u;
+  cx.clearRect(0, 0, W, H);
+  cx.beginPath();
+  for (let k = 0; k * st <= W + st; k++) cx[k ? 'lineTo' : 'moveTo'](k * st, H / 2 - wavePoint(k, tick, 0) * WAVE.height * u);
+  cx.strokeStyle = '#fff'; cx.lineWidth = Math.max(2, 0.8 * u); cx.lineJoin = 'miter'; cx.stroke();
+}
 const state = { shape: 'cut', proportion: 'short' };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 let lives = [];                                   // the sentences that type themselves out, in order
@@ -87,6 +119,7 @@ function setAll() {
     let n = 0;
     for (const w of laid.words) { w.at = n / TYPING.rate; n += w.glyphs.length + 1; w.end = (n - 2) / TYPING.rate; }
     lives.push({ c, cx: c.getContext('2d'), laid, t0: null, typed: (n - 2) / TYPING.rate });
+    waveUnit = Math.min(laid.ux, laid.uy) / Math.min(devicePixelRatio || 1, 2);
   }
   for (const b of document.querySelectorAll('.pick button[data-key]')) b.setAttribute('aria-pressed', String(state[b.dataset.key] === b.dataset.value));
 }
@@ -96,10 +129,10 @@ document.getElementById('replay').addEventListener('click', () => { setAll(); sc
 // A typed word swells like balloons cut by the screen. Every corner of every letter stays where it is. Each
 // straight edge between two corners bows outward into an arc of a circle through them, and all the edges
 // lengthen in step, up to `grow` longer than they began. An edge cannot pass through another: where two meet
-// they press together, each keeps its own black line, and a hairline stays between them. The word may bow
-// past its own box only a little, though its crackle may reach further. The letter itself stays white; what has grown is flickering static.
-// The surface is live: it zigzags along its length, differently at every flicker, and here and there a thin
-// bolt leaps out of it and falls back, like a discharge. It still stops at whatever it presses against.
+// they press together and a thin black line stays between them. The word may bow past its own box only a
+// little, though its wave may reach further. Letter and growth are the same white, on black.
+// The surface is live: the wave above runs along every edge, held to nothing at the edge's two corners,
+// which stay where they are. It still stops at whatever it presses against.
 //
 // For every pixel: which edge's arc gets there first, and how bowed that arc is when it does (its rise over
 // its span). The lines along which that edge changes are where two arcs meet.
@@ -108,7 +141,7 @@ let most = 0.5;                                   // rise over span of an arc `g
   for (let i = 0; i < 40; i++) { const a = (lo + hi) / 2; if (a / Math.sin(a) < 1 + TYPING.grow) lo = a; else hi = a; }
   most = Math.tan(lo / 2) / 2; }
 function swelling(w, laid) {
-  const unit = Math.min(laid.ux, laid.uy), out = TYPING.out * unit, leap = (TYPING.jag[1] * 1.6 + TYPING.jag[2]) * unit, m = Math.ceil(out + leap) + 2;
+  const unit = Math.min(laid.ux, laid.uy), out = TYPING.out * unit, leap = WAVE.most * WAVE.height * unit, m = Math.ceil(out + leap) + 2;
   const W = w.x1 - w.x0 + 2 * m, H = w.y1 - w.y0 + 2 * m + laid.tail, N = W * H;
   const off = document.createElement('canvas'); off.width = W; off.height = H;
   const ox = off.getContext('2d', { willReadFrequently: true });
@@ -142,60 +175,44 @@ function swelling(w, laid) {
     if ((which[i + 1] >= 0 && which[i + 1] !== which[i]) || (which[i + W] >= 0 && which[i + W] !== which[i])) ridge[i] = 1;
   }
   const half = Math.max(0.5, TYPING.seam * unit / 2 - 0.5), crease = TYPE.distance(ridge, W, H);
-  return { off, ox, x: w.x0 - m, y: w.y0 - m, W, H, m, out, unit, edge: Math.max(2, TYPING.edge * unit), base, which, U, V, span, crease, half,
+  return { off, ox, x: w.x0 - m, y: w.y0 - m, W, H, m, out, unit, base, which, U, V, span, crease, half,
            R: new Float32Array(span.length), K: new Float32Array(span.length), img: new ImageData(W, H), bx: W - m - 1, by: m + (w.y1 - w.y0) - 1 };
 }
-function chance(a, b, c) {                        // a number from 0 to 1 fixed by three whole numbers
-  let h = Math.imul(a + 1, 374761393) ^ Math.imul(b + 7, 668265263) ^ Math.imul(c + 13, 1274126177);
-  h = Math.imul(h ^ (h >>> 13), 1103515245);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
 function swell(s, rise, tick) {                   // rise: how bowed every edge is, rise over span
-  const { W, H, m, out, edge, base, which, U, V, span, crease, half, R, K, img, bx, by } = s, d = img.data;
-  const cell = Math.max(1, Math.round(Math.min(devicePixelRatio || 1, 3)));
-  const [clear, dark] = TYPING.fuzz, live = Math.min(1, rise / (0.15 * most));          // the crackle comes up as the swell starts
-  const zig = Math.max(2, TYPING.jag[0] * s.unit), wander = TYPING.jag[1] * s.unit * live, bolt = TYPING.jag[2] * s.unit * live;
-  const [share, life] = TYPING.bolts;
+  const { W, H, m, out, base, which, U, V, span, crease, half, R, K, img, bx, by } = s, d = img.data;
+  const live = Math.min(1, rise / (0.15 * most));          // the wave comes up as the swell starts
+  const st = WAVE.step * s.unit, tall = WAVE.height * s.unit * live, points = [];
   for (let e = 0; e < span.length; e++) {         // each edge's arc now: its radius, and how far below the edge its centre is
     const c = span[e], h = Math.max(1e-4, rise) * c;
     R[e] = (c * c / 4 + h * h) / (2 * h); K[e] = R[e] - h;
+    const n = Math.ceil(c / st) + 2, p = new Float32Array(n);                            // the wave's points along this edge
+    for (let k = 0; k < n; k++) p[k] = wavePoint(k, tick, e + 1) * tall;
+    points.push(p);
   }
   for (let y = 0, i = 0; y < H; y++) {
-    const oy = Math.max(m - y, y - by, 0), cy = Math.imul((y / cell) | 0, 668265263) ^ Math.imul(tick, 974634777);
+    const oy = Math.max(m - y, y - by, 0);
     for (let x = 0; x < W; x++, i++) {
-      let a = base[i], v = 255;
+      let a = base[i];
       if (a < 128) {
         a = 0;
         const e = which[i];
         if (e >= 0) {
           const ox = Math.max(m - x, x - bx, 0), up = V[i] + K[e];
-          const along = (U[i] + span[e] / 2) / zig, step = Math.floor(along), f = along - step;
-          const z0 = chance(e, step, tick), z1 = chance(e, step + 1, tick);
-          let crackle = ((z0 + (z1 - z0) * f - 0.5) * 2 + (chance(e, Math.floor(along * 3.1) + 500, tick) - 0.5) * 1.2) * wander;    // the zigzag and a finer tooth on it, new at every flicker
-          const turn = tick / life + chance(e, step, -3) * 9, round = Math.floor(turn);    // each stretch has its own turns at throwing a bolt
-          if (chance(e, step, round + 1000) < share)
-            crackle += bolt * chance(e, step, round + 5000) * Math.sin(Math.PI * (turn - round)) * (1 - Math.abs(f - 0.5) * 2);
+          const pos = U[i] + span[e] / 2, along = pos / st, k = Math.floor(along), f = along - k, p = points[e];
+          const crackle = (p[k] + (p[k + 1] - p[k]) * f) * Math.min(1, Math.min(pos, span[e] - pos) / st);    // the wave here; nothing at the corners
           const in1 = Math.min(Math.min(R[e] - Math.sqrt(U[i] * U[i] + up * up), out - Math.sqrt(ox * ox + oy * oy)) + 0.5 + crackle, crease[i] - half + 0.5);    // how far inside the surface, px
-          if (in1 > 0) {
-            if (in1 < edge) { v = 0; a = 255 * Math.min(1, in1); }                         // the surface: black
-            else {                                                                         // grown: static
-              let h = Math.imul((x / cell) | 0, 374761393) ^ cy;
-              h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
-              const n = (h & 1023) / 1023, n2 = ((h >>> 10) & 1023) / 1023;
-              a = n < clear ? 0 : 255;
-              v = 255 * (dark + (1 - dark) * n2);
-            }
-          }
+          if (in1 > 0) a = 255 * Math.min(1, in1);                                         // grown: white, like the letter
         }
       } else a = 255;
       const j = i * 4;
-      d[j] = d[j + 1] = d[j + 2] = v; d[j + 3] = a;
+      d[j] = d[j + 1] = d[j + 2] = 255; d[j + 3] = a;
     }
   }
   s.ox.putImageData(img, 0, 0);
 }
 function type(now) {
   const high = innerHeight, tick = Math.floor(now / TYPING.flicker);
+  if (tick !== drawWave.tick) { drawWave.tick = tick; drawWave(still.matches ? 0 : tick); }
   lives.forEach((L, i) => {
     const box = L.c.getBoundingClientRect(), seen = box.top < high && box.bottom > 0;
     if (L.t0 === null) {
@@ -234,129 +251,6 @@ window.claude?.hot?.snapshot?.(() => state);
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
 let wideWas = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== wideWas) { wideWas = innerWidth; setAll(); } });
-
-// ---- the sky: the last scene of the Ring piece, without the planet ----------------------------------
-// A field of static in which a pixel now and then takes the value of another nearby, and now and then
-// the value of a slow drifting pattern of billows, so darker clouds grow in it and stay as soft as it is.
-const SKY = { dim: 0.30,          // how much of the sky's light is left: a dark sky, so white lettering stands out
-              clouds: 0.36,       // how dark the clouds are against the sky
-              grow: 0.035,        // share of pixels steered toward the cloud pattern each frame
-              reach: 20,          // how far a pixel reaches to take a value
-              swap: 0.316,        // chance per frame that it does
-              drift: 0.05 };      // how fast the clouds drift
-const sky = document.getElementById('sky');
-const gl = sky.getContext('webgl2', { antialias: false, alpha: false });
-const HASH = `
-uvec3 pcg3d(uvec3 v) {
-  v = v * 1664525u + 1013904223u;
-  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-  v ^= v >> 16u;
-  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-  return v;
-}
-float lattice(ivec2 q, uint s) { return float(pcg3d(uvec3(uvec2(q + 4096), s)).x) / 4294967296.0; }
-float vnoise(vec2 p, uint s) {
-  ivec2 i = ivec2(floor(p));
-  vec2 f = fract(p), u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(lattice(i, s), lattice(i + ivec2(1, 0), s), u.x),
-             mix(lattice(i + ivec2(0, 1), s), lattice(i + ivec2(1, 1), s), u.x), u.y);
-}
-float cloudAt(vec2 at, vec3 sky) {
-  vec2 q = at / (min(sky.x, sky.y) / 2.6) - vec2(sky.z, 0.0);
-  float billow = 0.62 * vnoise(q + vec2(0.0, sky.z * 0.21), 11u) + 0.38 * vnoise(q * 2.2 - vec2(sky.z * 0.55, 3.0), 12u);
-  return 1.0 - 0.86 * smoothstep(0.50, 0.66, billow);
-}`;
-const FULL = `#version 300 es
-void main() { gl_Position = vec4(float((gl_VertexID << 1) & 2) * 2.0 - 1.0, float(gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }`;
-const CHURN = `#version 300 es
-precision highp float; precision highp int;
-uniform sampler2D uPrev;
-uniform uint uFrame;
-uniform vec3 uSky;            // screen size, and how far the clouds have drifted
-uniform vec3 uHow;            // reach, chance of a swap, share steered to the clouds (1 = all: the first frame)
-out vec4 o;
-${HASH}
-void main() {
-  ivec2 p = ivec2(gl_FragCoord.xy), src = p;
-  vec3 r = vec3(pcg3d(uvec3(uvec2(p), uFrame))) / 4294967296.0;
-  if (float(pcg3d(uvec3(uvec2(p), uFrame + 7919u)).x) / 4294967296.0 < uHow.z) { o = vec4(vec3(cloudAt(gl_FragCoord.xy, uSky)), 1.0); return; }
-  if (r.x < uHow.y) {
-    float a = r.y * 6.2831853, d = uHow.x * sqrt(r.z);
-    src = clamp(p + ivec2(round(vec2(cos(a), sin(a)) * d)), ivec2(0), textureSize(uPrev, 0) - 1);
-  }
-  o = texelFetch(uPrev, src, 0);
-}`;
-const SHOW = `#version 300 es
-precision highp float;
-uniform sampler2D uField;
-uniform vec2 uLook;           // how dark the clouds are; how much of the light is left
-out vec4 o;
-void main() {
-  float t = texelFetch(uField, ivec2(gl_FragCoord.xy), 0).r;
-  o = vec4((vec3(0.965) - uLook.x * (1.0 - t)) * uLook.y, 1.0);
-}`;
-function program(fs, names) {
-  const p = gl.createProgram();
-  for (const [type, src] of [[gl.VERTEX_SHADER, FULL], [gl.FRAGMENT_SHADER, fs]]) {
-    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-    gl.attachShader(p, s);
-  }
-  gl.linkProgram(p);
-  for (const n of names) p[n] = gl.getUniformLocation(p, n);
-  return p;
-}
-if (gl) {
-  const churn = program(CHURN, ['uPrev', 'uFrame', 'uSky', 'uHow']), show = program(SHOW, ['uField', 'uLook']);
-  const vao = gl.createVertexArray();
-  let field = null, W = 0, H = 0, frame = 0, began = performance.now();
-  function target() {
-    const tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
-    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
-    const fbo = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    return { tex, fbo };
-  }
-  function size() {
-    const w = Math.max(1, sky.clientWidth), h = Math.max(1, sky.clientHeight);
-    if (w === W && h === H) return;
-    W = sky.width = w; H = sky.height = h;
-    if (field) for (const f of field) { gl.deleteTexture(f.tex); gl.deleteFramebuffer(f.fbo); }
-    field = [target(), target()];
-    frame = 0;
-  }
-  function step(steer) {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, field[1].fbo);
-    gl.viewport(0, 0, W, H);
-    gl.useProgram(churn);
-    gl.bindTexture(gl.TEXTURE_2D, field[0].tex);
-    gl.uniform1i(churn.uPrev, 0);
-    gl.uniform1ui(churn.uFrame, frame++);
-    gl.uniform3f(churn.uSky, W, H, (performance.now() - began) / 1000 * SKY.drift);
-    gl.uniform3f(churn.uHow, SKY.reach, SKY.swap, steer);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    field.reverse();
-  }
-  function draw() {
-    size();
-    gl.bindVertexArray(vao);
-    if (frame === 0) { step(1); for (let i = 0; i < 24; i++) step(SKY.grow); }     // the clouds are there from the first frame
-    else if (!still.matches) step(SKY.grow);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, W, H);
-    gl.useProgram(show);
-    gl.bindTexture(gl.TEXTURE_2D, field[0].tex);
-    gl.uniform1i(show.uField, 0);
-    gl.uniform2f(show.uLook, SKY.clouds, SKY.dim);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    requestAnimationFrame(draw);
-  }
-  requestAnimationFrame(draw);
-}
 </script>
 </body>
 </html>
