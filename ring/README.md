@@ -194,11 +194,13 @@ and one that is on is bright static.
   frame, the figure pass looks on past it (`gSkip` takes the televisions out for that pixel) to whatever is
   behind: a phone, the figure, or nothing, in which case the sky shows. So the phones are seen through the
   televisions. A phone thins only where it is in front of the figure (`EARTH.over`).
-- **The beat** (`BEAT`, 110 a minute). The televisions bounce on it: `bounce()` brings them down over the
-  last part of a beat so they are lowest on the beat itself, and has them back up `back` of a beat later.
-  The phones do the same half a beat after, so they bounce in between. The figure runs to it: `RUN.rate` is
-  half the beat, so one foot comes down every beat (and in the screens study the first footfall is put on
-  beat 0). The two rings no longer hover slowly; the bounce replaces that.
+- **The beat** (`BEAT`, 110 a minute). The televisions bounce on it: `bounce()` (and `bounceAt()` in the
+  shader) is one smooth swell, lowest on the beat itself and up again by the half-beat (`sharp` makes the
+  dip quicker). The phones do the same half a beat after, so they dip in between, and by less (`drop`).
+  They do not all go at once: each phone follows the one before it round the ring by `after[0]` of a beat,
+  and each television by `after[1]`, so a bounce runs round in quick succession. The figure runs to the
+  beat: `RUN.rate` is half of it, so one foot comes down every beat (in the screens study the first
+  footfall is put on beat 0). The rings no longer hover slowly; the bounce replaces that.
 - **The light shows through.** The travelling light is full white. It is worked out for any point of a
   television or phone, not only its screen (`beamAt()`), so a body shows it too (`EARTH.back`): a lit
   television seen from behind glows, and where one overlaps the figure the part with the light behind it
