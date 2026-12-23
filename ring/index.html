@@ -568,7 +568,7 @@ const runAngle = t => RUN_FROM + RUN_SPEED * runGone(Math.max(0, t - T_RUN)).gon
 // blended in as it turns and gathers speed.
 let STAND_ARM = null;
 let bodySide = [1, 0, 0, 1];                  // the body's left-right axis, and how thin it is front to back (1 = as drawn)
-function runJoints(t) {
+function runJoints(t, onTheSpot) {                  // onTheSpot: running, but getting nowhere (for looking the screens over)
   const since = Math.max(0, t - T_RUN), { w, gone } = runGone(since);
   const mix = (a, b) => a + (b - a) * w;
   const pA = 0.78 + RUN.rate * since, pB = pA + 0.5;              // side A's leg is the first to come through
@@ -610,7 +610,7 @@ function runJoints(t) {
                  aA[0], aB[0], aA[1], aA[2], aB[1], aB[2], gA[0], gB[0], gA[1], gB[1], gA[2], gB[2]];
   // turned to face the way it runs, stood on the globe where it has got to, upright to the ground there
   const face = Math.PI / 2 * smooth(clamp01(since / RUN.turn)), cf = Math.cos(face), sf = Math.sin(face);
-  const at = RUN_FROM + RUN_SPEED * gone / RUN_R, up = at - RUN_FROM * (1 - w), cu = Math.cos(up), su = Math.sin(up);
+  const at = onTheSpot ? RUN_FROM : RUN_FROM + RUN_SPEED * gone / RUN_R, up = at - RUN_FROM * (1 - w), cu = Math.cos(up), su = Math.sin(up);
   const base = [GLOBE.x + RUN_R * Math.sin(at), GLOBE.rise - GLOBE.r + RUN_R * Math.cos(at)];
   bodySide = [cf * cu, -cf * su, -sf, 1 - (1 - RUN.side) * smooth(clamp01(since / RUN.turn))];   // thinner as it turns side on
   return local.map(([x, y, z]) => {
@@ -627,9 +627,10 @@ function runJoints(t) {
 // small placement sketch. So they are placed in a frame of
 // their own, the stage, which can be set down round the figure wherever it
 // is: `x` is how far to the figure's right (our right), `z` how far toward
-// us, `at` how high its middle is, drawing px; `turn` is which way it faces
-// (0 = at us, 90 = to the right). All face more or less toward us but A,
-// which hangs in front of B with its back to us; C is the wall behind; D is
+// us, `at` how high its middle is, drawing px. Every one is turned to face
+// the figure, wherever it is put (`turn`, worked out below: 0 = at us, 90 =
+// to the right; `off` would turn one away from that by so many degrees). A
+// hangs in front of B, so its back is to us; C is the wall behind; D is
 // the phone, the size of a phone in the figure's hand, on an arm by its head;
 // E hangs to the right. A and E are the same thing, seen from either side.
 // For looking one over on its own: `span` is how much to take in, `rise` how
@@ -637,12 +638,13 @@ function runJoints(t) {
 // sheet, `tag` how far above its middle its letter goes.
 // They are not in the piece yet: see STUDY.
 const SCREENS = {
-  A: { tag: 112, x: -250, z: 90,   turn: 160, at: 240, span: 360, rise: 22, from: 160 },
-  B: { tag: 132, x: -385, z: -140, turn: 22,  at: 232, span: 520, rise: 18, from: -12 },
-  C: { tag: 285, x: 20,   z: -300, turn: -4,  at: 160, span: 800, rise: 30, from: -28 },
-  D: { tag: 34,  x: 62,   z: 34,   turn: -28, at: 262, span: 170, rise: 40, from: 28 },
-  E: { tag: 138, x: 335,  z: -60,  turn: -20, at: 258, span: 360, rise: 22, from: 8 }
+  A: { tag: 112, x: -240, z: 100,  at: 240, span: 360, rise: 22, from: 160 },
+  B: { tag: 132, x: -420, z: -170, at: 232, span: 520, rise: 18, from: -12 },
+  C: { tag: 285, x: 0,    z: -300, at: 160, span: 800, rise: 30, from: -28 },
+  D: { tag: 34,  x: 62,   z: 34,   at: 262, span: 170, rise: 40, from: 28 },
+  E: { tag: 138, x: 375,  z: -140, at: 258, span: 360, rise: 22, from: 8 }
 };
+for (const sc of Object.values(SCREENS)) sc.turn = Math.atan2(-sc.x, -sc.z) / DEG + (sc.off || 0);   // each faces the figure
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
                                              // to nothing by this far: it comes out of the blur just above the device
 // The stage set down where the figure stands, `round` radians round the globe
@@ -662,8 +664,8 @@ const SCREEN_SDF = (() => {
   // D's arm reaches up and away to our right whichever way D faces: its joints, in D's own space
   const D = SCREENS.D, e = [Math.cos(D.turn * DEG), 0, Math.sin(D.turn * DEG)], H = D.at;
   const go = (a, along, upBy) => [a[0] + e[0] * along, a[1] + upBy, a[2] + e[2] * along];
-  const a0 = [0, H + 2, -2.5], a1 = go(a0, 15, 3), a2 = go(a1, -2, 27), a3 = go(a2, 20, 25), a4 = go(a3, -3, 24), a5 = go(a4, 60, 86);
-  const off = v3.mul([e[0] * 86 / 105, -60 / 105, e[2] * 86 / 105], 2.1);   // the long reach is two rails
+  const a0 = [0, H + 16, -2.2], a1 = go(a0, 0, 20), a2 = go(a1, 11, 21), a3 = go(a2, 0, 22), a4 = a3, a5 = go(a4, 38, 90);
+  const off = v3.mul([e[0] * 90 / 97.7, -38 / 97.7, e[2] * 90 / 97.7], 2.1);   // the long reach is two rails
   const H_ = id => f(SCREENS[id].at);
   const LEN = HANG.gone + 12;
   return frames + `
@@ -674,20 +676,20 @@ float gVeil = 0.5;            // this pixel's grain: cables and arm are there on
 // Each gives two distances: to everything solid but the face, and to the face.
 // A and E — one thing, a thin-framed monitor hung by five cables, one of them coiled.
 vec2 monitor(vec3 q, float H, float lean) {
-  float rough = min(length(q - vec3(0.0, H, 0.0)) - 158.0, rod(q, vec3(10.0, H, 0.0), vec3(10.0, H + ${f(88 + LEN)}, 0.0), 70.0));
+  float rough = length(q - vec3(0.0, H, 0.0)) - 188.0;
   if (rough > gNear) return vec2(rough);
   vec3 s = q - vec3(0.0, H, 0.0);
-  s.xy = askew(s.xy, lean);
+  s.xy = askew(s.xy, lean);                                                       // its own space, however it leans
   float slab = box(s, vec3(120.0, 86.0, 7.0), 7.0);
   float face = box(s - vec3(0.0, 0.0, 7.5), vec3(114.0, 80.0, 1.5), 1.0);
-  float top = H + 84.0 * cos(lean), x = 86.0 * sin(lean);                         // the middle of its top edge, wherever it leans
+  // the cables leave the middle of its top edge square to it, leaning as it leans, and fan a little
   float c = 1e5;
-  if (!(1.0 - smoothstep(top + ${f(HANG.clear)}, top + ${f(HANG.gone)}, q.y) <= gVeil)) {
-    c = rod(q, vec3(x - 18.0, top, 0.0), vec3(x - 26.0, top + ${f(LEN)}, 0.0), 3.0);
-    c = min(c, rod(q, vec3(x - 9.0, top, 0.0), vec3(x - 14.0, top + ${f(LEN)}, 0.0), 3.0));
-    c = min(c, (rod(q, vec3(x + 2.0, top, 0.0), vec3(x + 2.0, top + ${f(LEN)}, 0.0), 5.0) + 2.0 * sin(q.y * 0.62)) * 0.6);   // the coiled one
-    c = min(c, rod(q, vec3(x + 14.0, top, 0.0), vec3(x + 22.0, top + ${f(LEN)}, 0.0), 3.0));
-    c = min(c, rod(q, vec3(x + 20.0, top, 0.0), vec3(x + 32.0, top + ${f(LEN)}, 0.0), 3.0));
+  if (!(1.0 - smoothstep(${f(HANG.clear)}, ${f(HANG.gone)}, s.y - 86.0) <= gVeil)) {
+    c = rod(s, vec3(-17.0, 80.0, 0.0), vec3(-26.0, ${f(86 + LEN)}, 0.0), 3.0);
+    c = min(c, rod(s, vec3(-8.5, 80.0, 0.0), vec3(-12.0, ${f(86 + LEN)}, 0.0), 3.0));
+    c = min(c, (rod(s, vec3(0.0, 80.0, 0.0), vec3(0.0, ${f(86 + LEN)}, 0.0), 5.0) + 2.0 * sin(s.y * 0.62)) * 0.6);   // the coiled one
+    c = min(c, rod(s, vec3(8.5, 80.0, 0.0), vec3(12.0, ${f(86 + LEN)}, 0.0), 3.0));
+    c = min(c, rod(s, vec3(17.0, 80.0, 0.0), vec3(26.0, ${f(86 + LEN)}, 0.0), 3.0));
   }
   return vec2(min(slab, c), face);
 }
@@ -724,7 +726,7 @@ vec2 screenC(vec3 q) {
   float rungs = max(min(box(r1, vec3(7.0, 7.0, 30.0), 1.0), box(r2, vec3(7.0, 7.0, 30.0), 1.0)), box(s, vec3(301.0, 261.0, 90.0), 0.0));
   return vec2(min(slab, min(frame, rungs)), face);
 }
-// D — the phone, the size of a phone beside the figure, held by a jointed arm.
+// D — the phone, the size of a phone beside the figure, held from the middle of its top by a jointed arm.
 vec2 screenD(vec3 q) {
   const float H = ${H_('D')};
   vec3 s = q - vec3(0.0, H, 0.0);
@@ -732,9 +734,8 @@ vec2 screenD(vec3 q) {
   if (rough > gNear) return vec2(rough);
   float slab = box(s, vec3(9.5, 19.0, 2.0), 2.0);
   float face = box(s - vec3(0.0, 0.0, 2.3), vec3(8.0, 17.5, 0.8), 0.6);
-  float arm = min(rod(q, ${vec(a0)}, ${vec(a1)}, 1.9), rod(q, ${vec(a1)}, ${vec(a2)}, 1.9));
-  arm = min(arm, min(rod(q, ${vec(a2)}, ${vec(a3)}, 2.1), rod(q, ${vec(a3)}, ${vec(a4)}, 2.1)));
-  arm = min(arm, min(length(q - ${vec(a2)}), min(length(q - ${vec(a3)}), length(q - ${vec(a4)}))) - 3.4);
+  float arm = min(rod(q, ${vec(a0)}, ${vec(a1)}, 2.0), min(rod(q, ${vec(a1)}, ${vec(a2)}, 2.0), rod(q, ${vec(a2)}, ${vec(a3)}, 2.0)));
+  arm = min(arm, min(length(q - ${vec(a1)}), min(length(q - ${vec(a2)}), length(q - ${vec(a3)}))) - 3.4);
   if (!(1.0 - smoothstep(${f(a4[1] + HANG.clear)}, ${f(a4[1] + HANG.gone)}, q.y) <= gVeil))
     arm = min(arm, min(rod(q, ${vec(v3.add(a4, off))}, ${vec(v3.add(a5, off))}, 1.6), rod(q, ${vec(v3.sub(a4, off))}, ${vec(v3.sub(a5, off))}, 1.6)));
   return vec2(min(slab, arm), face);
@@ -1678,7 +1679,7 @@ function render(t) {
   const turned = -gone, rc = Math.cos(turned), rs = Math.sin(turned);
   // the moving body, the pole and the globe, as both passes below need them
   const up = phase(t, T_POLE, POLE_RISE), poleTop = POLE.top * (0.3 * up + 0.7 * smooth(up));
-  const joints = moving > 0 ? (t >= T_RUN ? runJoints(t) : rigJoints(t)).map(j => look && look.id ? [0, -9000, 0] : j).flat() : null;   // (a screen looked at on its own: no figure)
+  const joints = moving > 0 ? (look ? runJoints(T_RUN + 5 + clock, true) : t >= T_RUN ? runJoints(t) : rigJoints(t)).map(j => look && look.id ? [0, -9000, 0] : j).flat() : null;   // (a screen looked at on its own: no figure)
   //   // 10, 12, 15 — the body
   const rigUniforms = to => {
     gl.uniform3f(to.uMap, mapX, mapY, scale);
@@ -1688,7 +1689,7 @@ function render(t) {
     gl.uniform3fv(to.uJ, joints);
     gl.uniform4f(to.uSize, RIG.torsoR, RIG.legR, RIG.armR, RIG.headR);
     gl.uniform1f(to.uBlend, RIG.blend);
-    gl.uniform4fv(to.uSide, t >= T_RUN ? bodySide : [1, 0, 0, 1]);
+    gl.uniform4fv(to.uSide, t >= T_RUN || look ? bodySide : [1, 0, 0, 1]);
     gl.uniform1f(to.uScreens, !look ? 0 : look.id ? 1 + VIEWS.indexOf(look.id) : 1);
     const [se, su, ss] = STAGE.frame;
     gl.uniformMatrix3fv(to.uStage, false, [se[0], su[0], ss[0], se[1], su[1], ss[1], se[2], su[2], ss[2]]);
@@ -1804,7 +1805,7 @@ let t0 = null, tNow = 0;
 
 // 17 — looking the screens over, before they go into the piece: `?screens`
 // (or window.RING_STUDY = 'screens') stops on the planet with the figure
-// standing and the five screens round it, and goes from the whole placement
+// running on the spot and the five screens round it, and goes from the whole placement
 // to each screen in turn, the camera swaying so each is seen in the round.
 // A tap goes on to the next.
 const STUDY = params.has('screens') || window.RING_STUDY === 'screens';
@@ -1844,7 +1845,7 @@ addEventListener('keydown', e => {
 
 function tick(now) {
   clock = now / 1000;
-  if (STUDY) {                                           // 17 — the figure standing, just down from the flag
+  if (STUDY) {                                           // 17 — the planet as it is just after the figure gets down
     if (HOLD === null && clock - viewSince > VIEW_FOR) { viewAt = (viewAt + 1) % VIEWS.length; viewSince = clock; }
     render(tNow = T_RUN - 0.002);
     requestAnimationFrame(tick);

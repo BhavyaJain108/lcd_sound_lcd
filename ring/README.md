@@ -120,11 +120,12 @@ with the same particle halo; a face that is not switched on is the static seen d
 | E | The same monitor as A, seen from the front, hanging askew. | Right |
 
 - Only C stands on the planet. The others hang, but their cables (and D's arm) do not come from far
-  above: they thin away, grain by grain, into the blur a little over the device (`HANG`, `gVeil`). All face
-  more or less toward the viewer except A.
+  above: they thin away, grain by grain, into the blur a little over the device (`HANG`, `gVeil`).
+- Every screen is turned to face the figure. The turn is worked out from where the screen is, so moving one
+  keeps it aimed; `off` turns one away from that. A is nearer the viewer than the figure, so its back is to us.
 - They are placed in a frame of their own, the stage (`uStage`, `uStageAt`; `stageAt()` in the script), so
   the whole set can be put down round the figure wherever it is. `SCREENS` gives each one's place in it:
-  `x` to the figure's right, `z` toward the viewer, `at` how high, `turn` which way it faces.
+  `x` to the figure's right, `z` toward the viewer, `at` how high.
 - Their shapes are the `screenA()` to `screenE()` functions generated in `SCREEN_SDF`; each returns the
   distance to its solid parts and to its face. They join `scene()` only when `uScreens` is on, so the piece
   itself does not pay for them. A face is told apart in the figure layer by carrying no halo mark.
