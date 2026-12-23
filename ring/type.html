@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ring poem typeface</title>
-<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals cut out of solid slabs. It shows a jagged wave on its own, its peaks pulsing in place, then types out the poem's first sentence in white letters on plain black; each word, once typed, swells like balloons pressed together: the corners of every letter stay put while its edges bow outward with that wave running along them like electricity, the growth as white as the letter. Switches at the bottom change the letter shape (square cuts or slanted cuts) and the proportion (tall or short), and replay the typing. Also called a font specimen or lettering study.">
+<meta name="claude:search" content="A type specimen for a custom display typeface: extra-bold block capitals swollen like balloons pressed together. It shows a jagged wave on its own, its peaks pulsing in place, then the first sentence of a poem set as one tightly packed white block on plain black: three lines, each stretched to the full width at its own height, with thin black lines between letters, thicker ones between words, and a grainy, wavy outer border. A switch at the bottom changes the letter shape (square cuts or slanted cuts). Also called a font specimen or lettering study.">
 <style>
   /* One visual world: white lettering on plain black.
      Layout: a single left-aligned column of set text; the two switches stay at the bottom edge. */
@@ -23,11 +23,9 @@
          display: flex; flex-direction: column; gap: 44px; }
   section { display: flex; flex-direction: column; gap: 22px; align-items: flex-start; }
   .poem { gap: 34px; }
-  canvas.set, #wave { display: block; width: 100%; }
+  #block, #wave { display: block; width: 100%; }
   .tag { margin: 0; font: 600 11px/1 var(--label); letter-spacing: 0.08em; text-transform: uppercase;
          color: var(--chip-text); background: var(--chip); padding: 7px 9px; }
-  .facts { margin: 0; font: 500 12px/1.55 var(--label); color: var(--chip-text); background: var(--chip);
-           padding: 10px 12px; max-width: 46ch; }
   .bar { position: fixed; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px 14px;
          justify-content: center; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); }
   .pick { display: flex; background: var(--chip); padding: 3px; gap: 3px; }
@@ -41,11 +39,11 @@
 <main>
   <section aria-label="The wave">
     <p class="tag">The wave</p>
-    <canvas id="wave" role="img" aria-label="A jagged wave of straight segments, flickering"></canvas>
+    <canvas id="wave" role="img" aria-label="A jagged wave of straight segments, its peaks pulsing in place"></canvas>
   </section>
-  <section class="poem" aria-label="The wave on the first sentence">
+  <section class="poem" aria-label="The first sentence">
     <p class="tag">The first sentence</p>
-    <canvas class="set" role="img" data-live data-text="I have been hypnotized by screens."></canvas>
+    <canvas id="block" role="img" aria-label="I HAVE BEEN HYPNOTIZED BY SCREENS."></canvas>
   </section>
 </main>
 <nav class="bar" aria-label="Typeface options">
@@ -53,29 +51,29 @@
     <button type="button" id="shape-block" data-key="shape" data-value="block">Square cuts</button>
     <button type="button" id="shape-cut" data-key="shape" data-value="cut">Slanted cuts</button>
   </div>
-  <div class="pick" role="group" aria-label="Proportion">
-    <button type="button" id="proportion-tall" data-key="proportion" data-value="tall">Tall 48 &times; 60</button>
-    <button type="button" id="proportion-short" data-key="proportion" data-value="short">Short 60 &times; 48</button>
-  </div>
-  <div class="pick"><button type="button" id="replay">Replay</button></div>
 </nav>
 <script src="type.js"></script>
 <script>
-// ---- the lettering -------------------------------------------------------------------------------
-const CAP = 96;                                   // the most a capital stands, CSS px
-const FIT = 1;                                    // a word fills the line at most: none is broken
-const TYPING = { rate: 13,                        // letters typed a second
-                 wait: 0.35,                      // seconds a finished word stands before it starts to swell
-                 swell: 5,                        // seconds it takes to swell
-                 grow: 0.4,                       // an edge may get this much longer than the straight line between its corners
-                 out: 5,                          // how far a word may swell past its own box, grid units
-                 seam: 2.2,                       // the black line left between two surfaces pressed together, grid units wide
-                 flicker: 33,                     // milliseconds between one grain of static and the next
-                 gap: 0.6 };                      // seconds between one sentence and the next
-// The wave that runs along a swollen letter's border. A sine, but drawn in straight lines: it is only worked
-// out at points a `step` apart and joined up. And a noisy one: each point's height is the sine times a random
-// size, plus a random push, and some points spike. It does not travel. Every point stays where it is and
-// its height swells and sinks, each at its own rate, so the whole line flashes up and dies down unevenly.
+// The sentence is shown as it ends up, with no typing and no swelling into place: one packed block.
+// Every letter is a balloon cut by the screen. Its corners stay where the letter's corners are; each straight
+// edge between two corners bows outward into an arc of a circle through them, `grow` longer than the edge.
+// An edge cannot pass through another: where two meet they press together and a black line stays between
+// them, thin inside a word and thicker between one word and the next. Letter and growth are the same white.
+const BLOCK = { lines: [['I have been', 0.82],    // each line's text, and how tall it stands against a plain line;
+                        ['hypnotized', 1.15],     // every line is stretched to the full width
+                        ['by screens.', 1]],
+                letter: 5,                        // room between two letters of a word, grid units
+                word: 11,                         // between two words
+                line: 9,                          // between two lines
+                flicker: 33 };                    // milliseconds between one drawing and the next
+const SWELL = { grow: 0.4,                        // an edge is this much longer than the straight line between its corners
+                out: 5,                           // how far the block may bow past its own box, grid units
+                seam: [1.6, 4.2] };               // the black line between two surfaces: inside a word, and between words; grid units wide
+
+// The wave that runs along the border. A sine, but drawn in straight lines: it is only worked out at points a
+// `step` apart and joined up. And a noisy one: each point's height is the sine times a random size, plus a
+// random push, and some points spike. It does not travel. Every point stays where it is and its height
+// swells and sinks, each at its own rate, so the whole line flashes up and dies down unevenly.
 const WAVE = { step: 2.5,                         // length of one straight stretch, grid units
                length: 11,                        // the sine's wavelength, grid units
                height: 4.5,                       // a usual peak, grid units
@@ -101,94 +99,91 @@ function wavePoint(k, time, seed) {               // height of the wave's k-th p
   const beat = 0.5 + 0.5 * Math.sin(Math.PI * 2 * (time * rate + chance(seed, k, 5)));
   return Math.max(-WAVE.most, Math.min(WAVE.most, h)) * (WAVE.low + (1 - WAVE.low) * beat);
 }
-let waveUnit = 1;                                 // CSS px to a grid unit, as the word below is set
+const DPR = () => Math.min(devicePixelRatio || 1, 2);
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const state = { shape: 'cut' };
+let most = 0.5;                                   // rise over span of an arc `grow` longer than its chord (half-angle a: a / sin a = 1 + grow)
+{ let lo = 1e-3, hi = Math.PI / 2 - 1e-3;
+  for (let i = 0; i < 40; i++) { const a = (lo + hi) / 2; if (a / Math.sin(a) < 1 + SWELL.grow) lo = a; else hi = a; }
+  most = Math.tan(lo / 2) / 2; }
+
+let block = null;                                 // the sentence, worked out for the canvas as it is now
 function drawWave(time) {                         // the wave on its own, along a straight line
-  const c = document.getElementById('wave'), dpr = Math.min(devicePixelRatio || 1, 2), u = waveUnit * dpr;
-  const W = Math.round(c.clientWidth * dpr), H = Math.round((WAVE.most * WAVE.height * 2 + 4) * u);
-  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.height = H / dpr + 'px'; }
+  const c = document.getElementById('wave'), u = (block ? block.unit : DPR());
+  const W = Math.round(c.clientWidth * DPR()), H = Math.round((WAVE.most * WAVE.height * 2 + 4) * u);
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.height = H / DPR() + 'px'; }
   const cx = c.getContext('2d'), st = WAVE.step * u;
   cx.clearRect(0, 0, W, H);
   cx.beginPath();
   for (let k = 0; k * st <= W + st; k++) cx[k ? 'lineTo' : 'moveTo'](k * st, H / 2 - wavePoint(k, time, 0) * WAVE.height * u);
   cx.strokeStyle = '#fff'; cx.lineWidth = Math.max(2, 0.8 * u); cx.lineJoin = 'miter'; cx.stroke();
 }
-const state = { shape: 'cut', proportion: 'short' };
-const still = matchMedia('(prefers-reduced-motion: reduce)');
-let lives = [];                                   // the sentences that type themselves out, in order
-function setAll() {
-  lives = [];
-  for (const c of document.querySelectorAll('canvas.set')) {
-    c.setAttribute('aria-label', c.dataset.text.toUpperCase());
-    const live = 'live' in c.dataset && !still.matches;
-    const how = { ...state, cap: CAP, fit: FIT, inset: 3, spread: 'spread' in c.dataset, draw: !live };
-    let laid = TYPE.set(c, c.dataset.text, how);
-    if (!live) continue;
-    // room all round for the swell and its wave, which reach well past the letters: laid out once to learn the size, then again with the margin
-    const room = (TYPING.out + WAVE.most * WAVE.height + WAVE.fuzz) * Math.min(laid.ux, laid.uy) / Math.min(devicePixelRatio || 1, 2);
-    laid = TYPE.set(c, c.dataset.text, { ...how, inset: Math.ceil(room) + 4 });
-    let n = 0;
-    for (const w of laid.words) { w.at = n / TYPING.rate; n += w.glyphs.length + 1; w.end = (n - 2) / TYPING.rate; }
-    lives.push({ c, cx: c.getContext('2d'), laid, t0: null, typed: (n - 2) / TYPING.rate });
-    waveUnit = Math.min(laid.ux, laid.uy) / Math.min(devicePixelRatio || 1, 2);
-  }
-  for (const b of document.querySelectorAll('.pick button[data-key]')) b.setAttribute('aria-pressed', String(state[b.dataset.key] === b.dataset.value));
-}
-for (const b of document.querySelectorAll('.pick button[data-key]')) b.addEventListener('click', () => { state[b.dataset.key] = b.dataset.value; setAll(); });
-document.getElementById('replay').addEventListener('click', () => { setAll(); scrollTo({ top: 0, behavior: still.matches ? 'auto' : 'smooth' }); });
 
-// A typed word swells like balloons cut by the screen. Every corner of every letter stays where it is. Each
-// straight edge between two corners bows outward into an arc of a circle through them, and all the edges
-// lengthen in step, up to `grow` longer than they began. An edge cannot pass through another: where two meet
-// they press together and a thin black line stays between them. The word may bow past its own box only a
-// little, though its wave may reach further. Letter and growth are the same white, on black.
-// The surface is live: the wave above runs along every edge, held to nothing at the edge's two corners,
-// which stay where they are. Where two surfaces are pressed together they are one boundary and carry one
-// wave between them: the line between them wanders to one side and the other, and each surface follows it.
-//
-// For every pixel: which edge's arc gets there first, and how bowed that arc is when it does (its rise over
-// its span). The lines along which that edge changes are where two arcs meet.
-let most = 0.5;                                   // rise over span of an arc `grow` longer than its chord (half-angle a: a / sin a = 1 + grow)
-{ let lo = 1e-3, hi = Math.PI / 2 - 1e-3;
-  for (let i = 0; i < 40; i++) { const a = (lo + hi) / 2; if (a / Math.sin(a) < 1 + TYPING.grow) lo = a; else hi = a; }
-  most = Math.tan(lo / 2) / 2; }
-function swelling(w, laid) {
-  const unit = Math.min(laid.ux, laid.uy), out = TYPING.out * unit, leap = (WAVE.most * WAVE.height + WAVE.fuzz) * unit, m = Math.ceil(out + leap) + 2;
-  const W = w.x1 - w.x0 + 2 * m, H = w.y1 - w.y0 + 2 * m + laid.tail, N = W * H;
-  const off = document.createElement('canvas'); off.width = W; off.height = H;
-  const ox = off.getContext('2d', { willReadFrequently: true });
-  for (const g of w.glyphs) laid.paint(ox, g, m - w.x0, m - w.y0);
-  const px = ox.getImageData(0, 0, W, H).data, base = new Uint8Array(N);
+// Lay the lines out, each to the full width at its own height, and work out for every pixel which edge's arc
+// covers it, which meeting of two surfaces it is nearest, how far along that and to which side.
+function build() {
+  const c = document.getElementById('block'), dpr = DPR(), full = c.clientWidth;
+  const lines = BLOCK.lines.map(([text, tall]) => {
+    const words = text.toUpperCase().split(/\s+/).map(w => [...w].filter(TYPE.has));
+    const wide = words.reduce((sum, w) => sum + w.reduce((a, ch) => a + TYPE.parts(ch, state.shape).w, 0) + BLOCK.letter * (w.length - 1), 0) + BLOCK.word * (words.length - 1);
+    return { words, tall, wide };
+  });
+  const widest = Math.max(...lines.map(l => l.wide)), reach = SWELL.out + WAVE.most * WAVE.height + WAVE.fuzz;   // room all round for the border, grid units
+  const inner = full / (1 + 2 * reach / widest), unit = inner / widest * dpr, pad = Math.ceil(reach * unit) + 2;  // unit: canvas px to a grid unit, for a plain line
+  const glyphs = [];
+  let y = pad, word = 0;
+  for (const line of lines) {
+    const ux = inner * dpr / line.wide, uy = unit * line.tall;
+    let pen = 0;
+    for (const w of line.words) {
+      for (const ch of w) { glyphs.push({ c: ch, X: pad + Math.round(pen * ux), Y: y, ux, uy, word }); pen += TYPE.parts(ch, state.shape).w + BLOCK.letter; }
+      pen += BLOCK.word - BLOCK.letter; word++;
+    }
+    y += Math.round(TYPE.H * uy) + Math.round(BLOCK.line * unit);
+  }
+  const W = Math.round(inner * dpr) + 2 * pad, H = y - Math.round(BLOCK.line * unit) + pad, N = W * H;
+  c.width = W; c.height = H; c.style.width = W / dpr + 'px'; c.style.height = H / dpr + 'px';
+  const cx = c.getContext('2d', { willReadFrequently: true });
+  cx.clearRect(0, 0, W, H);
+  cx.fillStyle = '#fff';
+  for (const g of glyphs) {                       // the letters themselves
+    const { outs, cuts } = TYPE.parts(g.c, state.shape);
+    const trace = polys => { cx.beginPath(); for (const poly of polys) { poly.forEach(([x, y], i) => cx[i ? 'lineTo' : 'moveTo'](g.X + Math.round(x * g.ux), g.Y + Math.round(y * g.uy))); cx.closePath(); } cx.fill(); };
+    trace(outs);
+    if (cuts.length) { cx.globalCompositeOperation = 'destination-out'; trace(cuts); cx.globalCompositeOperation = 'source-over'; }
+  }
+  const px = cx.getImageData(0, 0, W, H).data, base = new Uint8Array(N);
   for (let i = 0; i < N; i++) base[i] = px[i * 4 + 3];
-  ox.clearRect(0, 0, W, H);
+  // For every pixel: which edge's arc gets there first, and how bowed that arc is when it does.
+  const leap = (WAVE.most * WAVE.height + WAVE.fuzz) * unit;
   const first = new Float32Array(N).fill(Infinity), which = new Int32Array(N).fill(-1), U = new Float32Array(N), V = new Float32Array(N);
-  const span = [], mid = [], dir = [];            // each edge's length, middle and direction
-  for (const g of w.glyphs) for (const [x0, y0, x1, y1, ox_, oy_] of TYPE.outline(g.c, state.shape)) {
-    const gx = g.X - w.x0 + m, gy = g.Y - w.y0 + m;
-    const ax = gx + Math.round(x0 * laid.ux), ay = gy + Math.round(y0 * laid.uy), bx = gx + Math.round(x1 * laid.ux), by = gy + Math.round(y1 * laid.uy);
-    const c = Math.hypot(bx - ax, by - ay);
-    if (c < 1) continue;
-    const tx = (bx - ax) / c, ty = (by - ay) / c, way = (-ty * ox_ + tx * oy_) < 0 ? -1 : 1, nx = -ty * way, ny = tx * way;
-    const far = most * c + 1.5 + leap, id = span.length, cx = (ax + bx) / 2, cy = (ay + by) / 2, q = c * c / 4;
-    span.push(c); mid.push([cx, cy]); dir.push([tx, ty]);
+  const span = [], mid = [], dir = [], of = [];    // each edge's length, middle, direction and word
+  for (const g of glyphs) for (const [x0, y0, x1, y1, ox_, oy_] of TYPE.outline(g.c, state.shape)) {
+    const ax = g.X + Math.round(x0 * g.ux), ay = g.Y + Math.round(y0 * g.uy), bx = g.X + Math.round(x1 * g.ux), by = g.Y + Math.round(y1 * g.uy);
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len < 1) continue;
+    const tx = (bx - ax) / len, ty = (by - ay) / len, way = (-ty * ox_ + tx * oy_) < 0 ? -1 : 1, nx = -ty * way, ny = tx * way;
+    const far = most * len + 1.5 + leap, id = span.length, mx = (ax + bx) / 2, my = (ay + by) / 2, q = len * len / 4;
+    span.push(len); mid.push([mx, my]); dir.push([tx, ty]); of.push(g.word);
     const X0 = Math.max(0, Math.floor(Math.min(ax, bx, ax + nx * far, bx + nx * far))), X1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, ax + nx * far, bx + nx * far)));
     const Y0 = Math.max(0, Math.floor(Math.min(ay, by, ay + ny * far, by + ny * far))), Y1 = Math.min(H - 1, Math.ceil(Math.max(ay, by, ay + ny * far, by + ny * far)));
-    for (let y = Y0; y <= Y1; y++) for (let x = X0, i = y * W + X0; x <= X1; x++, i++) {
+    for (let yy = Y0; yy <= Y1; yy++) for (let xx = X0, i = yy * W + X0; xx <= X1; xx++, i++) {
       if (base[i] >= 128) continue;
-      const rx = x + 0.5 - cx, ry = y + 0.5 - cy, u = rx * tx + ry * ty, v = rx * nx + ry * ny;
-      if (v <= 0 || Math.abs(u) >= c / 2) continue;
-      const k = (q - u * u - v * v) / (2 * v), R = Math.sqrt(q + k * k), rise = (k >= 0 ? q / (R + k) : R - k) / c;      // the arc through both corners and here
-      if (rise < first[i] && rise <= most + (1.5 + leap) / c) { first[i] = rise; which[i] = id; U[i] = u; V[i] = v; }
+      const rx = xx + 0.5 - mx, ry = yy + 0.5 - my, u = rx * tx + ry * ty, v = rx * nx + ry * ny;
+      if (v <= 0 || Math.abs(u) >= len / 2) continue;
+      const k = (q - u * u - v * v) / (2 * v), R = Math.sqrt(q + k * k), rise = (k >= 0 ? q / (R + k) : R - k) / len;      // the arc through both corners and here
+      if (rise < first[i] && rise <= most + (1.5 + leap) / len) { first[i] = rise; which[i] = id; U[i] = u; V[i] = v; }
     }
   }
   // Where the edge that gets there first changes, two surfaces meet. Each such pixel remembers the lower of
-  // the two edges, so both sides agree which is which; and every pixel finds the nearest one.
+  // the two edges, so both sides agree which is which, and whether they belong to different words.
   const ridge = new Uint8Array(N), lower = new Int32Array(N).fill(-1);
-  for (let y = 0; y < H - 1; y++) for (let x = 0, i = y * W; x < W - 1; x++, i++) {
+  for (let yy = 0; yy < H - 1; yy++) for (let xx = 0, i = yy * W; xx < W - 1; xx++, i++) {
     const a = which[i];
     if (a < 0) continue;
     let b = which[i + 1];
     if (b < 0 || b === a) b = which[i + W];
-    if (b >= 0 && b !== a) { ridge[i] = 1; lower[i] = Math.min(a, b); }
+    if (b >= 0 && b !== a) { ridge[i] = of[a] === of[b] ? 1 : 2; lower[i] = Math.min(a, b); }
   }
   const FAR = 20000, vx = new Int16Array(N).fill(FAR), vy = new Int16Array(N).fill(FAR);     // the step from each pixel to its nearest meeting
   for (let i = 0; i < N; i++) if (ridge[i]) vx[i] = vy[i] = 0;
@@ -197,48 +192,51 @@ function swelling(w, laid) {
     const nx = vx[j] + dx, ny = vy[j] + dy;
     if (vx[i] === FAR || nx * nx + ny * ny < vx[i] * vx[i] + vy[i] * vy[i]) { vx[i] = nx; vy[i] = ny; }
   };
-  for (let y = 0; y < H; y++) for (let x = 0, i = y * W; x < W; x++, i++) {
-    if (x > 0) pull(i, i - 1, -1, 0);
-    if (y > 0) { pull(i, i - W, 0, -1); if (x > 0) pull(i, i - W - 1, -1, -1); if (x < W - 1) pull(i, i - W + 1, 1, -1); }
+  for (let yy = 0; yy < H; yy++) for (let xx = 0, i = yy * W; xx < W; xx++, i++) {
+    if (xx > 0) pull(i, i - 1, -1, 0);
+    if (yy > 0) { pull(i, i - W, 0, -1); if (xx > 0) pull(i, i - W - 1, -1, -1); if (xx < W - 1) pull(i, i - W + 1, 1, -1); }
   }
-  for (let y = H - 1; y >= 0; y--) for (let x = W - 1, i = y * W + x; x >= 0; x--, i--) {
-    if (x < W - 1) pull(i, i + 1, 1, 0);
-    if (y < H - 1) { pull(i, i + W, 0, 1); if (x < W - 1) pull(i, i + W + 1, 1, 1); if (x > 0) pull(i, i + W - 1, -1, 1); }
+  for (let yy = H - 1; yy >= 0; yy--) for (let xx = W - 1, i = yy * W + xx; xx >= 0; xx--, i--) {
+    if (xx < W - 1) pull(i, i + 1, 1, 0);
+    if (yy < H - 1) { pull(i, i + W, 0, 1); if (xx < W - 1) pull(i, i + W + 1, 1, 1); if (xx > 0) pull(i, i + W - 1, -1, 1); }
   }
-  // for every pixel: which shared boundary it is nearest, how far along it, and how far to which side
-  const pair = new Int32Array(N).fill(-1), side = new Float32Array(N), along = new Float32Array(N);
-  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+  const halves = SWELL.seam.map(w => Math.max(0.5, w * unit / 2 - 0.5));
+  const pair = new Int32Array(N).fill(-1), side = new Float32Array(N), along = new Float32Array(N), half = new Float32Array(N);
+  for (let yy = 0, i = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++, i++) {
     if (vx[i] === FAR || which[i] < 0) continue;
-    const rx = x + vx[i], ry = y + vy[i], lo = lower[ry * W + rx];
+    const rx = xx + vx[i], ry = yy + vy[i], r = ry * W + rx, lo = lower[r];
     pair[i] = lo;
+    half[i] = halves[ridge[r] - 1];
     side[i] = Math.hypot(vx[i], vy[i]) * (which[i] === lo ? 1 : -1);
     along[i] = (rx + 0.5 - mid[lo][0]) * dir[lo][0] + (ry + 0.5 - mid[lo][1]) * dir[lo][1] + span[lo] / 2;
   }
-  const half = Math.max(0.5, TYPING.seam * unit / 2 - 0.5);
-  return { off, ox, x: w.x0 - m, y: w.y0 - m, W, H, m, out, unit, base, which, U, V, span, pair, side, along, half,
-           R: new Float32Array(span.length), K: new Float32Array(span.length), img: new ImageData(W, H), bx: W - m - 1, by: m + (w.y1 - w.y0) - 1 };
+  block = { cx, W, H, unit, out: SWELL.out * unit, base, which, U, V, span, pair, side, along, half, img: new ImageData(W, H),
+            R: new Float32Array(span.length), K: new Float32Array(span.length),
+            x0: pad, y0: pad, x1: W - pad - 1, y1: H - pad - 1 };
+  block.img.data.fill(255);
+  for (let e = 0; e < span.length; e++) {         // each edge's arc: its radius, and how far below the edge its centre is
+    const len = span[e], h = most * len;
+    block.R[e] = (len * len / 4 + h * h) / (2 * h); block.K[e] = block.R[e] - h;
+  }
 }
-function swell(s, rise, time) {                   // rise: how bowed every edge is, rise over span
-  const { W, H, m, out, base, which, U, V, span, pair, side, along, half, R, K, img, bx, by } = s, d = img.data;
-  const live = Math.min(1, rise / (0.15 * most));          // the wave comes up as the swell starts
-  const st = WAVE.step * s.unit, tall = WAVE.height * s.unit * live, soft = 2 * s.unit, points = [], between = [];
-  const fuzz = WAVE.fuzz * s.unit * live, cell = Math.max(1, Math.round(Math.min(devicePixelRatio || 1, 2))), flick = Math.floor(time * 30);
-  for (let e = 0; e < span.length; e++) {         // each edge's arc now: its radius, and how far below the edge its centre is
-    const c = span[e], h = Math.max(1e-4, rise) * c;
-    R[e] = (c * c / 4 + h * h) / (2 * h); K[e] = R[e] - h;
-    const n = Math.ceil(c / st) + 2, p = new Float32Array(n), q = new Float32Array(n);   // the wave's points along this edge: free, and shared
+function draw(time) {
+  const { cx, W, H, unit, out, base, which, U, V, span, pair, side, along, half, img, R, K, x0, y0, x1, y1 } = block, d = img.data;
+  const st = WAVE.step * unit, tall = WAVE.height * unit, soft = 2 * unit, points = [], between = [];
+  const fuzz = WAVE.fuzz * unit, cell = Math.max(1, Math.round(DPR())), flick = Math.floor(time * 30);
+  for (let e = 0; e < span.length; e++) {         // the wave's points along each edge: free, and shared
+    const n = Math.ceil(span[e] / st) + 2, p = new Float32Array(n), q = new Float32Array(n);
     for (let k = 0; k < n; k++) { p[k] = wavePoint(k, time, e + 1) * tall; q[k] = wavePoint(k, time, e + 5001) * tall * WAVE.shared; }
     points.push(p); between.push(q);
   }
   for (let y = 0, i = 0; y < H; y++) {
-    const oy = Math.max(m - y, y - by, 0), gy = Math.imul((y / cell) | 0, 668265263) ^ Math.imul(flick, 974634777);
+    const oy = Math.max(y0 - y, y - y1, 0), gy = Math.imul((y / cell) | 0, 668265263) ^ Math.imul(flick, 974634777);
     for (let x = 0; x < W; x++, i++) {
       let a = base[i];
       if (a < 128) {
         a = 0;
         const e = which[i];
         if (e >= 0) {
-          const ox = Math.max(m - x, x - bx, 0), up = V[i] + K[e];
+          const ox = Math.max(x0 - x, x - x1, 0), up = V[i] + K[e];
           const pos = U[i] + span[e] / 2, at = pos / st, k = Math.floor(at), p = points[e];
           const crackle = (p[k] + (p[k + 1] - p[k]) * (at - k)) * Math.min(1, Math.min(pos, span[e] - pos) / st);    // the wave here; nothing at the corners
           const front = Math.min(R[e] - Math.sqrt(U[i] * U[i] + up * up), out - Math.sqrt(ox * ox + oy * oy));      // how far inside the plain surface, px
@@ -247,66 +245,45 @@ function swell(s, rise, time) {                   // rise: how bowed every edge 
           if (lo >= 0) {
             touch = Math.max(0, Math.min(1, (front - Math.abs(side[i])) / soft + 1));      // 1 where this surface is pressed against the one facing it
             const q = between[lo], bt = Math.max(0, Math.min(q.length - 1.001, along[i] / st)), kb = Math.floor(bt);
-            fold = Math.abs(side[i] - (q[kb] + (q[kb + 1] - q[kb]) * (bt - kb)) * touch) - half + 0.5;      // the one line between them, wandering
+            fold = Math.abs(side[i] - (q[kb] + (q[kb + 1] - q[kb]) * (bt - kb)) * touch) - half[i] + 0.5;   // the one line between them, wandering
           }
           const free = front + 0.5 + crackle * (1 - touch);                                // how far inside the open border, px
-          let white = free >= fuzz;                                                        // grown: white, like the letter
+          let white = free >= fuzz;
           if (!white && free > -fuzz) {                                                    // near the open border: grains, thick close to it and thinning away
             let h = Math.imul((x / cell) | 0, 374761393) ^ gy;
             h = Math.imul(h ^ (h >>> 13), 1274126177);
             const n = ((h ^ (h >>> 16)) & 65535) / 32767.5 - 1;
             white = free + n * Math.abs(n) * fuzz > 0;
           }
-          if (white && fold > 0) a = 255 * Math.min(1, fold);                              // but the black line between two surfaces stays clean and solid
+          if (white && fold > 0) a = 255 * Math.min(1, fold);                              // the black line between two surfaces stays clean and solid
         }
       } else a = 255;
-      const j = i * 4;
-      d[j] = d[j + 1] = d[j + 2] = 255; d[j + 3] = a;
+      d[i * 4 + 3] = a;
     }
   }
-  s.ox.putImageData(img, 0, 0);
+  cx.putImageData(img, 0, 0);
 }
-function type(now) {
-  const high = innerHeight, tick = Math.floor(now / TYPING.flicker);
-  if (tick !== drawWave.tick) { drawWave.tick = tick; drawWave(still.matches ? 0 : now / 1000); }
-  lives.forEach((L, i) => {
-    const box = L.c.getBoundingClientRect(), seen = box.top < high && box.bottom > 0;
-    if (L.t0 === null) {
-      const before = lives[i - 1], free = !before || (before.t0 !== null && now >= before.t0 + (before.typed + TYPING.gap) * 1000);
-      if (seen && box.top < high * 0.8 && free) L.t0 = now;
-      return;
-    }
-    if (!seen) return;
-    const t = (now - L.t0) / 1000, { laid, cx } = L;
-    cx.clearRect(0, 0, L.c.width, L.c.height);    // words are drawn afresh each frame, so their crackle may reach over one another
-    for (const w of laid.words) {
-      const into = (t - w.end - TYPING.wait) / TYPING.swell;
-      if (into <= 0) {
-        const shown = Math.min(w.glyphs.length, Math.max(0, Math.floor((t - w.at) * TYPING.rate) + 1));
-        for (let k = 0; k < shown; k++) laid.paint(cx, w.glyphs[k]);
-      } else {
-        w.s = w.s || swelling(w, laid);
-        if (into < 1 || w.tick !== tick) {          // still swelling, or due its next flicker
-          const e = Math.min(1, into);
-          swell(w.s, most * e * e * (3 - 2 * e), now / 1000);
-          w.tick = tick;
-        }
-        cx.drawImage(w.s.off, w.s.x, w.s.y);
-      }
-    }
-  });
-  requestAnimationFrame(type);
+function setAll() {
+  build();
+  for (const b of document.querySelectorAll('.pick button[data-key]')) b.setAttribute('aria-pressed', String(state[b.dataset.key] === b.dataset.value));
+  shown = -1;
 }
+let shown = -1;
+function frame(now) {
+  const tick = still.matches ? 0 : Math.floor(now / BLOCK.flicker);
+  if (block && tick !== shown) { shown = tick; const t = still.matches ? 0 : now / 1000; drawWave(t); draw(t); }
+  requestAnimationFrame(frame);
+}
+for (const b of document.querySelectorAll('.pick button[data-key]')) b.addEventListener('click', () => { state[b.dataset.key] = b.dataset.value; setAll(); });
 function start(saved) {
-  if (saved && (saved.proportion === 'tall' || saved.proportion === 'short')) state.proportion = saved.proportion;
   if (saved && (saved.shape === 'block' || saved.shape === 'cut')) state.shape = saved.shape;
   setAll();
-  requestAnimationFrame(type);
+  requestAnimationFrame(frame);
 }
 window.claude?.hot?.snapshot?.(() => state);
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
 let wideWas = innerWidth;
-addEventListener('resize', () => { if (innerWidth !== wideWas) { wideWas = innerWidth; setAll(); } });
+addEventListener('resize', () => { if (innerWidth !== wideWas) { wideWas = innerWidth; document.getElementById('block').style.width = ''; setAll(); } });
 </script>
 </body>
 </html>

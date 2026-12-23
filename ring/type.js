@@ -250,5 +250,11 @@ const TYPE = (() => {
     return outlines[key] = found;
   }
 
-  return { set, distance, outline, glyphs: Object.keys(G) };
+  // A letter's parts for a page that lays text out itself: its width, the block and what is cut from it.
+  function parts(c, shape) {
+    const g = G[c], alt = shape === 'cut' && g.cut || {};
+    return { w: g.w, outs: alt.out || g.out || [r(0, 0, g.w, H)], cuts: alt.cuts || g.cuts || [] };
+  }
+
+  return { set, distance, outline, parts, has: c => !!G[c], H, glyphs: Object.keys(G) };
 })();

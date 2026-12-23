@@ -258,21 +258,16 @@ set in: white on plain black.
 - Two shapes: `block` (every cut square) and `cut` (slanted cuts on the letters
   that have diagonals). Two proportions: `tall` (48 wide, 60 high) and `short`
   (60 wide, 48 high).
-- `type.html` sets the first sentence of the poem (the rest, the alphabet and the
-  lockup were taken off to work on it; they are in the history), with switches
-  for shape and proportion. Type is twice the size at which the longest word
-  fills a line, so long words break.
-- The poem types itself out a sentence at a time as it comes into view. A word
-  that has been typed swells like balloons cut by the screen. Every corner of
-  every letter stays where it is (`TYPE.outline` gives the edges between
-  corners); each edge bows outward into an arc through its two corners, all in
-  step, up to `TYPING.grow` (40%) longer than the straight edge. Edges never pass
-  through each other: where two meet, each keeps its own black line with a
-  hairline between. The letter stays white and what has grown is flickering
-  static. The surface carries a wave (`WAVE` in `type.html`): a sine worked out
-  only at points a step apart and joined by straight lines, with random heights.
-  It does not travel: each point swells and sinks in place at its own rate. It
-  is held to nothing at the corners, and where two surfaces press together they
-  share one wave: the line between them wanders and both follow it. The page shows
-  the wave on its own above the word. `TYPING` holds the rates and widths.
+- `type.html` shows the poem's first sentence as it ends up, with no typing or
+  swelling into place: one packed block (`BLOCK`). Each line is stretched to
+  the full width at its own height. Every letter is a balloon cut by the
+  screen: its corners stay put (`TYPE.outline` gives the edges between them) and
+  each edge bows out into an arc 40% longer (`SWELL.grow`). Edges never pass
+  through each other: where two meet a solid black line stays between them, thin
+  inside a word and thicker between words (`SWELL.seam`).
+- The border carries a wave (`WAVE`): a sine worked out only at points a step
+  apart and joined by straight lines, with random heights. It does not travel:
+  each point swells and sinks in place at its own rate. It is held to nothing at
+  the corners, two surfaces pressed together share one wave, and the open outer
+  border is grainy. The page shows the wave on its own above the block.
 - Not yet used by `index.html`.
