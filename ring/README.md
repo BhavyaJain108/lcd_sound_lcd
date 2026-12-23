@@ -88,6 +88,8 @@ The lockup is ordinary HTML over the canvas.
 - The numbers follow published descriptions of running: a foot on the ground for about a third of the
   stride, the knee bent about 25 degrees on landing and folded to about 90 or more in the swing, the hip
   from a little behind the body to about 50 degrees in front.
+- Each arm is driven by the opposite leg: its angle follows that thigh's angle degree for degree
+  (`RUN.arm`, `RUN.elbow`), so arms and legs cannot drift apart.
 - It runs round the globe in the plane of the screen, `RUN.lane` nearer the viewer than the pole, so it
   passes in front of the pole each lap.
 - The camera is `uRoll` in `sight()`: the eye walked round the globe's middle. In `render`, the chase block

@@ -225,7 +225,9 @@ const RUN = { rate: 1.55,                    // strides a second (short legs tur
               ahead: 38, behind: 50,         // how far in front of the hips it lands, and how far behind it leaves
               bounce: 4.5,                   // how far the hips rise and fall about their middle height
               lean: 11,                      // the trunk's lean into the run
-              arm: [8, 40], elbow: [90, 14], // arm swing: its middle and reach; elbow bend: its middle and change
+              arm: [8, 1.05], elbow: [88, 0.4], // each arm moves with the opposite thigh: its angle when that thigh is at the middle of
+                                             // its swing, and how far it goes per degree of thigh; the elbow's bend, likewise
+              thigh: 15,                     // the middle of a thigh's swing, degrees in front of straight down
               twist: 9,                      // the shoulders turn a little against the legs
               upTo: 0.95,                    // seconds to get up to speed
               turn: 0.5,                     // seconds to turn from facing us to facing the way it runs
@@ -383,7 +385,7 @@ const RIG = {
   chest: -8, waist: -70, torsoR: 30,         // the trunk, from the top of the shoulders down into the hips
   hipHalf: 20, hipDrop: 81.5, legR: 24,      // two legs that side by side are the drawn block
   thigh: 62.5, shin: 62.5,
-  armR: 22, arm: 25.5                        // arms as thick as legs; raised, they barely clear the head
+  armR: 22, arm: 30                          // arms as thick as legs, each half this long; raised, they just clear the head
 };
 const POLE = { x: -104, r: 13, top: 366, gripLo: 268, gripHi: 336 };         // slim, and well clear to the left
 POLE.hold = POLE.x + POLE.r + 14;            // where a hand sits when it has the pole
@@ -395,13 +397,13 @@ const DEG = Math.PI / 180;
 // on the pole (w), lA / lB = each leg as [spread, hip bend, knee bend], degrees.
 const inBody = (x, y) => ({ l: [x, y] }), onPole = y => ({ w: [POLE.hold, y] });
 const FLAG_S = [POLE.hold + RIG.arm * 2, (POLE.gripLo + POLE.gripHi) / 2];   // level at the top of the pole
-const DOWN = [inBody(-37, -50.5), inBody(37, -50.5)];
+const DOWN = [inBody(-37, 0.5 - RIG.arm * 2), inBody(37, 0.5 - RIG.arm * 2)];
 const POSES = {
   column: { s: [0, 230], a: 0, arm: 0.02, hA: inBody(-34, -1), hB: inBody(34, -1), lA: [0, 0, 0], lB: [0, 0, 0] },
   stand:  { s: [0, 230], a: 0, arm: 1, hA: DOWN[0], hB: DOWN[1], lA: [6, 0, 0], lB: [6, 0, 0] },
   grab:   { s: [-22, 230], a: 3, arm: 1, hA: onPole(POLE.gripLo), hB: DOWN[1], lA: [4, 0, 0], lB: [8, 0, 0] },
-  reach:  { s: [-22, 228], a: 6, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(34, 51), lA: [3, 14, 28], lB: [9, 14, 28] },
-  kick:   { s: [-22, 272], a: 55, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(34, 51), lA: [10, 35, 60], lB: [35, 20, 30] },
+  reach:  { s: [-22, 228], a: 6, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(34, RIG.arm * 2), lA: [3, 14, 28], lB: [9, 14, 28] },
+  kick:   { s: [-22, 272], a: 55, arm: 1, hA: onPole(POLE.gripLo), hB: inBody(34, RIG.arm * 2), lA: [10, 35, 60], lB: [35, 20, 30] },
   flagV:  { s: FLAG_S, a: 90, arm: 1, hA: onPole(POLE.gripLo), hB: onPole(POLE.gripHi), lA: [22, 0, 0], lB: [22, 0, 0] },
   flag:   { s: FLAG_S, a: 90, arm: 1, hA: onPole(POLE.gripLo), hB: onPole(POLE.gripHi), lA: [3, 0, 0], lB: [3, 0, 0] }
 };
@@ -539,12 +541,13 @@ const runAngle = t => RUN_FROM + RUN_SPEED * runGone(Math.max(0, t - T_RUN)).gon
 // Every joint of the runner at time t, in the same order as rigJoints. At the
 // moment it sets off this is POSES.stand exactly; from there the run is
 // blended in as it turns and gathers speed.
+let STAND_ARM = null;
 function runJoints(t) {
   const since = Math.max(0, t - T_RUN), { w, gone } = runGone(since);
   const mix = (a, b) => a + (b - a) * w;
   const pA = 0.78 + RUN.rate * since, pB = pA + 0.5;              // side A's leg is the first to come through
   const hipY = mix(STAND_HIP, hipHeight(pA));
-  const lean = RUN.lean * w * DEG, twist = RUN.twist * w * Math.cos(Math.PI * 2 * pA) * DEG;
+  const lean = RUN.lean * w * DEG, twist = RUN.twist * w * Math.cos(Math.PI * 2 * (pA + 0.22)) * DEG;   // side B's shoulder leads while side A's thigh is forward
   // its own frame: x to its left (side B), y up, z the way it faces; the ground under its hips is the origin
   const spine = [0, Math.cos(lean), Math.sin(lean)], neck = [0, Math.cos(lean * 0.35), Math.sin(lean * 0.35)];
   const hips = [0, hipY, 0], sh = v3.add(hips, v3.mul(spine, RIG.hipDrop));
@@ -559,18 +562,23 @@ function runJoints(t) {
     fwd = v3.mul(fwd, 1 / (v3.len(fwd) || 1));
     return [top, v3.add(v3.add(top, v3.mul(d, 0.5)), v3.mul(fwd, bend)), v3.add(top, d)];
   };
-  const arm = (side, p) => {                                         // it swings against its own side's leg
-    const a = (RUN.arm[0] - RUN.arm[1] * Math.cos(Math.PI * 2 * (p - 0.04))) * DEG;
-    const b = a + (RUN.elbow[0] - RUN.elbow[1] * Math.cos(Math.PI * 2 * (p - 0.04))) * DEG;
+  const gA = leg(-1, pA), gB = leg(1, pB);
+  if (!STAND_ARM) {                                                  // how the arms hang in POSES.stand, from each shoulder
+    const r = rigJoints(T_RUN - 1e-6);
+    STAND_ARM = { '-1': [v3.sub(r[5], r[3]), v3.sub(r[6], r[3])], '1': [v3.sub(r[7], r[4]), v3.sub(r[8], r[4])] };
+  }
+  // An arm goes with the opposite leg: forward exactly as that thigh comes forward, back as it goes back.
+  const arm = (side, other) => {
+    const thigh = Math.atan2(other[1][2] - other[0][2], other[0][1] - other[1][1]) / DEG - RUN.thigh;
+    const a = (RUN.arm[0] + RUN.arm[1] * thigh) * DEG, b = a + (RUN.elbow[0] + RUN.elbow[1] * thigh) * DEG;
     const top = v3.add(sh, [side * RIG.shoulderHalf * Math.cos(twist), 0, side * RIG.shoulderHalf * Math.sin(twist)]);
     const out = side * 5 * DEG;                                      // just clear of the trunk
     const el = v3.mul([Math.sin(out), -Math.cos(a) * Math.cos(out), Math.sin(a)], RIG.arm);
     const hand = v3.add(el, v3.mul([Math.sin(out) * 0.4, -Math.cos(b), Math.sin(b)], RIG.arm));
-    // from hanging as in POSES.stand
-    return [top, v3.add(top, [mix(side * 4.4, el[0]), mix(-25.1, el[1]), mix(-1.3, el[2])]),
-            v3.add(top, [mix(side * 3, hand[0]), mix(-50.5, hand[1]), mix(0, hand[2])])];
+    const [el0, hand0] = STAND_ARM[side];
+    return [top, v3.add(top, el0.map((v, k) => mix(v, el[k]))), v3.add(top, hand0.map((v, k) => mix(v, hand[k])))];
   };
-  const aA = arm(-1, pA), aB = arm(1, pB), gA = leg(-1, pA), gB = leg(1, pB);
+  const aA = arm(-1, gB), aB = arm(1, gA);
   const local = [v3.add(sh, v3.mul(neck, RIG.head)), v3.add(sh, v3.mul(spine, RIG.chest)), v3.add(sh, v3.mul(spine, RIG.waist)),
                  aA[0], aB[0], aA[1], aA[2], aB[1], aB[2], gA[0], gB[0], gA[1], gB[1], gA[2], gB[2]];
   // turned to face the way it runs, stood on the globe where it has got to, upright to the ground there
