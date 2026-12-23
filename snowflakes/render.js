@@ -48,12 +48,12 @@ const Render = (() => {
   const LEVEL = 0.1;          // one level of ground, as stored in the height buffer
   const COPY_MARGIN = 4;      // a wrapped copy of the vessel is drawn if it comes within this many spacings of the screen
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
-  const RGB = Shapes.RGB;
-  // Each ink, deepened: the colour the static's grains start from before they pale.
-  const DEEP = Object.fromEntries(Object.entries(RGB).map(([name, rgb]) => {
-    const grey = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
-    return [name, rgb.map(c => Math.max(0, Math.min(255, (grey + (c - grey) * 1.7) * 0.86)))];
-  }));
+  // The colours come from the Palette (palette.js) and can change while the
+  // page runs. DEEP: each layer's colour, and the water's, as the static's
+  // grains start out before they pale. RGB: a lighter ink of each, for the
+  // map and for features that want one. Both are refilled in place by
+  // recolour(), so anything holding on to them sees the change.
+  const RGB = {}, DEEP = {};
 
   const R = {
     W: 0, H: 0, dpr: 1, unit: 0,        // unit: screen px per spacing
@@ -735,14 +735,14 @@ const Render = (() => {
     }
     for (let c = 0; c < gw * gh; c++) {
       const i = R.owner[c];
-      let layers = sim.origin.layers;                 // bare ground keeps the starting colour
+      let layers = null;                              // bare ground is the water's colour
       if (i >= 0) {
         const t = sim.trans[i];
         layers = t && t.to === Sim.VOID ? t.from.layers : t ? t.to.layers : Chem.STATES[sim.state[i]].layers;
       }
       const hot = 255 * Math.min(1, sim.heat[c] / (cell * cell) / Chem.HEAT_CAPACITY / HOT_T);
       for (let k = 0; k < 4; k++) {
-        const rgb = DEEP[layers[k % layers.length]], q = (c * 4 + k) * 4;
+        const rgb = layers ? DEEP[layers[k % layers.length]] : DEEP.water, q = (c * 4 + k) * 4;
         cells[q] = rgb[0]; cells[q + 1] = rgb[1]; cells[q + 2] = rgb[2]; cells[q + 3] = hot;
       }
     }
@@ -880,7 +880,31 @@ const Render = (() => {
   // The snowflakes: a feature like any other, in the 'flakes' stage. Tier by
   // tier; before each tier the tier() hooks run (that is where the shadows
   // are drawn), then the tier itself.
-  const DEEP_GRAINS = new Float32Array(Chem.LAYERS.flatMap(name => DEEP[name].map(c => c / 255 * GRAIN_DEPTH)));
+  const DEEP_GRAINS = new Float32Array(Chem.LAYERS.length * 3);     // the snowflakes' own grains: the layers' colours, darker
+
+  // Take the colours from the Palette: now, and again whenever it changes.
+  function recolour() {
+    [...Chem.LAYERS, 'water'].forEach((name, k) => {
+      const deep = Palette.colours[name], grey = 0.299 * deep[0] + 0.587 * deep[1] + 0.114 * deep[2];
+      DEEP[name] = deep.slice();
+      // the ink that deepens to it (see palette.js), for the map and the features
+      RGB[name] = deep.map(c => Math.max(0, Math.min(255, grey / 0.86 + (c - grey) / 0.86 / 1.7)));
+      if (k < Chem.LAYERS.length) for (let ch = 0; ch < 3; ch++) DEEP_GRAINS[k * 3 + ch] = deep[ch] / 255 * GRAIN_DEPTH;
+    });
+    // the map's little drawings, re-inked
+    for (const style of Object.values(R.thumbs)) {
+      for (const [name, canvas] of Object.entries(style)) {
+        const g = canvas.getContext('2d');
+        g.globalCompositeOperation = 'source-in';
+        g.fillStyle = `rgb(${RGB[name].map(Math.round).join(',')})`;
+        g.fillRect(0, 0, canvas.width, canvas.height);
+      }
+    }
+    if (R.gl) flood();                                 // the static starts again in the new colours
+  }
+  recolour();
+  Palette.on(recolour);
+
   World.add({
     id: 'snowflakes', name: 'Snowflakes', stage: 'flakes', order: 50,
     draw(c) {

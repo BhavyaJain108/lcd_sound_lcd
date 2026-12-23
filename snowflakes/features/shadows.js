@@ -10,7 +10,6 @@
 
 (() => {
   const REACH = 0.1;                  // a layer's shadow falls this far from it, spacings, for each tier it stands above the surface
-  const SHADE = [0.56, 0.53, 0.66];   // what a shadowed grain keeps of its colour (shadows on shadows multiply)
   const GRAINS = 1.5;                 // how solid a shadow is: this times the blurred outline is the share of grains it darkens
 
   World.add({
@@ -21,6 +20,7 @@
       this.program = ctx.kit.program(FLAKE_VERT, `${GLSL.HEAD}
     uniform sampler2DArray uLayers;
     uniform uint uFrame;
+    uniform vec3 uShade;            // what a shadowed grain keeps of its colour
     in vec2 vLocal, vTurn;
     in float vLayer, vEdge, vGlow, vSeed;
     out vec4 colour;
@@ -33,7 +33,7 @@
       uint beat = pcg(uvec3(p, 11u)).x & 3u;
       uvec3 h = pcg(uvec3(p, (uFrame + beat) / 4u * 8u + 5u));
       if (float(h.x) / 4294967296.0 >= cover) discard;
-      colour = vec4(${SHADE.map(c => c.toFixed(2)).join(', ')}, 1.0);
+      colour = vec4(uShade, 1.0);
     }`);
     },
     // Called before each tier is drawn, with the snowflakes' vertex array bound
@@ -43,6 +43,8 @@
       gl.useProgram(this.program.prog);
       gl.uniform1i(u.uLayers, 0);
       gl.uniform1ui(u.uFrame, ctx.frame);
+      const shade = Palette.colours.shadow;
+      gl.uniform3f(u.uShade, shade[0] / 255, shade[1] / 255, shade[2] / 255);
       gl.uniform2f(u.uLift, 2 * reach * ctx.light[0] / ctx.W, -2 * reach * ctx.light[1] / ctx.H);
       ctx.kit.blend('multiply');
       gl.drawArrays(gl.TRIANGLES, ctx.tier.first, ctx.tier.count);

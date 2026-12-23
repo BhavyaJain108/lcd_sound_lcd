@@ -35,6 +35,8 @@
   const restartButton = document.getElementById('restart-button');
   const featuresButton = document.getElementById('features-button');
   const featureList = document.getElementById('features');
+  const coloursButton = document.getElementById('colours-button');
+  const colourPanel = document.getElementById('colours');
   const ctx = Render.ctx;
 
   let sim = null, seed = (Date.now() % 100000) | 1;
@@ -202,11 +204,56 @@
       });
     }
   }
-  function toggleFeatures() {
-    featureList.hidden = !featureList.hidden;
-    featuresButton.setAttribute('aria-pressed', String(!featureList.hidden));
+  function toggleFeatures(show = featureList.hidden) {
+    featureList.hidden = !show;
+    featuresButton.setAttribute('aria-pressed', String(show));
+    if (show) toggleColours(false);                    // they share a corner
   }
   World.onChange(listFeatures);
+
+  // The colours: the ready-made schemes, a swatch to pick for each base
+  // colour, and all of them as text to copy. Built once; kept in step with the Palette.
+  const swatches = {}, schemeButtons = {};
+  let asText = null;
+  function listColours() {
+    const schemes = document.createElement('div');
+    schemes.className = 'schemes';
+    for (const name of Object.keys(Palette.SCHEMES)) {
+      const b = schemeButtons[name] = document.createElement('button');
+      b.type = 'button'; b.textContent = name[0].toUpperCase() + name.slice(1);
+      b.addEventListener('click', () => Palette.use(name));
+      schemes.append(b);
+    }
+    colourPanel.append(schemes);
+    for (const [part, label] of Palette.PARTS) {
+      const row = document.createElement('label'), pick = swatches[part] = document.createElement('input');
+      row.className = 'row'; row.textContent = label;
+      pick.type = 'color';
+      pick.addEventListener('input', () => Palette.set(part, pick.value));
+      row.append(pick);
+      colourPanel.append(row);
+    }
+    asText = document.createElement('textarea');
+    asText.className = 'as-text'; asText.readOnly = true; asText.rows = 4;
+    asText.setAttribute('aria-label', 'All the colours as text');
+    asText.addEventListener('focus', () => asText.select());
+    const note = document.createElement('div');
+    note.className = 'note'; note.textContent = 'Click the text to select it for copying.';
+    colourPanel.append(asText, note);
+    showColours();
+  }
+  function showColours() {
+    for (const [part] of Palette.PARTS) if (document.activeElement !== swatches[part]) swatches[part].value = Palette.hex(part);
+    for (const [name, b] of Object.entries(schemeButtons)) b.setAttribute('aria-pressed', String(Palette.current === name));
+    asText.value = Palette.text();
+  }
+  function toggleColours(show = colourPanel.hidden) {
+    colourPanel.hidden = !show;
+    coloursButton.setAttribute('aria-pressed', String(show));
+    if (show) toggleFeatures(false);
+  }
+  listColours();
+  Palette.on(showColours);
 
   // A tap or click sends energy in; two fingers pinch to zoom; the wheel zooms about the cursor.
   const fingers = new Map();
@@ -238,10 +285,12 @@
   }, { passive: false });
   map.addEventListener('pointerdown', toggleMap);
   mapButton.addEventListener('click', toggleMap);
-  featuresButton.addEventListener('click', toggleFeatures);
+  featuresButton.addEventListener('click', () => toggleFeatures());
+  coloursButton.addEventListener('click', () => toggleColours());
   restartButton.addEventListener('click', restart);
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;   // typing or picking, not steering
     const k = e.key.toLowerCase();
     if (k === ' ') { paused = !paused; e.preventDefault(); }
     else if (k === 'm') toggleMap();
@@ -249,6 +298,7 @@
     else if (k === 'r') restart();
     else if (k === 'h') document.body.classList.toggle('bare');
     else if (k === 'l') toggleFeatures();
+    else if (k === 'p') toggleColours();
     else if (ARROWS[k]) { held.add(k); e.preventDefault(); }
     else if (k === 'd') Render.setStyle(Render.R.style === 'drawn' ? 'stylised' : 'drawn');
     else if (k === '=' || k === '+') zoomBy(1.3, innerWidth / 2, innerHeight / 2);

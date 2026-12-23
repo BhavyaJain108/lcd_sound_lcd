@@ -110,7 +110,9 @@
     init(ctx) {
       set = ctx.kit.quads(FRAG(ctx.kit), true);
       data = new Float32Array(MOST * PER * ctx.kit.QUAD_FLOATS);
-      for (const name of INKS) colours.push(ctx.kit.RGB[name].map(c => (c + (255 - c) * PASTEL) / 255));
+      const ink = () => { colours.length = 0; for (const name of INKS) colours.push(ctx.kit.RGB[name].map(c => (c + (255 - c) * PASTEL) / 255)); };
+      ink();
+      Palette.on(ink);                       // the layers' colours can change
     },
 
     // Put the schools down in open water, each with its own size, pace and colour.

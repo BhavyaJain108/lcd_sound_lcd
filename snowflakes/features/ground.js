@@ -25,8 +25,8 @@
   const PITS = 0.05;          // out on the flat floor beyond, this share of spots go deeper still
   const EDGE_REACH = 0.1;     // an edge is found by comparing the ground this far either side, spacings
   const EDGE_GRAINS = 0.55;   // a full step facing straight at the light (or away) colours this share of its grains
-  const EDGE_LIT = [0.9, 1.0, 0.9, 0.45];      // a grain on an edge facing the light goes this far towards this colour
-  const EDGE_SHADE = [0.0, 0.17, 0.03, 0.62];  // and one on an edge facing away, towards this
+  const EDGE_LIT = 0.45;      // a grain on an edge facing the light goes this far towards the Palette's `lit` colour
+  const EDGE_SHADE = 0.62;    // and one on an edge facing away, this far towards its `shade`
 
   World.add({
     id: 'ground', name: 'Ground: terraces and pits', stage: 'ground', order: 10,
@@ -95,6 +95,7 @@
     uniform int uReach;
     uniform uint uFrame;
     uniform vec2 uLight;
+    uniform vec4 uLit, uShade;      // the colour a grain goes towards on an edge facing the light, or away, and how far
     out vec4 colour;
     ${GLSL.PCG}
     float level(ivec2 q) {
@@ -110,7 +111,7 @@
       uint beat = pcg(uvec3(p, 23u)).x & 7u;
       uvec3 h = pcg(uvec3(p, (uFrame + beat) / 8u * 8u + 3u));
       if (float(h.x) / 4294967296.0 >= min(abs(facing) * ${EDGE_GRAINS.toFixed(2)}, 0.85)) discard;
-      colour = facing > 0.0 ? vec4(${EDGE_LIT.map(c => c.toFixed(2)).join(', ')}) : vec4(${EDGE_SHADE.map(c => c.toFixed(2)).join(', ')});
+      colour = facing > 0.0 ? uLit : uShade;
     }`);
     },
     draw(ctx) {
@@ -122,6 +123,9 @@
       gl.uniform1i(u.uReach, Math.max(1, Math.round(EDGE_REACH * ctx.unitPx)));
       gl.uniform1ui(u.uFrame, ctx.frame);
       gl.uniform2f(u.uLight, ctx.light[0], ctx.light[1]);
+      const lit = Palette.colours.lit, shade = Palette.colours.shade;      // the colours are the Palette's; how far a grain goes is set here
+      gl.uniform4f(u.uLit, lit[0] / 255, lit[1] / 255, lit[2] / 255, EDGE_LIT);
+      gl.uniform4f(u.uShade, shade[0] / 255, shade[1] / 255, shade[2] / 255, EDGE_SHADE);
       ctx.kit.blend('mix');
       ctx.kit.fullscreen();
     },

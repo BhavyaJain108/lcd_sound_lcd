@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Snowflake chain reaction</title>
-<meta name="claude:search" content="A full-screen generative animation seen from a camera floating slowly over a surface of fine pixel static: open green water, and large ragged rock-like masses made of thousands of tiny snowflakes packed together. The reaction runs through the rock: energy makes snowflakes grow layers and shed them, patches change colour, and crystals pulse. Click anywhere to send in energy, zoom with the scroll wheel or a pinch, move with the arrow keys, and open the state map to see every state with the energy it stores. Light ripples over it as if through water; colours run from green, purple and yellow through pastels to white.">
+<meta name="claude:search" content="A full-screen generative animation seen from a camera floating slowly over a surface of fine pixel static: open green water, and large ragged rock-like masses made of thousands of tiny snowflakes packed together. The reaction runs through the rock: energy makes snowflakes grow layers and shed them, patches change colour, and crystals pulse. Click anywhere to send in energy, zoom with the scroll wheel or a pinch, move with the arrow keys, and open the state map to see every state with the energy it stores. Light ripples over it as if through water. The base colours are an ocean of blues and whites by default, and each can be picked on screen.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   /* One world, by choice: a full-bleed canvas, a quiet mono HUD in the corners. */
@@ -45,23 +45,39 @@
   #features .switch { flex: 1; white-space: pre; }
   #features .switch[aria-pressed="false"] { color: var(--text); }
   #features .nudge:disabled { visibility: hidden; }
-  .bare .hud, .mapping #hint, .mapping #status, .mapping #features { display: none; }
+  /* the colours: a swatch to pick for each base colour, and the ready-made schemes */
+  #colours { right: 16px; top: 52px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+             padding: 8px 10px 10px; max-height: calc(100% - 110px); overflow: auto; width: 250px; }
+  #colours[hidden] { display: none; }
+  #colours .row { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 2px 0; }
+  #colours input[type="color"] { width: 46px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px;
+                                 background: none; cursor: pointer; }
+  #colours .schemes { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 8px; }
+  #colours .schemes button[aria-pressed="true"] { border-color: var(--text-strong); }
+  #colours .as-text { width: 100%; box-sizing: border-box; margin-top: 8px; font: inherit; font-size: 10px; letter-spacing: 0;
+                      color: var(--text); background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); border-radius: 4px;
+                      padding: 4px 6px; resize: none; }
+  #colours .note { color: var(--text); margin-top: 6px; }
+  .bare .hud, .mapping #hint, .mapping #status, .mapping #features, .mapping #colours { display: none; }
 </style>
 </head>
 <body>
 <canvas id="stage" aria-label="Snowflake chain reaction. Click to send energy in."></canvas>
 <canvas id="map" hidden aria-label="Map of every state and transition"></canvas>
-<div id="hint" class="hud">Click to send energy in · scroll or pinch to zoom · arrows move · F holds still · L lists features</div>
+<div id="hint" class="hud">Click to send energy in · scroll or pinch to zoom · arrows move · F holds still · L lists features · P picks colours</div>
 <div id="controls" class="hud">
+  <button id="colours-button" type="button" aria-pressed="false">Colours</button>
   <button id="features-button" type="button" aria-pressed="false">Features</button>
   <button id="map-button" type="button" aria-pressed="false">State map</button>
   <button id="restart-button" type="button">Restart</button>
 </div>
 <div id="features" class="hud" hidden aria-label="Features of the world: switch each on or off, or move it"></div>
+<div id="colours" class="hud" hidden aria-label="The base colours of the world: pick each one"></div>
 <div id="status" class="hud" role="status"></div>
 <script src="layers.js"></script>
 <script src="shapes.js"></script>
 <script src="chemistry.js"></script>
+<script src="palette.js"></script>
 <script src="sim.js"></script>
 <script src="world.js"></script>
 <script src="render.js"></script>

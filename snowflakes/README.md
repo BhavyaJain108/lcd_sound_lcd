@@ -294,6 +294,29 @@ clump shifts gently rather than sweeping. Layers
 come and go through a soft edge that travels outwards or inwards. Crystals are not
 outlined; they show only as the static around them pulsing paler.
 
+## Colours
+
+Every base colour is in `palette.js` and can be changed while the page runs. Press
+`P` or the Colours button for a panel with a swatch to pick for each one, and the
+ready-made schemes:
+
+- **Ocean** (the default): blues from navy to ice, and whites.
+- **Drawing**: the colours of the original sheet, with green water.
+
+| Colour | What takes it |
+|---|---|
+| `water` | The open water and the ground under it |
+| `burst`, `lattice`, `web`, `star`, `corona` | The five layers. What you pick is the deepest grain of the static round that layer; the snowflake's own grains are a darker shade of it, and both pale towards white |
+| `lit`, `shade` | Grains on an edge of the ground that faces the light, or faces away |
+| `shadow` | What a white grain becomes in the shadow under a layer |
+| `spark` | The fringe and forks of an arc |
+
+The creatures, the currents' streaks and the state map's drawings derive their
+colours from these. A change is kept for next time where the browser allows it, and
+the panel shows all the colours as one line of text to copy. To make a scheme
+permanent, add it to `SCHEMES` in `palette.js`. The two pages in `demos/` are frozen
+copies and keep the drawing's colours.
+
 ## What is in the world
 
 Each of these is one file in `features/`, listed on screen with `L` or the Features

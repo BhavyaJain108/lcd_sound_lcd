@@ -133,15 +133,14 @@
     id: 'currents', name: 'Currents in the water', stage: 'ground', order: 70, key: 'w',
 
     init(ctx) {
-      const kit = ctx.kit, green = kit.DEEP.burst.map(c => c / 255);
-      const paler = green.map(c => c + (1 - c) * PALER), deeper = green.map(c => c * DEEPER);
-      const vec = rgb => `vec3(${rgb.map(c => c.toFixed(3)).join(', ')})`;
+      const kit = ctx.kit;
       // A streak: long and thin along the quad's own x, which points downstream.
       // Full at its head, thinning away to nothing along its tail, and only
       // ever a share of its pixels. vData: half its length (spacings); the
       // share of its pixels that are grains; its tone, 0 deeper .. 1 paler.
       set = kit.quads(`${kit.GLSL.HEAD}
         uniform float uUnitPx;
+        uniform vec3 uWater;          // the water's colour
         ${kit.GLSL.QUAD_IN}
         out vec4 colour;
         ${kit.GLSL.PCG}
@@ -153,7 +152,7 @@
           float along = vLocal.x * 0.5 + 0.5;                    // 0 at the end of its tail, 1 at its head
           float shape = (1.0 - across * across) * smoothstep(0.0, 0.8, along) * (1.0 - smoothstep(0.88, 1.0, along));
           if (grain(41u, 4u) >= shape * vData.y) discard;
-          colour = vec4(mix(${vec(deeper)}, ${vec(paler)}, vData.z), 1.0);
+          colour = vec4(mix(uWater * ${DEEPER.toFixed(3)}, mix(uWater, vec3(1.0), ${PALER.toFixed(3)}), vData.z), 1.0);
         }`, true);
     },
 
@@ -293,6 +292,9 @@
     draw(ctx) {
       if (!set.count) return;
       ctx.kit.blend('replace');
+      set.use();
+      const water = Palette.colours.water;
+      ctx.gl.uniform3f(set.uniforms.uWater, water[0] / 255, water[1] / 255, water[2] / 255);
       set.draw(ctx);
     },
   });

@@ -56,6 +56,9 @@
   const KINK = 1.0, JAG = 0.75;
   const FORKS = [2, 4];
   const WHITE = [1, 1, 0.96], TINT = [0.99, 0.96, 0.52];
+  // the fringe and forks take the Palette's `spark` colour
+  const tint = () => Palette.colours.spark.forEach((c, k) => { TINT[k] = c / 255; });
+  tint(); Palette.on(tint);
 
   const CLEAR = 0.75;
 
