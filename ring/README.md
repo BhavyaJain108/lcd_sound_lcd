@@ -121,6 +121,8 @@ with the same particle halo; a face that is not switched on is the static seen d
 
 - Only C stands on the planet. The others hang, but their cables (and D's arm) do not come from far
   above: they thin away, grain by grain, into the blur a little over the device (`HANG`, `gVeil`).
+- Each is upright to the planet where it is: its own up, and so its cables, lie along the line out from the
+  planet's middle through it, so on this small planet they lean apart.
 - Every screen is turned to face the figure. The turn is worked out from where the screen is, so moving one
   keeps it aimed; `off` turns one away from that. A is nearer the viewer than the figure, so its back is to us.
 - They are placed in a frame of their own, the stage (`uStage`, `uStageAt`; `stageAt()` in the script), so

@@ -627,9 +627,9 @@ function runJoints(t, onTheSpot) {                  // onTheSpot: running, but g
 // small placement sketch. So they are placed in a frame of
 // their own, the stage, which can be set down round the figure wherever it
 // is: `x` is how far to the figure's right (our right), `z` how far toward
-// us, `at` how high its middle is, drawing px. Every one is turned to face
-// the figure, wherever it is put (`turn`, worked out below: 0 = at us, 90 =
-// to the right; `off` would turn one away from that by so many degrees). A
+// us (both measured round the ground), `at` how high its middle is above the
+// ground under it, drawing px. Every one is turned to face the figure,
+// wherever it is put (`off` would turn one away from that by so many degrees). A
 // hangs in front of B, so its back is to us; C is the wall behind; D is
 // the phone, the size of a phone in the figure's hand, on an arm by its head;
 // E hangs to the right. A and E are the same thing, seen from either side.
@@ -640,11 +640,28 @@ function runJoints(t, onTheSpot) {                  // onTheSpot: running, but g
 const SCREENS = {
   A: { tag: 112, x: -240, z: 100,  at: 240, span: 360, rise: 22, from: 160 },
   B: { tag: 132, x: -420, z: -170, at: 232, span: 520, rise: 18, from: -12 },
-  C: { tag: 285, x: 0,    z: -300, at: 160, span: 800, rise: 30, from: -28 },
-  D: { tag: 34,  x: 62,   z: 34,   at: 262, span: 170, rise: 40, from: 28 },
+  C: { tag: 285, x: 0,    z: -300, at: 216, span: 800, rise: 30, from: -28 },
+  D: { tag: 34,  x: 96,   z: 50,   at: 262, span: 170, rise: 40, from: 28 },
   E: { tag: 138, x: 375,  z: -140, at: 258, span: 360, rise: 22, from: 8 }
 };
-for (const sc of Object.values(SCREENS)) sc.turn = Math.atan2(-sc.x, -sc.z) / DEG + (sc.off || 0);   // each faces the figure
+// Each is upright to the planet where it is, not to the figure: its own up,
+// and so its cables, lie along the line out from the middle of the planet
+// through it. Within that it is turned to face the figure. All of this is
+// worked out in the stage's own space (where the planet's middle is straight
+// down), so it holds wherever the stage is put.
+const AIM = [0, 170, 0];                     // what they face: the middle of the figure
+for (const sc of Object.values(SCREENS)) {
+  const fi = sc.x / GLOBE.r, th = -sc.z / GLOBE.r;
+  const up = [Math.sin(fi) * Math.cos(th), Math.cos(fi) * Math.cos(th), -Math.sin(th)];
+  const east = v3.unit([up[1], -up[0], 0]), south = v3.cross(east, up);
+  sc.ground = v3.add([0, -GLOBE.r, 0], v3.mul(up, GLOBE.r));           // the ground under it
+  sc.mid = v3.add(sc.ground, v3.mul(up, sc.at));
+  const to = v3.sub(AIM, sc.mid);
+  sc.turn = Math.atan2(v3.dot(to, east), v3.dot(to, south)) / DEG + (sc.off || 0);
+  const c = Math.cos(sc.turn * DEG), n = Math.sin(sc.turn * DEG);
+  sc.upright = [east, up, south];
+  sc.rows = [v3.sub(v3.mul(east, c), v3.mul(south, n)), up, v3.add(v3.mul(east, n), v3.mul(south, c))];   // its right, its up, the way it faces
+}
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
                                              // to nothing by this far: it comes out of the blur just above the device
 // The stage set down where the figure stands, `round` radians round the globe
@@ -653,16 +670,15 @@ function stageAt(round) {
   const up = [Math.sin(round), Math.cos(round), 0];
   return { at: [GLOBE.x + GLOBE.r * up[0], GLOBE.rise - GLOBE.r + GLOBE.r * up[1], 0], frame: [[up[1], -up[0], 0], up, [0, 0, 1]] };
 }
-const screenMiddle = (sc, stage) => v3.add(stage.at, v3.add(v3.mul(stage.frame[0], sc.x), v3.add(v3.mul(stage.frame[1], sc.at), v3.mul(stage.frame[2], sc.z))));
+// a place, or a direction, of the stage's own space, out in the world
+const fromStage = (stage, v, at = [0, 0, 0]) => v3.add(at, v3.add(v3.mul(stage.frame[0], v[0]), v3.add(v3.mul(stage.frame[1], v[1]), v3.mul(stage.frame[2], v[2]))));
 const SCREEN_SDF = (() => {
   const f = v => (Math.round(v * 1e4) / 1e4).toFixed(4), vec = a => `vec3(${a.map(f).join(', ')})`;
   let frames = '';
-  for (const [id, sc] of Object.entries(SCREENS)) {                  // a point of the stage, in that screen's own space
-    const c = f(Math.cos(sc.turn * DEG)), n = f(Math.sin(sc.turn * DEG));
-    frames += `vec3 in${id}(vec3 st) { vec3 d = st - vec3(${f(sc.x)}, 0.0, ${f(sc.z)}); return vec3(d.x * ${c} - d.z * ${n}, d.y, d.x * ${n} + d.z * ${c}); }\n`;
-  }
+  for (const [id, sc] of Object.entries(SCREENS))                    // a point of the stage, in that screen's own space
+    frames += `vec3 in${id}(vec3 st) { vec3 d = st - ${vec(sc.ground)}; return vec3(dot(d, ${vec(sc.rows[0])}), dot(d, ${vec(sc.rows[1])}), dot(d, ${vec(sc.rows[2])})); }\n`;
   // D's arm reaches up and away to our right whichever way D faces: its joints, in D's own space
-  const D = SCREENS.D, e = [Math.cos(D.turn * DEG), 0, Math.sin(D.turn * DEG)], H = D.at;
+  const D = SCREENS.D, e = v3.unit([D.rows[0][0], 0, D.rows[2][0]]), H = D.at;
   const go = (a, along, upBy) => [a[0] + e[0] * along, a[1] + upBy, a[2] + e[2] * along];
   const a0 = [0, H + 16, -2.2], a1 = go(a0, 0, 20), a2 = go(a1, 11, 21), a3 = go(a2, 0, 22), a4 = a3, a5 = go(a4, 38, 90);
   const off = v3.mul([e[0] * 90 / 97.7, -38 / 97.7, e[2] * 90 / 97.7], 2.1);   // the long reach is two rails
@@ -1817,8 +1833,9 @@ function studyView() {
   const since = HOLD !== null ? HOLD : clock - viewSince, sway = Math.sin(since * 0.75), id = VIEWS[viewAt], sc = SCREENS[id];
   if (!sc)                                               // the whole placement, as the world's own camera sees it
     return { id, pivot: [-30, 215, -80], span: [1220, 760], cam: M.mul(M.rotX(TILT_UP * DEG), M.rotY((TILT_OVER + 9 * sway) * DEG)) };
-  const [e, u, n] = STAGE.frame, level = [e[0], u[0], n[0], 0, e[1], u[1], n[1], 0, e[2], u[2], n[2], 0, 0, 0, 0, 1];
-  return { id, pivot: v3.add(screenMiddle(sc, STAGE), v3.mul(u, sc.rise)), span: [sc.span, sc.span * 0.95],
+  const [e, u, n] = sc.upright.map(v => fromStage(STAGE, v));       // upright as it is
+  const level = [e[0], u[0], n[0], 0, e[1], u[1], n[1], 0, e[2], u[2], n[2], 0, 0, 0, 0, 1];
+  return { id, pivot: v3.add(fromStage(STAGE, sc.mid, STAGE.at), v3.mul(u, sc.rise)), span: [sc.span, sc.span * 0.95],
            cam: M.mul(M.mul(M.rotX(11 * DEG), M.rotY((sc.from - sc.turn + 34 * sway) * DEG)), level) };
 }
 const studyEl = document.getElementById('study');
@@ -1827,7 +1844,7 @@ function studyLabels(look, onScreen) {
   studyEl.querySelector('b').textContent = look.id || 'PLACEMENT';
   studyEl.querySelector('i').textContent = (viewAt + 1) + ' / ' + VIEWS.length;
   for (const tag of studyEl.querySelectorAll('span')) {  // on the placement, each screen carries its letter
-    const sc = SCREENS[tag.textContent], at = onScreen(v3.add(screenMiddle(sc, STAGE), v3.mul(STAGE.frame[1], sc.tag)));
+    const sc = SCREENS[tag.textContent], at = onScreen(fromStage(STAGE, v3.add(sc.mid, v3.mul(sc.upright[1], sc.tag)), STAGE.at));
     tag.style.display = look.id ? 'none' : 'block';
     tag.style.left = at[0] + 'px'; tag.style.top = at[1] + 'px';
   }
