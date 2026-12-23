@@ -4,8 +4,9 @@
 //
 //   a POUR  the gradient pours out of the biggest snowflake nearest the spot
 //           and spreads over its neighbours in wave after wave;
-//   OIL     it wells out of every snowflake round the spot as a thick film
-//           that creeps along their shapes and marbles.
+//   OIL     it wells out of the same snowflake as a thick film that creeps
+//           from one neighbour to the next, slowing as it goes, marbles, and
+//           thins out patchily the further it gets from the source.
 //
 // Either way it lies on the snowflakes, not the sea floor, and respects their
 // height and shape. The drawing is done by the snowflakes' own shader (see

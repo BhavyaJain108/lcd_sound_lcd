@@ -263,6 +263,10 @@ const Render = (() => {
       // travels ALONG each snowflake's strokes before it seeps into the
       // hollows, it comes out at the top of a snowflake and runs down its
       // layers, and layers standing above it stay dry and shadow it.
+      // (each pixel re-rolls every fourth frame, on its own beat, so the whole shape buzzes)
+      uvec2 p = uvec2(gl_FragCoord.xy);
+      uint beat = pcg(uvec3(p, 7u)).x & 3u;
+      uvec3 h = pcg(uvec3(p, (uFrame + beat) / 4u * 8u + uint(vLayer + 0.5)));
       float on = 0.0, place = 0.0, row = 0.0, rim = 0.0, oily = 0.0;
       if (uBlooms > 0) {
         // where this snowflake's hub is on screen, and how far this grain is from it by way of the shape
@@ -294,31 +298,45 @@ const Render = (() => {
             where = mod(floor(turn), 2.0) < 0.5 ? along : 1.0 - along;
             edging = 1.0 - smoothstep(0.0, 0.14, along);
           } else {
-            // OIL, out of every snowflake within reach, those nearest the
-            // source first: a film that creeps along each one's shape, folds
-            // into bands shared with its neighbours, and carries the gradient
-            // there and back, run after run.
-            float mine = fract(seed * 7.31), drop = 0.3 * (tiers - 1.0 - uTier);
+            // OIL. It wells out of the snowflake at the source and creeps over
+            // its neighbours as the pour does, from one to the next: reaching
+            // each a little sooner on the side that faces the source, then
+            // going the way along its shape. But it is thick: it creeps fast
+            // at first and ever more slowly, lies as a film, and carries the
+            // gradient there and back in bands that fold with slow swirls.
+            bool source = hub < 0.05;
+            float facing = length(gl_FragCoord.xy - B.xy) / uUnitPx - hub;
+            float away = max(0.0, hub - 0.6 * girth) + 0.35 * facing + 0.9 * shape
+                       + (source ? 0.38 * (tiers - 1.0 - uTier) : 0.0);
+            float crept = I.x * 1.15 * (1.0 - exp(-age / 7.0));
+            float edge = away + 0.9 * (smoothNoise(spot * 0.6 + 3.0) - 0.5) + 0.3 * (smoothNoise(spot * 1.9 + 11.0) - 0.5);
+            // it lies only so deep: deep by the source, a skin further out; layers above it stay dry
+            float depth = source ? 9.0 : max(0.9, 3.0 - 0.25 * hub) + 0.7 * (chunk - 0.5);
+            here = (1.0 - smoothstep(depth - 0.2, depth + 0.2, uTier)) * (1.0 - smoothstep(crept - 0.5, crept + 0.05, edge));
+            // and it thins with distance from the source, unevenly: further
+            // out, whole patches of it are missing, more of them the further
+            // you go, and what is there is sparser
+            float thin = 1.0 - smoothstep(0.15, 1.0, hub / I.x);
+            float clump = 0.6 * smoothNoise(spot * 1.1 + 40.0 + B.z) + 0.4 * smoothNoise(spot * 3.1 + 71.0 + B.z);
+            here *= smoothstep(clump - 0.14, clump + 0.14, thin * 1.25) * mix(0.3, 1.0, thin);
             vec2 swirl = 0.3 * fold(spot * 0.45, uTime * 0.05) + 0.14 * fold(spot * 1.2 + 7.0, uTime * 0.09);
-            float away = shape + drop + swirl.x + swirl.y + 1.1 * smoothNoise(spot * 0.3 + 19.0);
-            float since = max(0.0, age - 2.5 * mine - 0.45 * hub);
-            float reach = (girth * 2.3 + 0.3 * tiers) * (1.0 - exp(-since / 4.0));
-            float edge = shape + drop + 0.25 * (smoothNoise(spot * 1.6 + 3.0) - 0.5);
-            here = since > 0.0 ? 1.0 - smoothstep(reach - 0.22, reach + 0.03, edge) : 0.0;
-            where = 1.0 - abs(fract((away / ${OIL.run.toFixed(2)} - age / ${OIL.every.toFixed(2)} + mine) * 0.5) * 2.0 - 1.0);
-            edging = smoothstep(reach - 0.4, reach - 0.08, edge) * step(since, 12.0);
+            float run = (away + swirl.x + swirl.y + 1.1 * smoothNoise(spot * 0.3 + 19.0)) / ${OIL.run.toFixed(2)} - age / ${OIL.every.toFixed(2)};
+            where = 1.0 - abs(fract(run * 0.5) * 2.0 - 1.0);
+            edging = smoothstep(crept - 1.0, crept - 0.2, edge) * step(age, 16.0);
           }
           // it thins out at the limit of its reach, and fades at the end of its time
           here *= (1.0 - smoothstep(I.x - 1.5, I.x, hub)) * (1.0 - smoothstep(I.z - 3.5, I.z, age));
           if (here > on) { on = here; place = where; row = I.y; rim = edging; oily = B.w; }
         }
-        // oil lies as a film over the whole snowflake, strokes and hollows alike
-        if (oily > 0.5) cover = max(cover, 0.94 * on * smoothstep(0.03, 0.14, texture(uLayers, at, 3.0).a));
+        // Oil lies as a film over the whole snowflake, strokes and hollows
+        // alike; and how much of it there is here is the share of grains that
+        // are oil at all, so where it is thin it is a scatter of oil grains
+        // with the snowflake showing between them, not a faint wash.
+        if (oily > 0.5) {
+          if (float(h.z & 255u) / 255.0 < on) { on = 1.0; cover = max(cover, 0.94 * smoothstep(0.03, 0.14, texture(uLayers, at, 3.0).a)); }
+          else on = 0.0;
+        }
       }
-      // each pixel re-rolls every fourth frame, on its own beat, so the whole shape buzzes
-      uvec2 p = uvec2(gl_FragCoord.xy);
-      uint beat = pcg(uvec3(p, 7u)).x & 3u;
-      uvec3 h = pcg(uvec3(p, (uFrame + beat) / 4u * 8u + uint(vLayer + 0.5)));
       if (float(h.x) / 4294967296.0 >= cover) discard;   // grains thin out towards the edge
       // the sprite is turned, so turn its normals with it: the light stays put
       vec2 slope = t.rg * 2.0 - 1.0;
