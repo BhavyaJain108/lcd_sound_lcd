@@ -180,6 +180,9 @@
       glass of an old tube television. The stanza keeps its own shape and
       takes only part of it, but the glass pulls on it all the same: it is
       largest near the middle, and drawn in and bent toward the edges. Its
+      outer border, and only that, crackles: it is pulled out and pushed in
+      along a jagged wave struck afresh many times a second, like a
+      discharge running round it, while the text inside stays steady. Its
       letters are white, stand a little off the sky and throw a shadow on
       it. Behind a television or a phone they turn over, to black.
 
@@ -809,6 +812,11 @@ const SKYPOEM = { rate: 22, hold: 6, out: 1.0, gap: 0.6,    // 27 — a stanza i
                   wide: 0.62,                               // the stanza does not fill the glass: this is its half-width on it (1 = the whole sky's; the swollen middle shows it wider)
                   mid: -0.14,                               // where its middle sits on the glass, up (-) or down (+) from the sky's middle, in half-heights
                   bulge: 0.6,                               // the tube's glass: 1 = flat; less = the middle swollen, and everything pulled in harder the nearer the edges it is
+                  crackle: { reach: 24,                     // the stanza's outer border crackles, and only that: this far in from its edge is caught up in it, grid units (inside that the text is steady)
+                             height: 22,                    //   a usual peak pulls the border out this far, or a dip pushes it in half as far, grid units
+                             step: 4.5,                     //   it is a wave of straight stretches this long,
+                             flicker: 16,                   //   re-struck this many times a second on top of its slower swell,
+                             bolt: [0.16, 2.3] },           //   and at each strike this share of its points leap this many times further
                   shadow: [5, 0.88],                        // how far the letters' shadow falls on the sky, px, and how dark it is
                   seams: 2.2,                               // the black lines between letters and words, against the typeface page's: heavier, to read at this size
                   pixels: 110000,                           // the most pixels it is worked out at; a bigger stanza than that is drawn coarser
@@ -1451,6 +1459,9 @@ uniform float uFuzz;                                   // 26: how far the figure
 uniform float uGhost;                                  // 27: how far it has gone thin as well
 uniform sampler2D uPoem;                               // 27: the stanza in the sky: alpha 1 where a letter is
 uniform vec4 uPoemBox;                                 //     the glass: the sky's left, right, top, and its floor where no planet is under it, px
+uniform float uPoemTime;                               //     seconds, for what moves in it
+uniform vec4 uPoemRim;                                 //     its outer border, in half-widths and half-heights of the picture: where the letters end (x, y), how far in the crackle reaches (x, y)
+uniform vec4 uPoemZap;                                 //     the crackle: how far a peak pulls (x, y), and how many straight stretches along half the picture (x, y)
 uniform vec4 uPoemAt;                                  //     where the stanza is on the glass: its middle, and its half-width and half-height (the glass runs -1 to 1)
 uniform float uPoemOn;                                 //     how much of it is there: all of it while it is typed in and stays, then less, grain by grain
 uniform float uPower;                                  // 18: how far the screens are switched on
@@ -1521,7 +1532,22 @@ float shadowAt(vec2 pixel) {
 // 27 — how much of a letter of the poem is at a pixel of the sky. The sky that shows, from the top of the
 // screen down to the planet's edge under each pixel, is a tube's glass: swollen in the middle and turning
 // away all round. The stanza takes only part of it, but is pulled by it like everything behind it: larger
-// where it is near the middle, drawn in and bent toward the edges.
+// where it is near the middle, drawn in and bent toward the edges. Its outer border, and only that, crackles:
+// it is pulled out and pushed in along a jagged wave that is struck afresh many times a second, like a
+// discharge running round it. Inside the border the text is steady.
+vec3 rnd(float a, float b, float c) { return vec3(pcg3d(uvec3(uint(int(a) + 4096), uint(int(b) + 4096), uint(int(c) + 4096)))) / 4294967296.0; }
+float beat(float rate, float phase) { return 0.5 + 0.5 * sin(6.2831853 * (uPoemTime * rate + phase)); }
+// the wave again: straight stretches between points a step apart, each point's height its own, swelling and
+// sinking in place, and struck to a new size at every flicker, now and then a leap. Peaks reach further than dips.
+float zapPoint(float i, float seed, float strike) {
+  vec3 a = rnd(i, seed, 1.0), f = rnd(i, seed + 100.0, strike);
+  float h = (a.x * 2.0 - 1.0) * (0.15 + 0.85 * beat(1.0 + 3.5 * a.y, a.z)) * (0.4 + 0.6 * f.x) * (1.0 + ${(SKYPOEM.crackle.bolt[1] - 1).toFixed(2)} * step(${(1 - SKYPOEM.crackle.bolt[0]).toFixed(2)}, f.y));
+  return h > 0.0 ? h : h * 0.5;
+}
+float zap(float u, float seed) {
+  float i = floor(u), strike = floor(uPoemTime * ${SKYPOEM.crackle.flicker.toFixed(1)});
+  return mix(zapPoint(i, seed, strike), zapPoint(i + 1.0, seed, strike), u - i);
+}
 float poemAt(vec2 px) {
   float dx = px.x - uGlobe.x;
   float under = abs(dx) < uGlobe.z ? max(uGlobe.y + sqrt(uGlobe.z * uGlobe.z - dx * dx), uPoemBox.w) : uPoemBox.w;
@@ -1530,6 +1556,11 @@ float poemAt(vec2 px) {
   vec2 d = at * 2.0 - 1.0;
   d *= ${SKYPOEM.bulge.toFixed(2)} + ${(1 - SKYPOEM.bulge).toFixed(2)} * pow(length(d), 3.0);
   vec2 on = (d - uPoemAt.xy) / uPoemAt.zw;
+  if (abs(on.x) >= 1.0 + 3.5 * uPoemZap.x || abs(on.y) >= 1.0 + 3.5 * uPoemZap.y) return 0.0;
+  // the border: how far into it this pixel is, across and up or down (0 inside the stanza, 1 at the letters' edge and beyond)
+  vec2 rim = smoothstep(uPoemRim.xy - uPoemRim.zw, uPoemRim.xy, abs(on));
+  if (rim.x + rim.y > 0.0)
+    on -= sign(on) * rim * uPoemZap.xy * vec2(zap(on.y * uPoemZap.w, on.x < 0.0 ? 61.0 : 62.0), zap(on.x * uPoemZap.z, on.y < 0.0 ? 63.0 : 64.0));
   if (abs(on.x) >= 1.0 || abs(on.y) >= 1.0) return 0.0;
   return texture(uPoem, on * 0.5 + 0.5).a;
 }
@@ -1673,6 +1704,10 @@ function skyPoem(t, globe) {
       if (halfH > 0.8) { halfW *= 0.8 / halfH; halfH = 0.8; }
       gl.uniform4f(SHOW.uPoemBox, x0, W - x0, top, floor);
       gl.uniform4f(SHOW.uPoemAt, 0, SKYPOEM.mid, halfW, halfH);
+      gl.uniform1f(SHOW.uPoemTime, t);
+      const { reach, height, step } = SKYPOEM.crackle, hw = B.W / 2, hh = B.H / 2;        // the crackle's sizes, against the picture's
+      gl.uniform4f(SHOW.uPoemRim, 1 - B.pad / hw, 1 - B.pad / hh, reach * B.unit / hw, reach * B.unit / hh);
+      gl.uniform4f(SHOW.uPoemZap, height * B.unit / hw, height * B.unit / hh, hw / (step * B.unit), hh / (step * B.unit));
     }
   }
   gl.uniform1f(SHOW.uPoemOn, skyTex ? on : 0);
@@ -1710,7 +1745,7 @@ const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch', 'uGlobe', 'uSky']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uBounce', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds', 'uPower', 'uLamp', 'uLampFace', 'uDusk', 'uFuzz', 'uGhost', 'uPoem', 'uPoemBox', 'uPoemAt', 'uPoemOn']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uBounce', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds', 'uPower', 'uLamp', 'uLampFace', 'uDusk', 'uFuzz', 'uGhost', 'uPoem', 'uPoemBox', 'uPoemAt', 'uPoemTime', 'uPoemRim', 'uPoemZap', 'uPoemOn']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();

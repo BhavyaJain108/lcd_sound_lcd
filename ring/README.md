@@ -291,6 +291,9 @@ set in: white on plain black.
   sky that shows, from the top of the screen to the planet's edge, as a tube's
   glass, and places the stanza on part of it (`SKYPOEM.wide`, `mid`) at its own
   shape, so it is pulled by the glass without filling it: largest near the
-  middle, drawn in and bent toward the edges. Letters are white, with a shadow on the sky, and black
+  middle, drawn in and bent toward the edges. Its outer border, and
+  only that, crackles (`SKYPOEM.crackle`, `zap()` in the shader): pulled out and
+  pushed in along a jagged wave struck afresh many times a second; the text
+  inside stays steady. Letters are white, with a shadow on the sky, and black
   behind a television or a phone. The runner turns to static and goes thin as
   it arrives (`FUZZ.ghost`).
