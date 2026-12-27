@@ -172,7 +172,8 @@
       so the sky shows through it, and the poem comes into the sky behind
       everything, a stanza at a time: the whole of it through at once,
       grain by grain, the way everything here comes and goes; held; gone
-      the same way; then the next, round and round. Its common
+      the same way, growing larger as it goes; then the next, round and
+      round. Its common
       words are set small, and the letters above them come down into the
       room they leave. It is set in the poem's own typeface
       (type.js, poem.js; type.html shows it alone): letters swollen like
@@ -750,8 +751,9 @@ const LAMP = { soft: 420 * 420,              // keeps a lamp's light from runnin
                edge: 9,                      // how sharp the shadows they throw are (the sun's is 14)
                glare: 4.0,                   // how strongly a lit face's light spills over what is round it
                spill: 2.3,                   // 28 — and how far beyond the screen it reaches (1.5 = about a screen's width)
-               tide: { back: 0.2,            // 28 — how much a screen with its back to us counts toward what we see of their light, against one facing us
-                       least: 0.3 },         //      how much of their dimming the world and sky keep while the screens show dark
+               tide: { back: 0.1,            // 28 — how much a screen with its back to us counts toward what we see of their light, against one facing us
+                       from: 0.24, to: 0.68, //      with three screens some light always shows: that sum only runs between about these, and is stretched to run from 0 to 1
+                       most: 0.95 },         //      how much of their full dimming the world and sky take at its height (at its foot they take none: full day)
                gleam: [0.05, 0.50, 9],       // what of them shows on the figure's wet body: how much as soft light on the side
                                              // facing a screen, how much as that screen's reflection, and how tight the reflection is
                // 19 — the light goes round. The screens are windows onto one ring of screen round the figure, and
@@ -823,10 +825,11 @@ const FUZZ = { every: 14,                    // seconds from liquid to fuzzy and
                most: 0.92,                   // how far it goes (1 = wholly the static)
                wait: 3,                      // seconds after the rings come on that it takes to turn, the poem coming as it finishes
                ghost: 0.62 };                // 27 — and by then this share of its pixels, different every frame, show what is behind it
-const SKYPOEM = { in: 1.6, hold: 6, out: 1.2, gap: 0.6,     // 27 — a whole stanza comes through grain by grain over this long, as everything here does, stays this long, goes the same way over this long, and the sky is clear this long before the next: seconds
+const SKYPOEM = { in: 1.6, hold: 6, out: 1.9, gap: 0.6,     // 27 — a whole stanza comes through grain by grain over this long, as everything here does, stays this long, goes the same way over this long, and the sky is clear this long before the next: seconds
                   edge: 0.015, top: 0.02,                   // the glass is the sky that shows, but for this share of the screen at the sides and the top,
                   floor: 0.28,                              // and where there is no planet under it, down to this far up the screen
                   wide: 0.78,                               // the stanza does not fill the glass: this is its half-width on it (1 = the whole sky's; the swollen middle shows it wider)
+                  swell: 0.55,                              // as it goes it grows: this much larger by the time the last of it has gone
                   mid: -0.14,                               // where its middle sits on the glass, up (-) or down (+) from the sky's middle, in half-heights
                   bulge: 0.8,                               // the tube's glass: 1 = flat; less = the middle swollen, and everything pulled in harder the nearer the edges it is
                   crackle: { reach: 30,                     // the stanza's outer border crackles, and only that: this far in from its edge is caught up in it, grid units (inside that the text is steady)
@@ -1744,7 +1747,8 @@ function skyPoem(t, globe, tide, beam) {
       let halfW = SKYPOEM.wide, halfH = halfW * (pic.H / pic.W) * (wide / high);
       if (halfH > 0.8) { halfW *= 0.8 / halfH; halfH = 0.8; }
       gl.uniform4f(SHOW.uPoemBox, x0, W - x0, top, floor);
-      gl.uniform4f(SHOW.uPoemAt, 0, SKYPOEM.mid, halfW, halfH);
+      const going = clamp01((at - SKYPOEM.in - SKYPOEM.hold) / SKYPOEM.out), larger = 1 + SKYPOEM.swell * going * going;     // it grows as it dissolves away
+      gl.uniform4f(SHOW.uPoemAt, 0, SKYPOEM.mid, halfW * larger, halfH * larger);
       gl.uniform1f(SHOW.uPoemTime, t);
       const { reach, height, step } = SKYPOEM.crackle, hw = pic.W / 2, hh = pic.H / 2;      // the crackle's sizes, against the picture's
       gl.uniform4f(SHOW.uPoemRim, 1 - pic.pad / hw, 1 - pic.pad / hh, reach * pic.unit / hw, reach * pic.unit / hh);
@@ -2245,8 +2249,8 @@ function render(t) {
   const blaze = (could ? Math.pow(ablaze / could, 0.8) : 0) * (phones ? PHONES.dims : 1);   // 0 with no light behind any of them, 1 with all the screens at their brightest
   // 28 — the tide: how brightly the screens show to us just now, 0 to 1. It rises and falls as the lights go round,
   // and the world, the sky, the words and the crackle round them all go against it.
-  const tide = showing ? shown / showing : could ? ablaze / could : 0;
-  const ebb = look ? blaze : (LAMP.tide.least + (1 - LAMP.tide.least) * tide) * PHONES.dims;      // how far world and sky go down with it
+  const tide = clamp01(((showing ? shown / showing : could ? ablaze / could : 0) - LAMP.tide.from) / (LAMP.tide.to - LAMP.tide.from));
+  const ebb = look ? blaze : LAMP.tide.most * tide;                   // how far world and sky go down with it: the whole way, not only the words
   const rigUniforms = to => {
     gl.uniform3f(to.uMap, mapX, mapY, scale);
     gl.uniformMatrix3fv(to.uRot, false, [cam[0], cam[4], cam[8], cam[1], cam[5], cam[9], cam[2], cam[6], cam[10]]);
