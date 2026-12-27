@@ -126,7 +126,9 @@ const Render = (() => {
     // how much paler the light makes this spot, 0..1
     float glimmer(float bright) { return smoothstep(1.15, 3.6, bright); }`;
 
-  // Reels moshed INTO the world (see features/mosh.js). A reel is not a layer
+  // (Not in use: the features that brought reels in have been removed, so no reel is ever in and
+  // everything below that asks for one gets none. Kept so that they can be put back.)
+  // Reels moshed INTO the world. A reel is not a layer
   // over the picture: where one is in, the static is seeded in its colours
   // and the snowflakes' own grains take them, so it is made of the same
   // grain, lit, shadowed and churned like everything else. Each comes in over
