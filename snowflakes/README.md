@@ -301,13 +301,14 @@ Every base colour is in `palette.js` and can be changed while the page runs. Pre
 `P` or the Colours button for a panel with a swatch to pick for each one, and the
 ready-made schemes:
 
-- **Reef** (the default): the sea's blues and whites, with corals that burst in warm colours.
+- **Reels** (the default): the reef's blues and whites, with corals that burst in the colour schemes of 271 reels (below).
+- **Reef**: the same sea, with corals that burst in warm colours.
 - **Ocean**: the same sea, with corals that burst in sea colours.
 - **Deep**: nearly black water, dim rock, corals that glow.
 - **Lagoon**: turquoise shallows over sand.
 - **Drawing**: the colours of the original sheet, with green water; its corals burst in the eight gradients saved in `../gradients/`.
 
-Each scheme also names the gradients its corals burst in (`BLOOMS` in `palette.js`); the panel shows them as strips. The gradients themselves are in `gradients.js`: six made for this piece, the eight saved ones, and seven taken from the coloured poem strips of a set of woodblock-printed pages (`print 1` to `print 7`, in the Reef scheme).
+Each scheme also names the gradients its corals burst in (`BLOOMS` in `palette.js`); the panel shows them as strips. The gradients themselves are in `gradients.js`: six made for this piece, the eight saved ones, and seven taken from the coloured poem strips of a set of woodblock-printed pages (`print 1` to `print 7`, in the Reef scheme), and one for every reel in a screen recording of a grid of reels (`reel 1` to `reel 271`, most colourful first): each is that tile's five main colours, darkest to lightest, each as wide as its share of the tile. `tools/extract_reels.py <recording>` makes them, and `reels.js`, the 120 most colourful tiles as one picture for the `mosh` feature. The recording is not in the repository.
 
 | Colour | What takes it |
 |---|---|
@@ -338,7 +339,8 @@ button, where it can be switched off or moved up and down the drawing order.
 | `creatures` | `C` | About 40 schools of small grain dashes that swim in the open water, turn away from the shore, lean towards warmth and scatter from a large burst nearby |
 | `arcs` | `A` | When a burst lands on a crowd that is already very hot, a forked, flickering discharge of pale grain jumps 3 to 20 spacings of open water and carries half that patch's heat to the rock it lands on |
 | `sound` | `S` | The reaction made audible with the Web Audio API, after the first click: a hiss for the static, a plucked note for each burst on screen, a swell on the crystals' pulse, ticks for growing and shedding |
-| `blooms` | `G` | Corals burst, and most of the rock in view is always bursting: several times a second the feature starts a bloom on any rock in view that is not within reach of one still on the coral (and where a burst of energy lands on a crowd, or where you click). Each blooms into a gradient for 15 to 45 seconds. Half are a pour out of the biggest snowflake there, in waves; half are oil creeping out from the same snowflake across its neighbours as a film, thinning out in patches the further it gets. The liquid runs along each snowflake's strokes, down its layers, and lies on the snowflakes; the sea round it is stained with the same gradient, fainter, in bands several times as broad with wavering, blurred edges. A bloom ends slowly: when its 20 to 30 seconds on the coral are up it runs off into the water (a pour sends no more waves and the last run on to the edge; oil drains off the higher layers and clears from the source outwards) while the stain in the sea deepens, creeps further out and dissolves over about half a minute more. Where blooms overlap, each is a mask laid over the others and their colours blend. Up to 48 at once, counting those dissolving. Part-way through, it may set off one more on a crowd near the limit of its reach (smaller, another gradient, with a little real heat), and that one may do the same once |
+| `blooms` | `G` | Corals burst, and most of the rock in view is always bursting: several times a second the feature starts a bloom on any rock in view that is not within reach of one still on the coral (and where a burst of energy lands on a crowd, or where you click). Each blooms into a gradient for 15 to 45 seconds. Most (70%) are beams: solid colours of the scheme step outwards from the spot one ring of snowflakes at a time, each snowflake's layers taking a colour in turn, top layer first, and glowing as it arrives; when its time is up the dark steps outwards the same way. The rest are, half and half, a pour out of the biggest snowflake there, in waves, and oil creeping out from the same snowflake across its neighbours as a film, thinning out in patches the further it gets. The liquid runs along each snowflake's strokes, down its layers, and lies on the snowflakes; the sea round it is stained with the same gradient, fainter, in bands several times as broad with wavering, blurred edges. A bloom ends slowly: when its 20 to 30 seconds on the coral are up it runs off into the water (a pour sends no more waves and the last run on to the edge; oil drains off the higher layers and clears from the source outwards) while the stain in the sea deepens, creeps further out and dissolves over about half a minute more. Where blooms overlap, each is a mask laid over the others and their colours blend. Up to 48 at once, counting those dissolving. Part-way through, it may set off one more on a crowd near the limit of its reach (smaller, another gradient, with a little real heat), and that one may do the same once |
+| `mosh` | `X` | Datamoshing: every 3 to 7 seconds a reel (one of the 120 tiles in `reels.js`) is cut into the picture at a random place, half to all of the screen tall. It is never shown straight: it arrives in 16 px blocks, nearly half of them from the wrong part of the reel, and from then on its pixels are not redrawn but dragged, block by block, by how the world under them is moving (blooms spreading, the rock reacting, the camera floating); the world's changes of colour bleed into it and it wears away over about a quarter of a minute |
 | `burst-rings` | `B` | Off by default: a faint mark where each burst lands. The worked example for writing a feature |
 
 Each file's opening comment says exactly what it does and lists its tunable constants.
@@ -497,6 +499,8 @@ Read anything on `sim`; change it only through `Sim`'s functions.
 | `features/float.js` | Feature: the camera floats |
 | `features/burst-rings.js` | Example feature, off to start with: a ring where each burst lands |
 | `main.js` | Start-up, the camera, zoom, input, and the list of features on screen |
+| `reels.js` | The reels the mosh feature cuts in, as one picture (generated) |
+| `tools/extract_reels.py` | Cuts the reels and their colour schemes out of a screen recording |
 | `layers.js`, `layers/` | The five hand-drawn cut-outs (generated) |
 | `tools/extract_layers.py` | Regenerates the layers from the sheet |
 | `tests/sim.test.js` | `node --test snowflakes/tests/*.test.js` |
