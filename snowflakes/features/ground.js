@@ -33,6 +33,8 @@
   const RESTLESS = 0.4;       // the share of spots that hold one, furthest from the rock (none at the foot of the terraces)
   const GROWS = [22, 80];     // near the rock, seconds a layer of ground takes to grow in, stay, be shed and wait
   const TOUCH = 0.3;          // the share of grains on a level of ground that a bloom or a reel colours, per level (up to 0.7)
+  const STRIPS = 24;          // the surface is laid out in this many strips
+  const FOLLOWS = 4;          // where the rock travels: seconds to lay every strip out again, so the ground keeps up with it
   const BEAT = [9, 46];       // seconds one takes to come and go, shortest to longest
   const SWELL = [1.4, 3.2];   // how much broader than a snowflake's own outline they are
   const EDGE_REACH = 0.1;     // an edge is found by comparing the ground this far either side, spacings
@@ -45,7 +47,8 @@
     init(ctx) {
       const { GLSL, LEVEL } = ctx.kit;
       // vKind: which layer's outline. vData.x: +1 raises the ground, -1 lowers it.
-      this.shapes = ctx.kit.quads(`${GLSL.HEAD}
+      // (the surface is laid out in strips, each with its own set of shapes, so that it can be laid out again a strip at a time)
+      const strip = () => ctx.kit.quads(`${GLSL.HEAD}
         uniform sampler2DArray uLayers;
         uniform float uTime;
         ${GLSL.QUAD_IN}
@@ -64,53 +67,69 @@
           float here = smoothstep(0.07, 0.34, texture(uLayers, vec3(at * 0.5 + 0.5, vKind), 1.5).a) * ${LEVEL.toFixed(2)} * live;
           colour = vData.x > 0.0 ? vec4(here, 0.0, 0.0, 1.0) : vec4(0.0, here, 0.0, 1.0);
         }`);
+      this.strips = Array.from({ length: STRIPS }, strip);
     },
-    // Lay out the unseen snowflakes. Out in the open there are none: that is
-    // the floor. Towards the rock there are more, with more layers, each
-    // layer a level up, so the ground climbs to the rock in steps shaped like
-    // their outlines. And a few spots on the floor get ones that go down
-    // instead: pits.
-    bind(sim, ctx) {
-      if (this.laid === sim) return;            // a restart keeps the same ground
-      this.laid = sim;
-      const pitch = 0.7, data = [], size = ctx.kit.FLAKE_SIZE;
-      if (sim.terrain) {
-        let a = 12345;
-        const rand = () => { a = (Math.imul(a, 1664525) + 1013904223) | 0; return (a >>> 0) / 4294967296; };
-        const cols = Math.max(1, Math.round(sim.width / pitch)), rows = Math.max(1, Math.round(sim.height / pitch));
-        for (let row = 0; row < rows; row++) {
-          for (let col = 0; col < cols; col++) {
-            const x = (col + rand()) * sim.width / cols, y = (row + rand()) * sim.height / rows;
-            const scale = sim.scaleAt(x, y), fill = Math.min(1, (pitch / (PITCH * scale)) ** 2);
-            // 0 out on the floor, 1 at the rock
-            const near = Math.min(1, Math.max(0, (sim.lie(x, y) - (sim.terrain.water - TERRACES)) / TERRACES));
-            let layers = 0, way = 1;
-            // 0 at the foot of the terraces, 1 at the spots furthest from any rock
-            const floorAt = sim.terrain.water - TERRACES, far = Math.min(1, Math.max(0, (floorAt - sim.lie(x, y)) / floorAt));
-            let beat = GROWS[0] + (GROWS[1] - GROWS[0]) * rand(), swell = 1.5;      // near the rock: slow rounds
-            if (near > 0) { if (rand() < fill) layers = Math.min(5, Math.floor(near * 3.6 + rand() + 0.6)); }
-            else if (rand() < PITS * fill) { way = -1; layers = 1 + ((rand() * 3) | 0); }
-            else if (rand() < RESTLESS * far * Math.sqrt(far)) {
-              way = rand() < 0.5 ? -1 : 1; layers = 1 + ((rand() * 3) | 0);
-              beat = BEAT[0] + (BEAT[1] - BEAT[0]) * rand() * rand();
-              swell = SWELL[0] + (SWELL[1] - SWELL[0]) * rand() * (0.4 + 0.6 * far);
-            }
-            if (!layers) continue;
-            const turn = rand() * 6.283, gene = 0.7 + rand() * 0.6;
-            const half = swell * size * gene * scale * (0.4 + 0.15 * layers) / 2;   // broad, so neighbours join into terraces
-            const order = Chem.LAYERS.map((_, k) => k).sort(() => rand() - 0.5).slice(0, layers);
-            // (each layer of a restless one keeps its own time, so its outline changes as it goes)
-            for (const layer of order) data.push(x, y, Math.cos(turn), Math.sin(turn), half, layer, way, rand(), beat * (0.8 + 0.4 * rand()), 0);
+    // Lay out the unseen snowflakes of one strip of the surface. Out in the
+    // open there are none: that is the floor. Towards the rock there are
+    // more, with more layers, each layer a level up, so the ground climbs to
+    // the rock in steps shaped like their outlines. And a few spots on the
+    // floor get ones that go down instead: pits. Everything about a spot but
+    // how near the rock it is comes from its own fixed numbers, so laying a
+    // strip out again changes only what the rock's travelling has changed.
+    lay(k, ctx) {
+      const sim = this.laid, pitch = 0.7, data = [], size = ctx.kit.FLAKE_SIZE, r = this.numbers;
+      const cols = Math.max(1, Math.round(sim.width / pitch)), rows = Math.max(1, Math.round(sim.height / pitch));
+      for (let row = Math.floor(k * rows / STRIPS), end = Math.floor((k + 1) * rows / STRIPS); row < end; row++) {
+        for (let col = 0; col < cols; col++) {
+          let a = Math.imul(row * cols + col + 1, 2654435761) | 0;
+          for (let n = 0; n < 12; n++) { a = (Math.imul(a, 1664525) + 1013904223) | 0; r[n] = (a >>> 0) / 4294967296; }
+          const x = (col + r[0]) * sim.width / cols, y = (row + r[1]) * sim.height / rows;
+          const scale = sim.scaleAt(x, y), fill = Math.min(1, (pitch / (PITCH * scale)) ** 2), lie = sim.lie(x, y);
+          // 0 out on the floor, 1 at the rock
+          const near = Math.min(1, Math.max(0, (lie - (sim.terrain.water - TERRACES)) / TERRACES));
+          // 0 at the foot of the terraces, 1 at the spots furthest from any rock
+          const floorAt = sim.terrain.water - TERRACES, far = Math.min(1, Math.max(0, (floorAt - lie) / floorAt));
+          let layers = 0, way = 1, beat = GROWS[0] + (GROWS[1] - GROWS[0]) * r[2], swell = 1.5;      // near the rock: slow rounds
+          if (near > 0) { if (r[3] < fill) layers = Math.min(5, Math.floor(near * 3.6 + r[4] + 0.6)); }
+          else if (r[3] < PITS * fill) { way = -1; layers = 1 + ((r[4] * 3) | 0); }
+          else if (r[5] < RESTLESS * far * Math.sqrt(far)) {
+            way = r[4] < 0.5 ? -1 : 1; layers = 1 + ((r[6] * 3) | 0);
+            beat = BEAT[0] + (BEAT[1] - BEAT[0]) * r[2] * r[7];
+            swell = SWELL[0] + (SWELL[1] - SWELL[0]) * r[8] * (0.4 + 0.6 * far);
+          }
+          if (!layers) continue;
+          const turn = r[9] * 6.283, gene = 0.7 + r[10] * 0.6;
+          const half = swell * size * gene * scale * (0.4 + 0.15 * layers) / 2;   // broad, so neighbours join into terraces
+          // which layers' outlines: some of the five, starting anywhere
+          const first = (r[11] * 5) | 0, stride = 1 + ((r[6] * 4) | 0);
+          for (let n = 0; n < layers; n++) {
+            // (each layer keeps its own time, so the outline changes as it goes)
+            const own = (r[2] * 7.13 + n * 0.37) % 1;
+            data.push(x, y, Math.cos(turn), Math.sin(turn), half, (first + n * stride) % 5, way, own, beat * (0.8 + 0.4 * ((own * 3.7) % 1)), 0);
           }
         }
       }
-      this.shapes.fill(data);
+      this.strips[k].fill(data);
+    },
+    bind(sim, ctx) {
+      if (this.laid === sim) return;            // a restart keeps the same ground
+      this.laid = sim; this.next = 0; this.due = 0;
+      this.numbers = new Float64Array(12);
+      for (let k = 0; k < STRIPS; k++) { if (sim.terrain) this.lay(k, ctx); else this.strips[k].fill([]); }
+    },
+    // Where the rock travels, the ground follows it: one strip is laid out again every so often, in turn.
+    frame(dt, ctx) {
+      const sim = this.laid;
+      if (!sim || !sim.terrain || !sim.terrain.travel || ctx.seconds < this.due) return;
+      this.due = ctx.seconds + FOLLOWS / STRIPS;
+      this.lay(this.next, ctx);
+      this.next = (this.next + 1) % STRIPS;
     },
     draw(ctx) {
       const gl = ctx.gl;
       gl.bindFramebuffer(gl.FRAMEBUFFER, ctx.height.fbo);
       ctx.kit.blend('add');                     // levels add up
-      this.shapes.draw(ctx);
+      for (const strip of this.strips) strip.draw(ctx);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
   });

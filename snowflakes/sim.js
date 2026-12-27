@@ -98,6 +98,11 @@ const Sim = (() => {
     lively: 1.5,        // fertile ground gets this many times the bursts an even vessel would
     packed: false,      // start with the fertile ground already packed solid with snowflakes: rock
     hold: 0,            // how far a crystal on fertile ground keeps its members when it is starved, 0..1
+    travel: null,       // the fertile ground drifts over the surface: [[vx, vy], [vx, vy], [vx, vy]], spacings a second, for its
+                        // broad shape, its finer shape and its ragged edge. They differ, so a patch changes shape as it goes:
+                        // it gains ground on some sides and gives it up on others, at different rates
+    sprout: 0,          // how readily the rock takes new fertile ground beside it: tries a second, per spacing² of surface
+    erode: 0,           // how soon a snowflake left behind on open water goes, whatever its state: chance a second
     border: 0,          // how firmly the fertile ground's edge holds, 0..1: the share of would-be newcomers on open water that never appear
   };
   const BARREN = 0.04;         // open water still catches this much of the energy a fertile patch would
@@ -145,8 +150,11 @@ const Sim = (() => {
   // Two layers of noise mixed, then replaced by their rank over the whole
   // vessel: 0 at the lowest spot, 1 at the highest, and evenly spread between,
   // so every vessel gets the same share of high and low ground.
-  function ranked(sim, coarse, fine, mix, finest = null, rough = 0) {
-    const raw = (x, y) => (1 - mix) * coarse(x, y) + mix * fine(x, y) + (finest ? rough * finest(x, y) : 0);
+  function ranked(sim, coarse, fine, mix, finest = null, rough = 0, drift = null) {
+    // (each layer may have drifted from where it started: see TERRAIN.travel)
+    const raw = drift
+      ? (x, y) => (1 - mix) * coarse(x - drift[0], y - drift[1]) + mix * fine(x - drift[2], y - drift[3]) + (finest ? rough * finest(x - drift[4], y - drift[5]) : 0)
+      : (x, y) => (1 - mix) * coarse(x, y) + mix * fine(x, y) + (finest ? rough * finest(x, y) : 0);
     const all = new Float32Array(sim.gw * sim.gh);
     for (let gy = 0, c = 0; gy < sim.gh; gy++) for (let gx = 0; gx < sim.gw; gx++) all[c++] = raw((gx + 0.5) * CELL, (gy + 0.5) * CELL);
     all.sort();
@@ -172,6 +180,7 @@ const Sim = (() => {
       fertile: () => 1,                  // 0..1, how readily things start at (x, y)
       lie: () => 1,                      // 0..1, how the ground at (x, y) ranks: fertile ground is what ranks above the water
       scaleAt: () => 1,                  // how large everything runs at (x, y)
+      drift: new Float64Array(6),        // how far each layer of the fertile ground has travelled (x, y for each of three)
       richness: 1,                       // the vessel's average fertility
       terrain: terrain ? { ...TERRAIN, ...(terrain === true ? {} : terrain) } : null,
       // every particle is filed under the cell it sits in, to find neighbours quickly
@@ -212,7 +221,7 @@ const Sim = (() => {
     if (sim.terrain) {
       const T = sim.terrain;
       const patches = ranked(sim, noise(rand, width, height, T.patch), noise(rand, width, height, T.patch / 2.3), 0.3,
-        T.rough ? noise(rand, width, height, T.patch / 7) : null, T.rough);
+        T.rough ? noise(rand, width, height, T.patch / 7) : null, T.rough, T.travel ? sim.drift : null);
       const regions = ranked(sim, noise(rand, width, height, T.region), noise(rand, width, height, T.region / 2.1), 0.25);
       sim.lie = patches;
       sim.fertile = (x, y) => smooth(T.water - T.shore, T.water + T.shore, patches(x, y));
@@ -537,6 +546,7 @@ const Sim = (() => {
     const { absent, trans, crystal, bank } = sim;
     let want = 0;
     if (!absent[i]) {
+      if (recount && sim.terrain && sim.terrain.travel) sim.ground[i] = sim.fertile(sim.x[i], sim.y[i]);   // the ground may have moved on
       if (recount) sim.near[i] = crowd(sim, sim.x[i], sim.y[i], CRYSTAL_RADIUS * sim.scale[i]) - 1;   // not counting itself
       want = Math.min(1, Math.max(0, (sim.near[i] - CRYSTAL_NEEDS[0]) / (CRYSTAL_NEEDS[1] - CRYSTAL_NEEDS[0])));
     }
@@ -573,6 +583,9 @@ const Sim = (() => {
   function step(sim, dt) {
     const { gw, gh, state, trans, progress, absent, rand } = sim, cap = sim.high, hold = sim.terrain ? sim.terrain.hold : 0;
     sim.time += dt; sim.tick++;
+    // the fertile ground travels
+    const travel = sim.terrain && sim.terrain.travel, erode = sim.terrain ? sim.terrain.erode : 0;
+    if (travel) for (let k = 0; k < 3; k++) { sim.drift[2 * k] += travel[k][0] * dt; sim.drift[2 * k + 1] += travel[k][1] * dt; }
 
     // 1. Transitions under way.
     for (let i = 0; i < cap; i++) {
@@ -621,11 +634,12 @@ const Sim = (() => {
         // a single layer evaporates unless it is in a crystal that still has
         // energy (or, on terrain that holds, one on fertile ground).
         // Nothing evaporates before the first spark.
-        let fade = 0;
+        // one left behind on open water by ground that has travelled on goes, whatever its state
+        let fade = erode > 0 && sim.bursting ? erode * Math.max(0, 1 - 2 * sim.ground[i]) : 0;
         if (here.layers.length === 1 && sim.bursting) {
           let fed = Math.min(1, sim.bank[i] / FED[0] + T / FED[1]);
           if (hold > 0 && fed < 1) fed = Math.max(fed, hold * sim.ground[i]);
-          fade = EVAPORATE_HZ * (1 - sim.crystal[i] * fed);
+          fade += EVAPORATE_HZ * (1 - sim.crystal[i] * fed);
         }
         total += fade;
         if (total > 0 && rand() < 1 - Math.exp(-total * dts)) {
@@ -687,6 +701,20 @@ const Sim = (() => {
       const ax = rand() * sim.width, ay = rand() * sim.height, open = OPEN_GROUND * sim.scaleAt(ax, ay);
       if (rand() < sim.fertile(ax, ay) && clearance(sim, ax, ay, open) >= open) {
         appear(sim, ax, ay, C.LOW_STATES[(rand() * C.LOW_STATES.length) | 0], C.LAYER_SECONDS * 1.6, true);
+      }
+    }
+
+    // 5c. Where the fertile ground travels, the rock keeps up with it: on
+    //     fertile ground with room, right beside snowflakes that are already
+    //     there, a new low one appears. So a rock gains the ground ahead of
+    //     it as fast as that arrives, packed as closely as the rest.
+    if (sim.bursting && travel && sim.terrain.sprout > 0) {
+      for (let n = howMany(rand, sim.terrain.sprout * sim.width * sim.height * dt); n > 0; n--) {
+        const x = rand() * sim.width, y = rand() * sim.height;
+        if (sim.fertile(x, y) < 0.6) continue;
+        const gap = KINDLE_PACK * sim.scaleAt(x, y);
+        if (gather(sim, x, y, 2.4 * gap).length === 0 || clearance(sim, x, y, gap) < gap) continue;
+        appear(sim, x, y, C.LOW_STATES[(rand() * C.LOW_STATES.length) | 0], C.LAYER_SECONDS * 1.6, true, 0.3 * rand());
       }
     }
 

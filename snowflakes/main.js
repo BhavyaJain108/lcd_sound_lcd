@@ -25,10 +25,13 @@
   // The surface: three quarters open water, the rest rock — fertile ground
   // packed solid with snowflakes from the start, in masses tens of spacings
   // across with ragged edges, that hold together even where no energy reaches
-  // and mostly keep their outline: a fifth of what would appear out on the water does, so
-  // a fringe of snowflakes spreads out from the rock and is taken back.
+  // and keep to their ground: hardly anything new appears out on the water.
   const SURFACE = { patch: 34, water: 0.75, shore: 0.03, rough: 0.3, region: 40, scale: [1.2, 2.1], skew: 1.5,
-                    lively: 9, packed: true, hold: 1, border: 0.8 };
+                    lively: 9, packed: true, hold: 1, border: 0.93,
+                    // the rocks travel over the sea floor: the ground they stand on drifts (its broad shape one way, its
+                    // finer shape and its ragged edge other ways), the rock takes the ground arriving ahead of it, and
+                    // what is left behind on open water goes
+                    travel: [[0.4, 0.1], [0.15, -0.25], [-0.2, 0.3]], sprout: 0.5, erode: 0.12 };
   const GLIDE = 1.5;         // how quickly the camera takes up the drift it is asked for (and loses it), per second
 
   const stage = document.getElementById('stage');
