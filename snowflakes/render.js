@@ -126,6 +126,46 @@ const Render = (() => {
     // how much paler the light makes this spot, 0..1
     float glimmer(float bright) { return smoothstep(1.15, 3.6, bright); }`;
 
+  // Reels moshed INTO the world (see features/mosh.js). A reel is not a layer
+  // over the picture: where one is in, the static is seeded in its colours
+  // and the snowflakes' own grains take them, so it is made of the same
+  // grain, lit, shadowed and churned like everything else. Each comes in over
+  // its patch like a wave up a beach and draws back. reelAt() gives, for a
+  // spot on screen, the reel's colour there (bent by slow swells) and how
+  // much of it shows.
+  const REEL_WAVES = 3;
+  const REEL_PEAK = 0.9;       // the most a reel replaces of a grain's own colour, at the height of its wave
+  const REEL_BEND = 0.08;      // how far a reel is bent out of shape, as a share of its size
+  const REELS_GLSL = `
+    uniform sampler2D uReels;
+    uniform int uReelN;
+    uniform vec4 uStamp[${REEL_WAVES}];    // each reel's patch on screen: x, y, width, height in buffer px
+    uniform vec4 uTile[${REEL_WAVES}];     // where it is in the picture of reels (corner and size)
+    uniform vec4 uWave[${REEL_WAVES}];     // which way its wave runs (x, y); how far up the patch the front is, -1.5 .. 1.5; its own number
+    vec4 reelAt(vec2 f, float time) {
+      vec3 sum = vec3(0.0);
+      float weight = 0.0, clear = 1.0;
+      for (int k = 0; k < ${REEL_WAVES}; k++) {
+        if (k >= uReelN) break;
+        vec4 S = uStamp[k], V = uWave[k];
+        vec2 t = (f - S.xy) / S.zw;
+        if (t.x < -0.2 || t.y < -0.2 || t.x > 1.2 || t.y > 1.2) continue;
+        vec2 c = t * 2.0 - 1.0;
+        // how far up the beach this spot is; the front wavers along its length and with time
+        float along = dot(c, V.xy), across = dot(c, vec2(-V.y, V.x));
+        float up = along + 0.22 * sin(across * 3.1 + time * 0.9 + V.w) + 0.1 * sin(across * 7.3 - time * 1.6) + 0.06 * sin(along * 9.0 + time * 2.1);
+        // the patch has no edge: it thins away towards its sides, unevenly
+        float rim = length(c * vec2(1.0, 0.9)) + 0.12 * sin(atan(c.y, c.x) * 3.0 + V.w + time * 0.3);
+        float show = (1.0 - smoothstep(V.z - 0.55, V.z, up)) * (1.0 - smoothstep(0.55, 1.05, rim)) * ${REEL_PEAK.toFixed(2)};
+        if (show < 0.004) continue;
+        vec2 bent = t + ${REEL_BEND.toFixed(3)} * vec2(sin(t.y * 5.3 + time * 0.8 + V.w) + 0.5 * sin(t.y * 11.0 - time * 1.3),
+                                                sin(t.x * 4.7 - time * 0.7) + 0.5 * sin(t.x * 9.0 + time * 1.1 + V.w));
+        sum += show * textureLod(uReels, uTile[k].xy + clamp(vec2(bent.x, 1.0 - bent.y), 0.01, 0.99) * uTile[k].zw, 0.0).rgb;
+        weight += show; clear *= 1.0 - show;
+      }
+      return weight > 0.0 ? vec4(sum / weight, 1.0 - clear) : vec4(0.0);
+    }`;
+
   const FULLSCREEN = `#version 300 es
     void main() {
       vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -164,6 +204,7 @@ const Render = (() => {
       float d = float(pcg(uvec3(c + ivec2(0, 1), 57u)).x), e = float(pcg(uvec3(c + ivec2(1, 1), 57u)).x);
       return mix(mix(a, b, w.x), mix(d, e, w.x), w.y) / 4294967296.0;
     }
+    ${REELS_GLSL}
     vec2 inDisc(uint bits, float radius) {       // a random offset inside a disc
       float a = float(bits & 0xffffu) / 65535.0 * 6.2831853;
       return sqrt(float(bits >> 16u) / 65535.0) * radius * vec2(cos(a), sin(a));
@@ -175,7 +216,14 @@ const Render = (() => {
       vec2 down = vec2(gl_FragCoord.x, float(uSize.y) - gl_FragCoord.y) * uScale + uOffset;
       ivec2 was = ivec2(floor(vec2(down.x, float(uSize.y) - down.y)));   // where this bit of the surface was on screen a step ago
       bool fresh = any(lessThan(was, ivec2(0))) || any(greaterThanEqual(was, uSize));   // it has only just come into view
-      if (u < uReseed || fresh) {
+      // A reel here? Then this is where it is moshed in: its grains are seeded
+      // in its colours but far less often than usual (as if the frames that
+      // should refresh it were lost), and in between they are stolen from
+      // further away and mostly from one side, so the reel is dragged and
+      // smeared through the static by the static's own churn.
+      vec4 reel = reelAt(gl_FragCoord.xy, uTime);
+      float reseed = uReseed < 0.5 ? uReseed * (1.0 - 0.7 * reel.a) : uReseed;
+      if (u < reseed || fresh) {
         vec2 q = gl_FragCoord.xy + inDisc(h.y, uSmear);   // smeared, so nothing has an edge
         ivec2 cell = ivec2(floor((uCam + vec2(q.x, float(uSize.y) - q.y)) / uCellPx));
         cell = ((cell % uGrid) + uGrid) % uGrid;          // the surface wraps round
@@ -223,9 +271,16 @@ const Render = (() => {
         // from the colour, through pastels, to white; heat pushes every grain lighter
         float pale = float[8](0.0, 0.0, 0.0, 0.18, 0.18, 0.42, 0.68, 0.94)[(h.z >> 2u) & 7u];
         pale += (1.0 - pale) * 0.55 * seed.a;
+        // the reel's own colour, with far fewer of its grains paled, so it reads
+        vec4 here = reelAt(q, uTime);
+        seed.rgb = mix(seed.rgb, here.rgb, here.a);
+        pale *= 1.0 - 0.75 * here.a;
         colour = vec4(mix(seed.rgb, vec3(1.0), pale), 1.0);
-      } else if (u < uReseed + uSteal) {
-        ivec2 from = clamp(was + ivec2(round(inDisc(h.y, uStealRadius))), ivec2(0), uSize - 1);
+      } else if (u < reseed + uSteal + 0.35 * reel.a) {
+        // which way the reel is being dragged here: a slow, smooth drift
+        vec2 g = (gl_FragCoord.xy + uDrift) / (uUnitPx * 3.0);
+        vec2 drag = vec2(sin(g.y * 0.9 + uTime * 0.5) + sin(g.x * 0.5 - uTime * 0.35), cos(g.x * 0.8 + uTime * 0.45) + sin(g.y * 0.4 + uTime * 0.3));
+        ivec2 from = clamp(was + ivec2(round(inDisc(h.y, uStealRadius * (1.0 + 1.5 * reel.a)) + drag * uStealRadius * 1.6 * reel.a)), ivec2(0), uSize - 1);
         colour = texelFetch(uPrev, from, 0);
       } else {
         colour = texelFetch(uPrev, was, 0);
@@ -280,6 +335,7 @@ const Render = (() => {
     uniform vec4 uBloomAt[${BLOOMS}];        // where each comes out (buffer px); when it began (seconds); its kind: 0 a pour, 1 oil
     uniform vec4 uBloomIs[${BLOOMS}];        // how far it reaches (spacings); its gradient's row; how long it lasts (seconds)
     ${WATER}
+    ${REELS_GLSL}
     in vec2 vLocal, vTurn;
     in float vLayer, vEdge, vGlow, vSeed;
     out vec4 colour;
@@ -464,6 +520,15 @@ const Render = (() => {
         float gleam = mix(0.18 + 1.5 * lit * lit + 1.2 * glimmer(water.x) + 0.7 * twinkle,
                           0.1 + 0.9 * (smoothstep(0.62, 0.95, lit) + 1.1 * glimmer(water.x)), oily);
         pale += (1.0 - pale) * clamp(on * smoothstep(0.5, 0.86, lightness) * gleam, 0.0, 1.0);
+      }
+      // A reel here? The snowflake's own grains take its colours: partly the
+      // colour at this very grain, mostly the one colour at the snowflake's
+      // middle, so that on the rock the reel breaks up into snowflakes.
+      if (uReelN > 0) {
+        vec2 middle = gl_FragCoord.xy - girth * uUnitPx * vec2(vLocal.x * vTurn.x - vLocal.y * vTurn.y, -(vLocal.x * vTurn.y + vLocal.y * vTurn.x));
+        vec4 reel = reelAt(mix(gl_FragCoord.xy, middle, 0.65), uTime);
+        body = mix(body, reel.rgb, reel.a);
+        pale *= 1.0 - 0.6 * reel.a;
       }
       colour = vec4(mix(body, vec3(1.0), pale), 1.0);
     }`;
@@ -715,11 +780,25 @@ const Render = (() => {
     },
   };
 
+  // The reels that are in, for both shaders (filled in by features/mosh.js).
+  const reels = {
+    WAVES: REEL_WAVES, tex: null, n: 0,
+    patches: new Float32Array(REEL_WAVES * 4), tiles: new Float32Array(REEL_WAVES * 4), fronts: new Float32Array(REEL_WAVES * 4),
+    // hand them to the program whose uniforms are u, with the picture of reels on texture unit 4
+    give(gl, u) {
+      if (!this.tex) { gl.uniform1i(u.uReelN, 0); return; }
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(u.uReels, 4); gl.uniform1i(u.uReelN, this.n);
+      if (this.n) { gl.uniform4fv(u.uStamp, this.patches); gl.uniform4fv(u.uTile, this.tiles); gl.uniform4fv(u.uWave, this.fronts); }
+    },
+  };
+
   // What features draw with. (ctx.kit)
   const kit = {
     GLSL, FULLSCREEN, FLAKE_VERT, QUAD_FLOATS, LEVEL, FLAKE_SIZE, SOFT, BLUR, RGB, DEEP,
     program: (vert, frag) => program(R.gl, vert, frag),
-    quads, grains, blend, fullscreen, blooms,
+    quads, grains, blend, fullscreen, blooms, reels,
   };
 
   // What features are handed: the state of the picture this frame. One
@@ -1189,6 +1268,7 @@ const Render = (() => {
       gl.uniform1f(u.uTime, seconds); gl.uniform1f(u.uUnitPx, R.unit * R.dpr);
       gl.uniform2f(u.uDrift, R.camPx[0], -R.camPx[1]);
       gl.uniform1i(u.uBlooms, blooms.going);
+      reels.give(gl, u);
       if (blooms.going) { gl.uniform4fv(u.uBloomAt, blooms.at); gl.uniform4fv(u.uBloomIs, blooms.is); }
       gl.uniform1ui(u.uFrame, R.frame++);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1286,6 +1366,7 @@ const Render = (() => {
       gl.uniform1f(u.uUnitPx, R.unit * R.dpr);
       const going = blooms.pack(c);
       gl.uniform1i(u.uBlooms, going);
+      reels.give(gl, u);
       if (going) { gl.uniform4fv(u.uBloomAt, blooms.at); gl.uniform4fv(u.uBloomIs, blooms.is); }
       gl.bindVertexArray(R.quadVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.quadBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, R.quads.subarray(0, verts * 10), gl.DYNAMIC_DRAW);
