@@ -179,8 +179,7 @@
       balloons pressed together, the words fighting for room. In the sky,
       so that it can be read, the letters keep their drawn shapes and the
       gaps between them stay open and dark (SKYPOEM.look), and it is set
-      plainly (SKYLINES): every letter one size, the words tight with no
-      more room between them than between letters, each line standing in
+      plainly (SKYLINES): every letter one size, each line standing in
       the middle; only the name it ends on, PREMIUM / PROPAGANDA, is
       larger. The sky that
       shows, from the top of the screen down to the planet's edge, is the
@@ -828,11 +827,9 @@ const SKYPOEM = { in: 1.6, hold: 6, out: 1.2, gap: 0.6,     // 27 — a whole st
                   look: { grow: 0.006,                      // to be read at this size and against a light sky, the letters keep their drawn shapes here: their edges hardly bow,
                           wave: 0.3, fuzz: 0.25, shared: 0.3,       //   so the cuts in them and the gaps between them stay open and dark; the wave and grain on them are slight (the border's crackle is the shader's),
                           even: 740,                        //   every letter is one size on every line: a line is not stretched to fill the width but stands in the middle (the sky is this many grid units across; a letter is 60),
-                          fight: 0.2,                       //   so the words hardly push each other,
-                          word: 5,                          //   and they are tight: no more room between two words than between two letters,
+                          word: 24,                         //   with clear room between two words on a line (grid units; letters stand 5 apart, and a letter is 60 wide),
                           seams: 2.2 },                     //   and where two letters do meet, the black line between is heavier than on the typeface page
-                  pixels: 170000,                           // the most pixels it is worked out at; a bigger stanza than that is drawn coarser
-                  settle: 5, redraw: 3 };                   // its words' places are worked out every this many frames; it is drawn afresh every this many
+                  pixels: 120000 };                         // the most pixels a stanza is worked out at; a bigger one than that is drawn coarser
 // The poem as it is set in the sky, a stanza to a sentence: one size throughout, but for the name it ends on.
 // The number beside a line is its size against the rest; 0 = as large as fills the width.
 const SKYLINES = [
@@ -1678,51 +1675,65 @@ void main() {
 }`;
 
 /* --------------------------------------------------------------------- setup */
-// 27 — the poem in the sky: worked out and drawn by poem.js, handed to the last pass as a picture.
-let skyText = null, skyTex = null;
+// 27 — the stanzas in the sky. Each is worked out and drawn by poem.js once, ahead of its turn and a step a
+// frame so that no one frame carries it all, and kept as a picture for the last pass. Nothing of it is worked
+// out again while it is up: what moves in it then (its coming and going, its border's crackle) is the shader's.
+let skyPics = [], skyWork = null, skySize = '';
+function skyReady(index, wide) {                  // whether stanza `index` has its picture yet; if not, one more step of making it
+  if (skyPics[index]) return true;
+  if (!skyWork || skyWork.index !== index) skyWork = { index, step: 0, B: null };
+  const w = skyWork;
+  if (w.step === 0)
+    w.B = POEMS.setup(document.createElement('canvas'), [SKYLINES[index]], index * 40, wide, Math.min(1.25, Math.sqrt(SKYPOEM.pixels / (wide * wide * 0.5))), 'cut', true, 0, 1, SKYPOEM.look);
+  else if (w.step === 1) POEMS.field(w.B, POEMS.layout(w.B, 0));
+  else {
+    POEMS.draw(w.B, 3.7 * index);
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w.B.W, w.B.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(w.B.img.data.buffer));
+    gl.activeTexture(gl.TEXTURE0);
+    skyPics[index] = { tex, W: w.B.W, H: w.B.H, pad: w.B.pad, unit: w.B.unit };
+    skyWork = null;
+    return true;
+  }
+  w.step++;
+  return false;
+}
 function skyPoem(t, globe) {
-  const since = t - T_POEM;
+  const since = t - T_POEM, count = SKYLINES.length;
+  // the glass: the sky that shows, from near the top of the screen down to the top of the planet
+  const x0 = Math.round(W * SKYPOEM.edge), top = HGT - Math.round(HGT * SKYPOEM.top), floor = HGT * SKYPOEM.floor;
+  const wide = W - 2 * x0, high = Math.max(40, top - Math.max(floor, globe[1] + globe[2]));
+  if (skySize !== W + 'x' + HGT) {                // a new size of screen: the pictures are made again
+    for (const pic of skyPics) if (pic) gl.deleteTexture(pic.tex);
+    skyPics = []; skyWork = null; skySize = W + 'x' + HGT;
+  }
   let on = 0;
-  if (since >= 0) {
+  if (since >= -3) {                              // the first is made a little before its time
     // whose turn it is: each stanza comes, stays, goes, and the next follows; after the last, the first again
-    const turn = Math.floor(since / SKYSPAN), index = turn % SKYLINES.length, at = since - turn * SKYSPAN;
-    on = at < SKYPOEM.in ? at / SKYPOEM.in : at < SKYPOEM.in + SKYPOEM.hold ? 1 : Math.max(0, 1 - (at - SKYPOEM.in - SKYPOEM.hold) / SKYPOEM.out);
-    // the glass: the sky that shows, from near the top of the screen down to the top of the planet
-    const x0 = Math.round(W * SKYPOEM.edge), top = HGT - Math.round(HGT * SKYPOEM.top), floor = HGT * SKYPOEM.floor;
-    const wide = W - 2 * x0, high = Math.max(40, top - Math.max(floor, globe[1] + globe[2]));
-    if (!skyText || skyText.W !== W || skyText.H !== HGT || skyText.index !== index) {
-      skyText = { W, H: HGT, index, n: 0, B: POEMS.setup(skyText ? skyText.B.c : document.createElement('canvas'), [SKYLINES[index]], index * 40,
-                                                         wide, Math.min(1.5, Math.sqrt(SKYPOEM.pixels / (wide * wide * 0.5))), 'cut', false, 0, 1, SKYPOEM.look) };
-    }
-    if (on > 0) {
-      const { B } = skyText;
-      if (skyText.n % SKYPOEM.settle === 0) POEMS.field(B, POEMS.layout(B, t));
-      if (skyText.n % SKYPOEM.redraw === 0) {
-        POEMS.draw(B, t);
-        gl.activeTexture(gl.TEXTURE3);
-        if (!skyTex) {
-          skyTex = gl.createTexture();
-          gl.bindTexture(gl.TEXTURE_2D, skyTex);
-          for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
-          for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
-        }
-        gl.bindTexture(gl.TEXTURE_2D, skyTex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, B.W, B.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(B.img.data.buffer));
-        gl.activeTexture(gl.TEXTURE0);
-      }
-      skyText.n++;
+    const turn = Math.max(0, Math.floor(since / SKYSPAN)), index = turn % count, at = since - turn * SKYSPAN;
+    if (skyReady(index, wide) && since >= 0) {
+      on = at < SKYPOEM.in ? at / SKYPOEM.in : at < SKYPOEM.in + SKYPOEM.hold ? 1 : Math.max(0, 1 - (at - SKYPOEM.in - SKYPOEM.hold) / SKYPOEM.out);
+      if (at > SKYPOEM.in) skyReady((index + 1) % count, wide);          // the next is made while this one is up
+      const pic = skyPics[index];
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, pic.tex);
+      gl.activeTexture(gl.TEXTURE0);
       // the stanza keeps its own shape on the glass, at the size asked, or smaller if it would stand too tall for the sky
-      let halfW = SKYPOEM.wide, halfH = halfW * (B.H / B.W) * (wide / high);
+      let halfW = SKYPOEM.wide, halfH = halfW * (pic.H / pic.W) * (wide / high);
       if (halfH > 0.8) { halfW *= 0.8 / halfH; halfH = 0.8; }
       gl.uniform4f(SHOW.uPoemBox, x0, W - x0, top, floor);
       gl.uniform4f(SHOW.uPoemAt, 0, SKYPOEM.mid, halfW, halfH);
       gl.uniform1f(SHOW.uPoemTime, t);
-      const { reach, height, step } = SKYPOEM.crackle, hw = B.W / 2, hh = B.H / 2;        // the crackle's sizes, against the picture's
-      gl.uniform4f(SHOW.uPoemRim, 1 - B.pad / hw, 1 - B.pad / hh, reach * B.unit / hw, reach * B.unit / hh);
-      gl.uniform4f(SHOW.uPoemZap, height * B.unit / hw, height * B.unit / hh, hw / (step * B.unit), hh / (step * B.unit));
+      const { reach, height, step } = SKYPOEM.crackle, hw = pic.W / 2, hh = pic.H / 2;      // the crackle's sizes, against the picture's
+      gl.uniform4f(SHOW.uPoemRim, 1 - pic.pad / hw, 1 - pic.pad / hh, reach * pic.unit / hw, reach * pic.unit / hh);
+      gl.uniform4f(SHOW.uPoemZap, height * pic.unit / hw, height * pic.unit / hh, hw / (step * pic.unit), hh / (step * pic.unit));
     }
   }
-  gl.uniform1f(SHOW.uPoemOn, skyTex ? on : 0);
+  gl.uniform1f(SHOW.uPoemOn, on);
   gl.uniform1i(SHOW.uPoem, 3);
 }
 

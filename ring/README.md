@@ -292,8 +292,10 @@ set in: white on plain black.
   `POEMS.setup`), and set plainly from its own lines (`SKYLINES`): every
   letter one size, words tight, lines standing in the middle, only PREMIUM /
   PROPAGANDA larger
-  (`SKYPOEM` in `index.html`). `skyPoem()` has `poem.js` draw the stanza and
-  hands it to the last pass as a picture; `poemAt()` in the shader treats the
+  (`SKYPOEM` in `index.html`). `skyPoem()` has `poem.js` work each stanza out
+  and draw it once, ahead of its turn and a step a frame, and keeps it as a
+  picture for the last pass (nothing of it is worked out again while it is up,
+  so it costs the animation no frames); `poemAt()` in the shader treats the
   sky that shows, from the top of the screen to the planet's edge, as a tube's
   glass, and places the stanza on part of it (`SKYPOEM.wide`, `mid`) at its own
   shape, so it is pulled by the glass without filling it: largest near the
