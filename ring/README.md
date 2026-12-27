@@ -284,10 +284,13 @@ set in: white on plain black.
   above that stand over one come down into the room it leaves, and that whole
   line shifts sideways so they sit exactly over it. Which letters those are is
   settled once, with nothing pushing, so nothing jumps as the words fight.
-- In the animation (step 27) the whole poem fills the sky behind the runner,
-  typed in a letter at a time (`SKYPOEM.rate`), in two columns on a wide sky (`SKYPOEM` in `index.html`): `skyPoem()`
-  has `poem.js` draw it and hands it to the last pass as a picture; `poemAt()` in the shader
-  maps it onto the sky from the top of the screen to the planet's edge, bulged
-  like a tube's glass. Letters are white, with a shadow on the sky, and black
+- In the animation (step 27) the poem is in the sky behind the runner, a
+  stanza at a time: typed in a letter at a time, held, gone, then the next
+  (`SKYPOEM` in `index.html`). `skyPoem()` has `poem.js` draw the stanza and
+  hands it to the last pass as a picture; `poemAt()` in the shader treats the
+  sky that shows, from the top of the screen to the planet's edge, as a tube's
+  glass, and places the stanza on part of it (`SKYPOEM.wide`, `mid`) at its own
+  shape, so it is pulled by the glass without filling it: largest near the
+  middle, drawn in and bent toward the edges. Letters are white, with a shadow on the sky, and black
   behind a television or a phone. The runner turns to static and goes thin as
   it arrives (`FUZZ.ghost`).
