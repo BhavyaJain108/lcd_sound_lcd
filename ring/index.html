@@ -176,7 +176,9 @@
       words are set small, and the letters above them come down into the
       room they leave. It is set in the poem's own typeface
       (type.js, poem.js; type.html shows it alone): letters swollen like
-      balloons pressed together, the words fighting for room. The sky that
+      balloons pressed together, the words fighting for room. In the sky,
+      so that it can be read, the letters keep their drawn shapes and the
+      gaps between them stay open and dark (SKYPOEM.look). The sky that
       shows, from the top of the screen down to the planet's edge, is the
       glass of an old tube television. The stanza keeps its own shape and
       takes only part of it, but the glass pulls on it all the same: it is
@@ -810,7 +812,7 @@ const FUZZ = { every: 14,                    // seconds from liquid to fuzzy and
 const SKYPOEM = { in: 1.6, hold: 6, out: 1.2, gap: 0.6,     // 27 — a whole stanza comes through grain by grain over this long, as everything here does, stays this long, goes the same way over this long, and the sky is clear this long before the next: seconds
                   edge: 0.015, top: 0.02,                   // the glass is the sky that shows, but for this share of the screen at the sides and the top,
                   floor: 0.28,                              // and where there is no planet under it, down to this far up the screen
-                  wide: 0.62,                               // the stanza does not fill the glass: this is its half-width on it (1 = the whole sky's; the swollen middle shows it wider)
+                  wide: 0.78,                               // the stanza does not fill the glass: this is its half-width on it (1 = the whole sky's; the swollen middle shows it wider)
                   mid: -0.14,                               // where its middle sits on the glass, up (-) or down (+) from the sky's middle, in half-heights
                   bulge: 0.6,                               // the tube's glass: 1 = flat; less = the middle swollen, and everything pulled in harder the nearer the edges it is
                   crackle: { reach: 24,                     // the stanza's outer border crackles, and only that: this far in from its edge is caught up in it, grid units (inside that the text is steady)
@@ -819,8 +821,12 @@ const SKYPOEM = { in: 1.6, hold: 6, out: 1.2, gap: 0.6,     // 27 — a whole st
                              flicker: 16,                   //   re-struck this many times a second on top of its slower swell,
                              bolt: [0.16, 2.3] },           //   and at each strike this share of its points leap this many times further
                   shadow: [5, 0.88],                        // how far the letters' shadow falls on the sky, px, and how dark it is
-                  seams: 2.2,                               // the black lines between letters and words, against the typeface page's: heavier, to read at this size
-                  pixels: 110000,                           // the most pixels it is worked out at; a bigger stanza than that is drawn coarser
+                  look: { grow: 0.006,                      // to be read at this size and against a light sky, the letters keep their drawn shapes here: their edges hardly bow,
+                          wave: 0.3, fuzz: 0.25, shared: 0.3,       //   so the cuts in them and the gaps between them stay open and dark; the wave and grain on them are slight (the border's crackle is the shader's),
+                          fight: 0.45,                      //   the words push each other less,
+                          small: 0.7,                       //   the common words are not set so small,
+                          seams: 2.2 },                     //   and where two letters do meet, the black line between is heavier than on the typeface page
+                  pixels: 170000,                           // the most pixels it is worked out at; a bigger stanza than that is drawn coarser
                   settle: 5, redraw: 3 };                   // its words' places are worked out every this many frames; it is drawn afresh every this many
 const SKYSPAN = SKYPOEM.in + SKYPOEM.hold + SKYPOEM.out + SKYPOEM.gap;                                     // a stanza's whole turn, seconds
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
@@ -1673,8 +1679,7 @@ function skyPoem(t, globe) {
     const wide = W - 2 * x0, high = Math.max(40, top - Math.max(floor, globe[1] + globe[2]));
     if (!skyText || skyText.W !== W || skyText.H !== HGT || skyText.index !== index) {
       skyText = { W, H: HGT, index, n: 0, B: POEMS.setup(skyText ? skyText.B.c : document.createElement('canvas'), [POEMS.POEM[index]], index * 40,
-                                                         wide, Math.min(1.5, Math.sqrt(SKYPOEM.pixels / (wide * wide * 0.5))), 'cut', false) };
-      skyText.B.seams = SKYPOEM.seams;
+                                                         wide, Math.min(1.5, Math.sqrt(SKYPOEM.pixels / (wide * wide * 0.5))), 'cut', false, 0, 1, SKYPOEM.look) };
     }
     if (on > 0) {
       const { B } = skyText;

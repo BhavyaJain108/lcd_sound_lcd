@@ -7,7 +7,11 @@
       canvas px to a CSS px, and returns the block B that the others work on
       (calm: true = nothing moves; height, if given, is how tall the whole
       is to stand, CSS px: its lines are stretched to it; columns: how many
-      side by side, 1 if not given).
+      side by side, 1 if not given; look: how it is set where that differs
+      from the page: grow (how much longer its edges bow: SWELL.grow), wave,
+      fuzz and fight (how much of the wave, the grainy border and the words'
+      pushing: 1 = as the page), shared (WAVE.shared), small (BLOCK.small),
+      seams (how many times heavier the black lines)).
   POEMS.layout(B, time)   where every letter stands at `time` seconds
   POEMS.field(B, glyphs)  works the stanza out for those places
   POEMS.draw(B, time)     draws it on the canvas and into B.img: white,
@@ -87,13 +91,18 @@ const POEMS = (() => {
     const beat = 0.5 + 0.5 * Math.sin(Math.PI * 2 * (time * rate + chance(seed, k, 5)));
     return Math.max(-WAVE.most, Math.min(WAVE.most, h)) * (WAVE.low + (1 - WAVE.low) * beat);
   }
-  let most = 0.5;                                   // rise over span of an arc `grow` longer than its chord (half-angle a: a / sin a = 1 + grow)
-  { let lo = 1e-3, hi = Math.PI / 2 - 1e-3;
-    for (let i = 0; i < 40; i++) { const a = (lo + hi) / 2; if (a / Math.sin(a) < 1 + SWELL.grow) lo = a; else hi = a; }
-    most = Math.tan(lo / 2) / 2; }
+  // rise over span of an arc `grow` longer than its chord (half-angle a: a / sin a = 1 + grow)
+  const riseOf = grow => {
+    let lo = 1e-3, hi = Math.PI / 2 - 1e-3;
+    for (let i = 0; i < 40; i++) { const a = (lo + hi) / 2; if (a / Math.sin(a) < 1 + grow) lo = a; else hi = a; }
+    return Math.tan(lo / 2) / 2;
+  };
+  const most = riseOf(SWELL.grow);
   // What does not change from one drawing to the next: the block's size, and the arrays worked in.
   // `stanzas` are set one under another, or in `cols` columns side by side.
-  function setup(c, stanzas, firstWord, full, scale, shape, calm, high, cols) {
+  // `look` may ask for the block set differently from the page's own way: { grow, wave, fuzz, shared, fight, small, seams },
+  // each in place of or against the setting of that name (see the header).
+  function setup(c, stanzas, firstWord, full, scale, shape, calm, high, cols, look = {}) {
     cols = Math.max(1, Math.min(cols || 1, stanzas.length));
     let count = firstWord;
     const word = text => {
@@ -103,7 +112,7 @@ const POEMS = (() => {
     const read = ([text, tall], first) => {
       const cells = text.split(/\s+/).map(token => {
         const small = token[0] === '~', rows = (small ? token.slice(1) : token).split('/').map(word);
-        const size = rows.length > 1 ? 1 / rows.length : small ? BLOCK.small : 1;
+        const size = rows.length > 1 ? 1 / rows.length : small ? (look.small ?? BLOCK.small) : 1;
         return { rows, small: small && rows.length === 1, wide: Math.max(...rows.map(r => r.wide)) * size };
       });
       return { cells, tall, first, wide: cells.reduce((a, cell) => a + cell.wide, 0) + BLOCK.word * (cells.length - 1) };
@@ -135,7 +144,7 @@ const POEMS = (() => {
     }
     const W = cols * colPx + (cols - 1) * between + 2 * pad, H = Math.round(tallest) + 2 * pad, N = W * H;
     c.width = W; c.height = H; c.style.width = W / scale + 'px'; c.style.height = H / scale + 'px';
-    const B = { c, scale, shape, calm, words: count - firstWord, cx: c.getContext('2d', { willReadFrequently: true }), W, H, N, unit, pad, columns, gap, colPx, between, out: SWELL.out * unit,
+    const B = { c, scale, shape, calm, look, rise: look.grow != null ? riseOf(look.grow) : most, words: count - firstWord, cx: c.getContext('2d', { willReadFrequently: true }), W, H, N, unit, pad, columns, gap, colPx, between, out: SWELL.out * unit,
               base: new Uint8Array(N), first: new Float32Array(N), which: new Int32Array(N), U: new Float32Array(N), V: new Float32Array(N),
               ridge: new Uint8Array(N), lower: new Int32Array(N), vx: new Int16Array(N), vy: new Int16Array(N),
               pair: new Int32Array(N), side: new Float32Array(N), along: new Float32Array(N), half: new Float32Array(N),
@@ -158,7 +167,7 @@ const POEMS = (() => {
         let sum = 0, weight = 0;
         for (const cell of line.cells) {
           cell.push = 0;
-          for (const w of cell.rows) { w.push = B.calm || decide ? 1 : push(w.id, time); cell.push = Math.max(cell.push, w.push); }
+          for (const w of cell.rows) { w.push = B.calm || decide ? 1 : Math.pow(push(w.id, time), B.look.fight ?? 1); cell.push = Math.max(cell.push, w.push); }
           sum += cell.push * cell.wide; weight += cell.wide;
         }
         line.push = Math.pow(sum / weight, FIGHT.lines) * line.plain;
@@ -219,6 +228,7 @@ const POEMS = (() => {
   // For every pixel: which edge's arc covers it, which meeting of two surfaces it is nearest, how far along
   // that and to which side.
   function field(B, glyphs) {
+    const most = B.rise;                          // how far this block's edges bow
     const { shape, cx, W, H, N, unit, base, first, which, U, V, ridge, lower, vx, vy, pair, side, along, half, span, mid, dir, of, R, K } = B;
     cx.clearRect(0, 0, W, H);
     cx.fillStyle = '#fff';
@@ -276,7 +286,7 @@ const POEMS = (() => {
       if (xx < W - 1) pull(i, i + 1, 1, 0);
       if (yy < H - 1) { pull(i, i + W, 0, 1); if (xx < W - 1) pull(i, i + W + 1, 1, 1); if (xx > 0) pull(i, i + W - 1, -1, 1); }
     }
-    const bold = B.seams || 1;                    // a block may ask for its black lines heavier (B.seams)
+    const bold = B.seams || B.look.seams || 1;                    // a block may ask for its black lines heavier (B.seams)
     const thin = Math.max(0.5, SWELL.seam[0] * bold * unit / 2 - 0.5), thick = Math.max(0.5, SWELL.seam[1] * bold * unit / 2 - 0.5);
     for (let yy = 0, i = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++, i++) {
       if (vx[i] === FAR || which[i] < 0) continue;
@@ -289,11 +299,11 @@ const POEMS = (() => {
   }
   function draw(B, time) {
     const { cx, W, H, unit, out, base, which, U, V, span, pair, side, along, half, img, R, K, x0, y0, x1, y1 } = B, d = img.data;
-    const st = WAVE.step * unit, tall = WAVE.height * unit, soft = 2 * unit, points = [], between = [];
-    const fuzz = WAVE.fuzz * unit, cell = Math.max(1, Math.round(B.scale)), flick = Math.floor(time * 30);
+    const st = WAVE.step * unit, tall = WAVE.height * unit * (B.look.wave ?? 1), soft = 2 * unit, points = [], between = [];
+    const fuzz = WAVE.fuzz * unit * (B.look.fuzz ?? 1), cell = Math.max(1, Math.round(B.scale)), flick = Math.floor(time * 30);
     for (let e = 0; e < span.length; e++) {         // the wave's points along each edge: free, and shared
       const n = Math.ceil(span[e] / st) + 2, p = new Float32Array(n), q = new Float32Array(n);
-      for (let k = 0; k < n; k++) { p[k] = wavePoint(k, time, e + 1) * tall; q[k] = wavePoint(k, time, e + 5001) * tall * WAVE.shared; }
+      for (let k = 0; k < n; k++) { p[k] = wavePoint(k, time, e + 1) * tall; q[k] = wavePoint(k, time, e + 5001) * tall * (B.look.shared ?? WAVE.shared); }
       points.push(p); between.push(q);
     }
     for (let y = 0, i = 0; y < H; y++) {

@@ -286,7 +286,10 @@ set in: white on plain black.
   settled once, with nothing pushing, so nothing jumps as the words fight.
 - In the animation (step 27) the poem is in the sky behind the runner, a
   stanza at a time: the whole of it comes through grain by grain, is held,
-  goes the same way, then the next
+  goes the same way, then the next. So that it reads at that size on a light
+  sky, it is set there with the letters at their drawn shapes, hardly swollen,
+  and the gaps between them open and dark (`SKYPOEM.look`, passed to
+  `POEMS.setup`)
   (`SKYPOEM` in `index.html`). `skyPoem()` has `poem.js` draw the stanza and
   hands it to the last pass as a picture; `poemAt()` in the shader treats the
   sky that shows, from the top of the screen to the planet's edge, as a tube's
