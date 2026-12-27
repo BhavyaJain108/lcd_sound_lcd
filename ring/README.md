@@ -314,3 +314,13 @@ set in: white on plain black.
   (`SKYPOEM.crackle.strikes`, `least`). `LAMP.spill` is how far a lit screen's
   glare reaches beyond it. The whole picture therefore swings with the lights,
   about 2.4 times a second at `LAMP.beam.rate` 1.2: see the note on flashing.
+- Step 29: the piece goes from the white straight into the run (`T_RUN =
+  T_BACK`; the figure swaps from the flag to its feet unseen in the white),
+  with the pole left standing. `poleSeen()` in the last pass keeps the pole
+  itself lit through the glow and the zoom into the shadow.
+- Step 30: three columns of light (`LAMP.beam.sides`), each its own brightness
+  (`LAMP.beam.shades`), so the three screens show three shades at once; the
+  rate is lowered to 0.8 turns a second so each screen still flares 2.4 times
+  a second. A screen's glass reflects the other lit screens (`LAMP.mirror`).
+  The sky poem grows the whole time it is there, faster and faster
+  (`SKYPOEM.grow`).

@@ -172,8 +172,8 @@
       so the sky shows through it, and the poem comes into the sky behind
       everything, a stanza at a time: the whole of it through at once,
       grain by grain, the way everything here comes and goes; held; gone
-      the same way, growing larger as it goes; then the next, round and
-      round. Its common
+      the same way; then the next, round and round. All the while it is
+      there it grows, faster and faster. Its common
       words are set small, and the letters above them come down into the
       room they leave. It is set in the poem's own typeface
       (type.js, poem.js; type.html shows it alone): letters swollen like
@@ -200,6 +200,17 @@
       furthest at its height and struck in step with the lights' turning.
       The words are made of the same static as the rest. A lit screen's
       light reaches further beyond it.
+
+  29. Out of the white, straight into the run. The flag is no longer left
+      in the breeze and climbed down from: behind the white the figure is
+      already on its feet, and as the white clears it is setting off. The
+      pole stays standing where it was. And through the glow and the zoom
+      into the shadow (13) the pole itself stays, lit like its shadow.
+
+  30. Three lights. Three columns of light go round the ring at once, one
+      to each television, and each its own brightness, so at any moment
+      the three screens show three shades, not all white or all black.
+      The glass of a screen shows the other lit screens reflected in it.
 
   Space / right arrow / Enter: skip the opening.   R: replay.   ?loop  loops.
   ?t=<seconds>  freezes a frame.   A tap does nothing.   ?screens  shows the
@@ -249,11 +260,9 @@ const WAVE      = 1.3;                       // 12: the rapid ripple
 // the rest follows from when the last head is caught, which the drawing decides (see schedule)
 const GLOW      = 1.6;                       // 13: the shadow to white, everything else to black
 const BURST     = 1.1;                       //     the burst zoom into it
-const RETURN    = 5.0;                       // 14: the scene coming slowly back out of the white
-const BREEZE    = 1.6;                       // 15: the flag in the breeze, once it is back, before the figure gets off
-const OFF       = 1.6;                       //     getting off: down the way it went up, and let go
+const RETURN    = 3.0;                       // 14: the scene coming back out of the white, the figure already running
 const RINGS_IN  = 3.0;                       // 25: the phones and televisions come out of the air round the running figure's head
-let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_GLOW, T_BURST, T_BACK, T_OFF, T_RUN, T_RINGS, T_ON, T_POEM, T_DONE, TRACK;
+let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_GLOW, T_BURST, T_BACK, T_RUN, T_RINGS, T_ON, T_POEM, T_DONE, TRACK;
 function schedule(lastHead) {
   T_DESC  = lastHead + 0.3;
   T_UNIFY = T_DESC + DESCEND;                // one figure again; from here it has limbs
@@ -265,8 +274,7 @@ function schedule(lastHead) {
   T_GLOW  = T_WAVE + WAVE + 1.4;
   T_BURST = T_GLOW + GLOW + 0.6;
   T_BACK  = T_BURST + BURST + 0.9;
-  T_OFF   = T_BACK + RETURN + BREEZE;
-  T_RUN   = T_OFF + OFF;                     // 15: on its feet, let go: it turns and runs
+  T_RUN   = T_BACK;                          // 15: behind the white it has come down off the flag: as the white clears it is already setting off
   T_RINGS = T_RUN + 8.0;                     // 25: once the camera has it in the middle, the phones and televisions gather round its head,
   T_ON    = T_RINGS + RINGS_IN + 1.2;        //     and then they come on
   T_POEM  = T_ON + LAMP.rise + FUZZ.wait;    // 27: the poem comes into the sky
@@ -276,7 +284,7 @@ function schedule(lastHead) {
     [T_UNIFY, 'column'], [T_ARMS, 'column'], [T_ARMS + ARMS, 'stand'], [T_GRAB, 'stand'],
     [T_GRAB + 0.55, 'grab'], [T_KICK, 'reach'], [T_KICK + 0.42, 'kick', 'in'], [T_KICK + 0.87, 'flagV', 'out'],
     [T_KICK + 1.12, 'flagV'], [T_KICK + 1.62, 'flag'],
-    [T_OFF, 'flag'], [T_OFF + 0.6, 'kick', 'in'], [T_OFF + 1.1, 'reach', 'out'], [T_RUN, 'stand']
+    [T_RUN - 0.05, 'flag'], [T_RUN, 'stand']                        // off the flag and onto its feet in the white, unseen
   ];
 }
 
@@ -549,7 +557,7 @@ function rigJoints(t) {
     // and the swing runs on through the hips and knees to the feet. A faint
     // slow flutter stays once the rapid waves are done.
     // A breeze stays once the rapid waves are done: gentle, constant, never quite repeating.
-    const calm = 1 - smooth(phase(t, T_OFF - 0.9, 0.9));          // 15 — it stills itself before getting off
+    const calm = 1;
     const fast = wt < WAVE ? Math.sin(Math.PI * wt / WAVE) : 0, slow = 0.24 * smooth(clamp01(wt / WAVE)) * calm;
     const wave = lag => fast * Math.sin(Math.PI * 2 * 3.1 * wt - lag)
       + slow * (Math.sin(Math.PI * 2 * 0.62 * wt - lag) + 0.45 * Math.sin(Math.PI * 2 * 1.07 * wt - 1.6 * lag + 0.8));
@@ -749,20 +757,22 @@ const LAMP = { soft: 420 * 420,              // keeps a lamp's light from runnin
                                              // screens: darkest when the screens blaze, back to full day when the lights are
                                              // round the open front and no screen has any to show
                edge: 9,                      // how sharp the shadows they throw are (the sun's is 14)
+               mirror: 2.4,                  // 30 — how strongly a screen's glass shows the other lit screens reflected in it
                glare: 4.0,                   // how strongly a lit face's light spills over what is round it
                spill: 2.3,                   // 28 — and how far beyond the screen it reaches (1.5 = about a screen's width)
                tide: { back: 0.1,            // 28 — how much a screen with its back to us counts toward what we see of their light, against one facing us
-                       from: 0.24, to: 0.68, //      with three screens some light always shows: that sum only runs between about these, and is stretched to run from 0 to 1
+                       from: 0.14, to: 0.80, //      with three screens some light always shows: that sum only runs between about these, and is stretched to run from 0 to 1
                        most: 0.95 },         //      how much of their full dimming the world and sky take at its height (at its foot they take none: full day)
                gleam: [0.05, 0.50, 9],       // what of them shows on the figure's wet body: how much as soft light on the side
                                              // facing a screen, how much as that screen's reflection, and how tight the reflection is
                // 19 — the light goes round. The screens are windows onto one ring of screen round the figure, and
                // columns of light travel round that ring, one opposite the other: a face is bright only where a
                // column is behind it just then.
-               beam: { rate: 1.2,            // turns a second. With two opposite columns every screen flares twice a turn:
+               beam: { rate: 0.8,            // turns a second. With three columns every screen flares three times a turn (2.4 a second at 0.8):
                                              // see the note on flashing in README.md before going faster
                        calm: 0.15,           // ... and for a visitor whose device asks for less motion
-                       sides: 2,             // how many columns, spaced evenly round the ring (2 = one opposite the other)
+                       sides: 3,             // how many columns, spaced evenly round the ring: three, one for each television, so all three screens are lit at once
+                       shades: [1, 0.62, 0.3],   // 30 — and not all white: how bright each column is, so the three screens show three shades at any moment
                        lights: 1,            // each can be a short chain of columns: how many
                        gap: 0.60,            // ... and how far apart, radians of the ring
                        rest: 0.0,            // how bright a face is with no column behind it: black (1 = all lit all the time)
@@ -829,7 +839,7 @@ const SKYPOEM = { in: 1.6, hold: 6, out: 1.9, gap: 0.6,     // 27 — a whole st
                   edge: 0.015, top: 0.02,                   // the glass is the sky that shows, but for this share of the screen at the sides and the top,
                   floor: 0.28,                              // and where there is no planet under it, down to this far up the screen
                   wide: 0.78,                               // the stanza does not fill the glass: this is its half-width on it (1 = the whole sky's; the swollen middle shows it wider)
-                  swell: 0.55,                              // as it goes it grows: this much larger by the time the last of it has gone
+                  grow: [0.7, 1.8, 2.2],                    // it is growing the whole time it is there, faster and faster: its size as it comes, as the last of it goes, and how sharply it speeds up (1 = steadily)
                   mid: -0.14,                               // where its middle sits on the glass, up (-) or down (+) from the sky's middle, in half-heights
                   bulge: 0.8,                               // the tube's glass: 1 = flat; less = the middle swollen, and everything pulled in harder the nearer the edges it is
                   crackle: { reach: 30,                     // the stanza's outer border crackles, and only that: this far in from its edge is caught up in it, grid units (inside that the text is steady)
@@ -1347,6 +1357,7 @@ ${HASH}
 ${METAL}
 ${RIG_SDF}
 // 19 — how much of the travelling light is behind a point of a screen (or of its body): from the dark level up to 1
+const float SHADE[${LAMP.beam.shades.length}] = float[${LAMP.beam.shades.length}](${LAMP.beam.shades.map(v => v.toFixed(3)).join(', ')});     // 30 — each column's own brightness
 float beamAt(vec3 p) {
   vec3 st = uStage * (p - uStageAt);                   // 19 — where this point of the face is round the ring
   if (uScreens > 6.5) st.xz -= uRing.xz;               // (the ring of phones is round the head, not the feet)
@@ -1354,9 +1365,9 @@ float beamAt(vec3 p) {
   for (int k = 0; k < ${LAMP.beam.sides * LAMP.beam.lights}; k++) {     // every column, on every side of the ring
     float off = atan(st.x, st.z) - uBeam.x + uBeam.w * float(k % ${LAMP.beam.lights}) + ${(Math.PI * 2 / LAMP.beam.sides).toFixed(5)} * float(k / ${LAMP.beam.lights});
     off = atan(sin(off), cos(off));
-    lights += exp(-off * off / (uBeam.z * uBeam.z));
+    lights = max(lights, SHADE[(k / ${LAMP.beam.lights}) % ${LAMP.beam.shades.length}] * smoothstep(0.30, 0.66, exp(-off * off / (uBeam.z * uBeam.z))));   // a column has an edge: black outside it, not a long fade
   }
-  float beam = uBeam.y + (1.0 - uBeam.y) * smoothstep(0.30, 0.66, min(lights, 1.0));   // a column has an edge: black outside it, not a long fade
+  float beam = uBeam.y + (1.0 - uBeam.y) * lights;
   return beam;
 }
 void main() {
@@ -1431,6 +1442,7 @@ void main() {
     float seam = 0.5 + 0.5 * smoothstep(0.5 * uMap.z, 1.7 * uMap.z, seamC(p));
     float beam = beamAt(p);
     float tone = mix(clamp(0.34 + 1.6 * lum, 0.0, 1.0) * seam, beam * (0.84 + 0.16 * seam), uPower);
+    tone = clamp(tone + ${LAMP.mirror.toFixed(2)} * (lum - lum0), 0.0, 1.0);     // 30 — glass: the other lit screens show in it
     o = vec4(tone * a, 0.0, 0.0, a);
     return;
   }
@@ -1556,6 +1568,24 @@ bool onGlobe(vec2 pixel, out vec3 on) {
   return true;
 }
 
+// 13 — the pole itself as seen through a pixel: it stays, lit, while all else goes dark and through the zoom.
+float poleSeen(vec2 pixel) {
+  if (uPole.w <= 0.0) return 0.0;
+  vec3 ro, rd;
+  sight(pixel, ro, rd);
+  vec3 oc = ro - vec3(uPole.x, 160.0, 0.0);
+  float b = dot(oc, rd), h = b * b - dot(oc, oc) + 235.0 * 235.0;
+  if (h < 0.0) return 0.0;
+  float t = max(-b - sqrt(h), 0.0), end = sqrt(h) - b;
+  for (int i = 0; i < 28; i++) {
+    float d = pole(ro + rd * t);
+    if (d < 0.7) return 1.0;
+    t += d;
+    if (t > end) break;
+  }
+  return 0.0;
+}
+
 // 13 — the shadow of the pole and flag as seen through a pixel, just as it falls.
 float shadowAt(vec2 pixel) {
   vec3 on;
@@ -1638,7 +1668,7 @@ void main() {
   // 17 — a screen's face, not switched on: the static seen dimly through dark glass
   float face = uScreens > 0.5 && cov > 0.001 ? 1.0 - clamp((fig.g + fig.b) / cov, 0.0, 1.0) : 0.0;
   vec3 glass = vec3(0.015) + ${EARTH.dark.toFixed(2)} * pow(float(pcg3d(uvec3(uvec2(p), uFrame + 97u)).x) / 4294967296.0, 3.0);   // black, and fuzzy: specks of noise, new every frame
-  glass = mix(glass, vec3(1.0), uPower * min(1.0, 1.5 * lum));           // 18 — with the light behind it: full white
+  glass = mix(glass, vec3(1.0), uPower * min(1.0, 1.08 * lum));          // 18, 30 — with a light behind it: as bright as that light is, white, pale or dim
   // 22 — the body of a television or a phone: the planet's own static, a little darker than the ground
   // It buzzes, as if it were part of the air round it: mostly raw noise, new every frame, and here and there a pixel lets the world behind through.
   float prop = uScreens > 0.5 && cov > 0.001 ? clamp(fig.b / cov, 0.0, 1.0) : 0.0;
@@ -1684,13 +1714,19 @@ void main() {
   // 13 — the shadow glows to white as everything else goes to black. Then the burst:
   // it rushes at the viewer, smeared outward along the way, until it is all there is.
   if (uEnd.x > 0.0) {
-    float mark = 0.0;
+    float mark = 0.0, post = 0.0;                        // the shadow, and the pole that throws it
     if (uBurst.z > 1.001) {
-      for (int k = 0; k < 6; k++)
-        mark += shadowAt(uBurst.xy + (gl_FragCoord.xy - uBurst.xy) / (uBurst.z * (1.0 + 0.045 * float(k) * min(uBurst.z - 1.0, 1.0)))) / 6.0;
+      for (int k = 0; k < 6; k++) {
+        vec2 at = uBurst.xy + (gl_FragCoord.xy - uBurst.xy) / (uBurst.z * (1.0 + 0.045 * float(k) * min(uBurst.z - 1.0, 1.0)));
+        mark += shadowAt(at) / 6.0;
+        post += poleSeen(at) / 6.0;
+      }
       cov = 0.0;                                         // by now nothing else is left to see
-    } else if (inside > 0.0) mark = shadowAt(gl_FragCoord.xy);
-    col = mix(col * (1.0 - uEnd.x), vec3(1.0), mark * (1.0 - cov) * uEnd.x);
+    } else {
+      if (inside > 0.0) mark = shadowAt(gl_FragCoord.xy);
+      post = poleSeen(gl_FragCoord.xy);
+    }
+    col = mix(col * (1.0 - uEnd.x), vec3(1.0), max(mark * (1.0 - cov), post) * uEnd.x);
   }
   o = vec4(mix(col, vec3(1.0), uEnd.y), 1.0);
 }`;
@@ -1747,7 +1783,7 @@ function skyPoem(t, globe, tide, beam) {
       let halfW = SKYPOEM.wide, halfH = halfW * (pic.H / pic.W) * (wide / high);
       if (halfH > 0.8) { halfW *= 0.8 / halfH; halfH = 0.8; }
       gl.uniform4f(SHOW.uPoemBox, x0, W - x0, top, floor);
-      const going = clamp01((at - SKYPOEM.in - SKYPOEM.hold) / SKYPOEM.out), larger = 1 + SKYPOEM.swell * going * going;     // it grows as it dissolves away
+      const [small, big, sharp] = SKYPOEM.grow, larger = small + (big - small) * Math.pow(clamp01(at / (SKYPOEM.in + SKYPOEM.hold + SKYPOEM.out)), sharp);     // growing from the moment it comes, faster and faster
       gl.uniform4f(SHOW.uPoemAt, 0, SKYPOEM.mid, halfW * larger, halfH * larger);
       gl.uniform1f(SHOW.uPoemTime, t);
       const { reach, height, step } = SKYPOEM.crackle, hw = pic.W / 2, hh = pic.H / 2;      // the crackle's sizes, against the picture's
@@ -2215,7 +2251,7 @@ function render(t) {
     for (let n = 0; n < LAMP.beam.sides * LAMP.beam.lights; n++) {
       let off = at - beamAt + LAMP.beam.gap * (n % LAMP.beam.lights) + Math.PI * 2 / LAMP.beam.sides * Math.floor(n / LAMP.beam.lights);
       off = Math.atan2(Math.sin(off), Math.cos(off));
-      lights += Math.exp(-off * off / (LAMP.beam.wide * LAMP.beam.wide + 0.2));   // (a screen is wide: a wider bell)
+      lights = Math.max(lights, LAMP.beam.shades[Math.floor(n / LAMP.beam.lights) % LAMP.beam.shades.length] * Math.exp(-off * off / (LAMP.beam.wide * LAMP.beam.wide + 0.2)));   // (a screen is wide: a wider bell)
     }
     return Math.min(lights, 1);
   };
