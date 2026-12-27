@@ -1,38 +1,42 @@
 'use strict';
-// Datamoshing. Reels are cut into the picture and never shown straight: each
-// arrives in blocks, some of them out of place, and from then on its pixels
-// are not redrawn but DRAGGED, block by block, by whatever the world under it
-// is doing — the way a video codec smears one clip across the next when the
-// frame that should have replaced it is lost. Blooms spreading, the rock
-// reacting and the camera floating all pull the reel about; the world's own
-// changes of colour bleed into it; and it slowly wears away.
+// Datamoshing, in waves. A reel comes in over part of the picture the way a
+// wave runs up a beach and draws back: a soft, wavering front washes across
+// its patch, the reel shows through faintly behind it, and then the front
+// retreats the way it came and the reel goes with it. It is never shown
+// straight: it is seen as if through moving water, bent by slow swells, and
+// while it is there its pixels are DRAGGED by whatever the world under it is
+// doing (blooms spreading, the rock reacting, the camera floating), the way a
+// video codec smears one clip across the next. The world's own changes of
+// colour bleed into it. There are no blocks: the dragging is smooth.
 //
 // The reels are the tiles of reels.js (cut out of a screen recording of a grid
 // of reels by tools/extract_reels.py). Key X.
 //
 // How: last in the 'over' stage, the frame so far is copied into a texture
-// (this frame's and the last one's are kept, with their averages over
-// blocks). A buffer the size of the screen holds the moshed picture and how
-// much of it is left at each pixel. Each frame every block works out how the
-// world moved under it (from how its brightness changed and which way
-// brightness slopes), every pixel of the buffer is fetched from where that
-// says it was, and the buffer is laid over the world.
+// (this frame's and the last one's are kept, with their averages over small
+// areas). A buffer the size of the screen holds the moshed picture and how
+// much of it shows at each pixel. Each frame, every pixel works out how the
+// world moved under it (from how the brightness there changed and which way
+// brightness slopes), the buffer is fetched from where that says it was, the
+// reel is fed in a little behind the wave's front, and the buffer is laid
+// over the world.
 //
 // Tunables:
-//   BLOCK    the size of a block, CSS px
-//   GAIN     how much further the reel is dragged than the world really moved
-//   FLOW     a slow drift every block has of its own, px a frame, so a reel melts even over still water
-//   BLEED    how strongly the world's changes of colour bleed into the reel
-//   LINGER   seconds for a reel to wear away to about a third
-//   MIX      how much of the world a fresh reel hides, 0..1
-//   EVERY    seconds between one reel being cut in and the next, least and most
+//   PEAK     the most of the world a reel hides, at the height of its wave, 0..1
+//   WAVE     seconds one wave takes to come in and go out again, least and most
+//   EVERY    seconds between one wave going out and the next coming in, least and most
 //   SIZE     a reel's height as a share of the screen's, least and most
-//   ARRIVE   seconds its blocks take to arrive
-//   SCRAMBLE the share of its blocks that land from the wrong part of the reel, and how wrong (share of its size)
+//   BEND     how far the reel is bent out of shape, as a share of its size
+//   FEED     how quickly the reel shows through behind the front (share per frame)
+//   AREA     the size of the areas the world's motion is measured over, CSS px
+//   GAIN     how much further the reel is dragged than the world really moved
+//   FLOW     a slow drift of its own, px a frame, so a reel moves even over still water
+//   BLEED    how strongly the world's changes of colour bleed into the reel
+//   LINGER   seconds for what is left behind a wave to fade to about a third
 
 (() => {
-  const BLOCK = 16, GAIN = 5, FLOW = 0.6, BLEED = 1.6, LINGER = 14, MIX = 0.92;
-  const EVERY = [3, 7], SIZE = [0.55, 1.1], ARRIVE = 0.8, SCRAMBLE = [0.45, 0.14];
+  const PEAK = 0.5, WAVE = [9, 14], EVERY = [3, 8], SIZE = [0.5, 0.9], BEND = 0.07, FEED = 0.07;
+  const AREA = 16, GAIN = 4, FLOW = 0.5, BLEED = 1.2, LINGER = 3.5;
 
   let step = null, lay = null, copies = [], mosh = [], reels = null, ready = false;
   let w = 0, h = 0, cur = 0, at = 0, primed = false, unitPx = 0, keep = 1;
@@ -65,7 +69,7 @@
     for (const m of mosh) { gl.deleteTexture(m.tex); gl.deleteFramebuffer(m.fbo); }
     copies = [0, 1].map(() => texture(gl, gl.RGB8, gl.LINEAR_MIPMAP_LINEAR));
     mosh = [0, 1].map(() => {
-      const tex = texture(gl, gl.RGBA8, gl.NEAREST), fbo = gl.createFramebuffer();
+      const tex = texture(gl, gl.RGBA8, gl.LINEAR), fbo = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
       return { tex, fbo };
@@ -77,61 +81,66 @@
     id: 'mosh', name: 'Datamosh: reels dragged through the picture', stage: 'over', order: 90, key: 'x',
 
     init(ctx) {
-      const gl = ctx.gl, PCG = ctx.kit.GLSL.PCG;
+      const gl = ctx.gl;
       step = ctx.kit.program(ctx.kit.FULLSCREEN, `#version 300 es
     precision highp float; precision highp int;
     uniform sampler2D uNow, uPrev, uMosh, uReels;
     uniform ivec2 uSize;
     uniform vec2 uPan;          // how far the whole picture slid since the last frame, px
-    uniform float uTime, uKeep, uBlock, uFlow;
-    uniform vec4 uStamp;        // the reel being cut in: where on screen (x, y, width, height in px; width 0: none)
-    uniform vec4 uTile;         // and where it is in the picture of reels (corner and size)
-    uniform vec2 uArrive;       // the share of its blocks that had arrived by the last frame, and by this one
+    uniform float uTime, uKeep, uArea, uFlow;
+    uniform vec4 uStamp;        // the reel's patch on screen: x, y, width, height in px (width 0: none)
+    uniform vec4 uTile;         // where the reel is in the picture of reels (corner and size)
+    uniform vec4 uWave;         // which way the wave runs (x, y); how far up its patch the front is, -1.5 (out) .. 1.5 (right over); its own number
     out vec4 colour;
-    ${PCG}
     float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
     void main() {
-      vec2 f = gl_FragCoord.xy, size = vec2(uSize);
-      vec2 blk = floor(f / uBlock), mid = (blk + 0.5) * uBlock / size, one = uBlock / size;
-      float lod = log2(uBlock);
-      // how the world is moving under this block: its brightness changed by so much, and brightness slopes this way
-      float l = lum(textureLod(uNow, mid, lod).rgb), was = lum(textureLod(uPrev, mid, lod).rgb);
-      vec2 slope = 0.5 * vec2(lum(textureLod(uNow, mid + vec2(one.x, 0.0), lod).rgb) - lum(textureLod(uNow, mid - vec2(one.x, 0.0), lod).rgb),
-                              lum(textureLod(uNow, mid + vec2(0.0, one.y), lod).rgb) - lum(textureLod(uNow, mid - vec2(0.0, one.y), lod).rgb));
-      vec2 mv = clamp(-(l - was) * slope / (dot(slope, slope) + 0.006) * uBlock * ${GAIN.toFixed(1)}, -uBlock, uBlock);
-      // a slow drift of the block's own, and now and then a lurch
-      uvec3 hb = pcg(uvec3(uvec2(blk), uint(uTime * 1.5)));
-      mv += uFlow * vec2(sin(blk.y * 0.37 + uTime * 0.7) + sin(blk.x * 0.21 - uTime * 0.45), cos(blk.x * 0.31 + uTime * 0.6) + sin(blk.y * 0.17 + uTime * 0.5));
-      mv += uFlow * 6.0 * (vec2(hb.xy) / 4294967296.0 - 0.5) * step(0.94, float(hb.z) / 4294967296.0);
+      vec2 f = gl_FragCoord.xy, size = vec2(uSize), uv = f / size, one = uArea / size;
+      float lod = log2(uArea);
+      // how the world is moving here: its brightness changed by so much, and brightness slopes this way
+      float l = lum(textureLod(uNow, uv, lod).rgb), was = lum(textureLod(uPrev, uv, lod).rgb);
+      vec2 slope = 0.5 * vec2(lum(textureLod(uNow, uv + vec2(one.x, 0.0), lod).rgb) - lum(textureLod(uNow, uv - vec2(one.x, 0.0), lod).rgb),
+                              lum(textureLod(uNow, uv + vec2(0.0, one.y), lod).rgb) - lum(textureLod(uNow, uv - vec2(0.0, one.y), lod).rgb));
+      vec2 mv = clamp(-(l - was) * slope / (dot(slope, slope) + 0.006) * uArea * ${GAIN.toFixed(1)}, -uArea, uArea);
+      // and a slow, smooth drift of its own
+      vec2 g = f / uArea;
+      mv += uFlow * vec2(sin(g.y * 0.37 + uTime * 0.7) + sin(g.x * 0.21 - uTime * 0.45), cos(g.x * 0.31 + uTime * 0.6) + sin(g.y * 0.17 + uTime * 0.5));
       // fetch this pixel from where that says it was (and the whole picture may have slid)
-      vec4 m = texelFetch(uMosh, clamp(ivec2(f - mv - uPan), ivec2(0), uSize - 1), 0);
-      // the world's own changes bleed into it, and it wears away
-      vec3 change = textureLod(uNow, f / size, 3.0).rgb - textureLod(uPrev, f / size, 3.0).rgb;
+      vec4 m = texture(uMosh, (f - mv - uPan) / size);
+      // the world's own changes bleed into it, and what a wave left behind fades
+      vec3 change = textureLod(uNow, uv, 3.0).rgb - textureLod(uPrev, uv, 3.0).rgb;
       m.rgb = clamp(m.rgb + change * ${BLEED.toFixed(2)} * m.a, 0.0, 1.0);
-      m.a *= uKeep;
-      // a reel being cut in: block by block, and a share of the blocks from the wrong part of it
+      float left = m.a * uKeep;
+      // where nothing is left the buffer takes the world's own colour, so that what is dragged in from there is never dark
+      if (left < 0.012) m.rgb = textureLod(uNow, uv, 2.0).rgb;
+      // the wave
       if (uStamp.z > 0.0) {
-        vec2 t = (f - uStamp.xy) / uStamp.zw;
-        if (t.x > 0.0 && t.y > 0.0 && t.x < 1.0 && t.y < 1.0) {
-          uvec3 hs = pcg(uvec3(uvec2(blk), 77u));
-          float when = float(hs.x) / 4294967296.0;
-          if (when >= uArrive.x && when < uArrive.y) {
-            vec2 wrong = (vec2(hs.yz) / 4294967296.0 - 0.5) * ${(2 * SCRAMBLE[1]).toFixed(3)} * step(${(1 - SCRAMBLE[0]).toFixed(2)}, fract(when * 7.0));
-            vec2 src = clamp(t + wrong, 0.004, 0.996);
-            m = vec4(texture(uReels, uTile.xy + vec2(src.x, 1.0 - src.y) * uTile.zw).rgb, 1.0);
-          }
+        vec2 t = (f - uStamp.xy) / uStamp.zw;                       // 0..1 across the patch
+        if (t.x > -0.2 && t.y > -0.2 && t.x < 1.2 && t.y < 1.2) {
+          vec2 c = t * 2.0 - 1.0;
+          // how far up the beach this spot is, with a front that wavers along its length and with time
+          float along = dot(c, uWave.xy), across = dot(c, vec2(-uWave.y, uWave.x));
+          float up = along + 0.22 * sin(across * 3.1 + uTime * 0.9 + uWave.w) + 0.1 * sin(across * 7.3 - uTime * 1.6) + 0.06 * sin(along * 9.0 + uTime * 2.1);
+          float wet = 1.0 - smoothstep(uWave.z - 0.55, uWave.z, up);  // behind the front
+          // the patch has no edge: it thins away towards its sides, unevenly
+          float rim = length(c * vec2(1.0, 0.9)) + 0.12 * sin(atan(c.y, c.x) * 3.0 + uWave.w + uTime * 0.3);
+          float show = wet * (1.0 - smoothstep(0.55, 1.05, rim)) * ${PEAK.toFixed(2)};
+          // the reel, seen through moving water: bent by slow swells
+          vec2 bent = t + ${BEND.toFixed(3)} * vec2(sin(t.y * 5.3 + uTime * 0.8 + uWave.w) + 0.5 * sin(t.y * 11.0 - uTime * 1.3),
+                                                 sin(t.x * 4.7 - uTime * 0.7) + 0.5 * sin(t.x * 9.0 + uTime * 1.1 + uWave.w));
+          vec3 reel = texture(uReels, uTile.xy + clamp(vec2(bent.x, 1.0 - bent.y), 0.01, 0.99) * uTile.zw).rgb;
+          // it shows through a little more each frame while this spot is wet, and goes as the front draws back
+          m.rgb = mix(m.rgb, reel, min(1.0, ${FEED.toFixed(3)} * smoothstep(0.0, 0.2, show) + step(left, 0.012) * step(0.02, show)));
+          left = show > left ? mix(left, show, 0.06) : mix(left, max(show, left * uKeep), 0.5);
+          if (wet < 0.999) left = min(left, max(show, left - 0.012));  // ahead of the front, or as it leaves: it drains
         }
       }
-      colour = m;
+      colour = vec4(m.rgb, left);
     }`);
       lay = ctx.kit.program(ctx.kit.FULLSCREEN, `#version 300 es
     precision highp float;
     uniform sampler2D uMosh;
     out vec4 colour;
-    void main() {
-      vec4 m = texelFetch(uMosh, ivec2(gl_FragCoord.xy), 0);
-      colour = vec4(m.rgb, smoothstep(0.03, 0.55, m.a) * ${MIX.toFixed(2)});
-    }`);
+    void main() { colour = texelFetch(uMosh, ivec2(gl_FragCoord.xy), 0); }`);
       // the picture of reels
       const image = new Image();
       image.onload = () => {
@@ -150,14 +159,15 @@
 
     bind(sim, ctx) { if (mosh.length) wipe(ctx.gl); next = ctx.seconds + 2; },
 
-    // What changed since the last frame: how far the picture slid, how much of the reel is kept, whether a new reel is due.
+    // How much of what a wave left behind is kept this frame, and whether a new wave is due.
     frame(dt, ctx) {
       keep = Math.exp(-dt / LINGER);
       if (ready && !stamp && ctx.seconds >= next) {
-        const tall = (SIZE[0] + (SIZE[1] - SIZE[0]) * Math.random()) * ctx.fh, wide = tall * REELS.tile[0] / REELS.tile[1];
-        const k = (Math.random() * REELS.count) | 0;
-        stamp = { x: -0.25 * wide + Math.random() * (ctx.fw - 0.5 * wide), y: -0.2 * tall + Math.random() * (ctx.fh - 0.6 * tall), w: wide, h: tall,
-                  col: k % REELS.cols, row: (k / REELS.cols) | 0, began: ctx.seconds, had: 0 };
+        const tall = (SIZE[0] + (SIZE[1] - SIZE[0]) * Math.random()) * ctx.fh, wide = tall * REELS.tile[0] / REELS.tile[1] * 1.3;
+        const k = (Math.random() * REELS.count) | 0, way = Math.random() * 6.283;
+        stamp = { x: -0.25 * wide + Math.random() * (ctx.fw - 0.5 * wide), y: -0.25 * tall + Math.random() * (ctx.fh - 0.5 * tall), w: wide, h: tall,
+                  col: k % REELS.cols, row: (k / REELS.cols) | 0, began: ctx.seconds, lasts: WAVE[0] + (WAVE[1] - WAVE[0]) * Math.random(),
+                  dx: Math.cos(way), dy: Math.sin(way), own: Math.random() * 6.283 };
       }
     },
 
@@ -185,16 +195,15 @@
         gl.uniform2i(u.uSize, w, h);
         gl.uniform2f(u.uPan, pan[0], pan[1]);
         gl.uniform1f(u.uTime, ctx.seconds); gl.uniform1f(u.uKeep, keep);
-        gl.uniform1f(u.uBlock, BLOCK * ctx.dpr); gl.uniform1f(u.uFlow, FLOW * ctx.dpr);
+        gl.uniform1f(u.uArea, AREA * ctx.dpr); gl.uniform1f(u.uFlow, FLOW * ctx.dpr);
         if (stamp && ready) {
-          const has = Math.min(1, (ctx.seconds - stamp.began) / ARRIVE);
-          stamp.x += pan[0]; stamp.y += pan[1];                       // it stays with the surface while it arrives
+          const through = (ctx.seconds - stamp.began) / stamp.lasts;      // 0..1 through the wave: in, then out the way it came
+          stamp.x += pan[0]; stamp.y += pan[1];                           // it stays with the surface
           gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, reels);
           gl.uniform4f(u.uStamp, stamp.x, stamp.y, stamp.w, stamp.h);
           gl.uniform4f(u.uTile, stamp.col / REELS.cols, stamp.row / REELS.rows, 1 / REELS.cols, 1 / REELS.rows);
-          gl.uniform2f(u.uArrive, stamp.had, has + (has >= 1 ? 0.01 : 0));
-          stamp.had = has;
-          if (has >= 1) { stamp = null; next = ctx.seconds + EVERY[0] + Math.random() * (EVERY[1] - EVERY[0]); }
+          gl.uniform4f(u.uWave, stamp.dx, stamp.dy, -1.5 + 3.3 * Math.pow(Math.sin(Math.PI * Math.min(1, through)), 0.8), stamp.own);
+          if (through >= 1) { stamp = null; next = ctx.seconds + EVERY[0] + Math.random() * (EVERY[1] - EVERY[0]); }
         } else gl.uniform4f(u.uStamp, 0, 0, 0, 0);
         ctx.kit.blend('replace');
         ctx.kit.fullscreen();
