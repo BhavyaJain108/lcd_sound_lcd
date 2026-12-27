@@ -183,7 +183,7 @@
       glass of an old tube television. The stanza keeps its own shape and
       takes only part of it, but the glass pulls on it all the same: it is
       largest near the middle, and drawn in and bent toward the edges. Its
-      outer border, and only that, crackles: it is pulled out and pushed in
+      outer border, and only that, crackles: it is pulled out
       along a jagged wave struck afresh many times a second, like a
       discharge running round it, while the text inside stays steady. Its
       letters are white, stand a little off the sky and throw a shadow on
@@ -814,9 +814,9 @@ const SKYPOEM = { in: 1.6, hold: 6, out: 1.2, gap: 0.6,     // 27 — a whole st
                   floor: 0.28,                              // and where there is no planet under it, down to this far up the screen
                   wide: 0.78,                               // the stanza does not fill the glass: this is its half-width on it (1 = the whole sky's; the swollen middle shows it wider)
                   mid: -0.14,                               // where its middle sits on the glass, up (-) or down (+) from the sky's middle, in half-heights
-                  bulge: 0.6,                               // the tube's glass: 1 = flat; less = the middle swollen, and everything pulled in harder the nearer the edges it is
-                  crackle: { reach: 24,                     // the stanza's outer border crackles, and only that: this far in from its edge is caught up in it, grid units (inside that the text is steady)
-                             height: 22,                    //   a usual peak pulls the border out this far, or a dip pushes it in half as far, grid units
+                  bulge: 0.8,                               // the tube's glass: 1 = flat; less = the middle swollen, and everything pulled in harder the nearer the edges it is
+                  crackle: { reach: 30,                     // the stanza's outer border crackles, and only that: this far in from its edge is caught up in it, grid units (inside that the text is steady)
+                             height: 34,                    //   a usual peak pulls the border out this far, grid units; it is only ever pulled out, never pushed in
                              step: 4.5,                     //   it is a wave of straight stretches this long,
                              flicker: 16,                   //   re-struck this many times a second on top of its slower swell,
                              bolt: [0.16, 2.3] },           //   and at each strike this share of its points leap this many times further
@@ -825,6 +825,7 @@ const SKYPOEM = { in: 1.6, hold: 6, out: 1.2, gap: 0.6,     // 27 — a whole st
                           wave: 0.3, fuzz: 0.25, shared: 0.3,       //   so the cuts in them and the gaps between them stay open and dark; the wave and grain on them are slight (the border's crackle is the shader's),
                           fight: 0.45,                      //   the words push each other less,
                           small: 0.7,                       //   the common words are not set so small,
+                          word: 8,                          //   the words stay tight: hardly more room between two words than between two letters (grid units; letters stand 5 apart),
                           seams: 2.2 },                     //   and where two letters do meet, the black line between is heavier than on the typeface page
                   pixels: 170000,                           // the most pixels it is worked out at; a bigger stanza than that is drawn coarser
                   settle: 5, redraw: 3 };                   // its words' places are worked out every this many frames; it is drawn afresh every this many
@@ -1544,11 +1545,11 @@ float shadowAt(vec2 pixel) {
 vec3 rnd(float a, float b, float c) { return vec3(pcg3d(uvec3(uint(int(a) + 4096), uint(int(b) + 4096), uint(int(c) + 4096)))) / 4294967296.0; }
 float beat(float rate, float phase) { return 0.5 + 0.5 * sin(6.2831853 * (uPoemTime * rate + phase)); }
 // the wave again: straight stretches between points a step apart, each point's height its own, swelling and
-// sinking in place, and struck to a new size at every flicker, now and then a leap. Peaks reach further than dips.
+// sinking in place, and struck to a new size at every flicker, now and then a leap. It only ever pulls outward.
 float zapPoint(float i, float seed, float strike) {
   vec3 a = rnd(i, seed, 1.0), f = rnd(i, seed + 100.0, strike);
   float h = (a.x * 2.0 - 1.0) * (0.15 + 0.85 * beat(1.0 + 3.5 * a.y, a.z)) * (0.4 + 0.6 * f.x) * (1.0 + ${(SKYPOEM.crackle.bolt[1] - 1).toFixed(2)} * step(${(1 - SKYPOEM.crackle.bolt[0]).toFixed(2)}, f.y));
-  return h > 0.0 ? h : h * 0.5;
+  return abs(h);
 }
 float zap(float u, float seed) {
   float i = floor(u), strike = floor(uPoemTime * ${SKYPOEM.crackle.flicker.toFixed(1)});

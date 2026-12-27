@@ -11,6 +11,7 @@
       from the page: grow (how much longer its edges bow: SWELL.grow), wave,
       fuzz and fight (how much of the wave, the grainy border and the words'
       pushing: 1 = as the page), shared (WAVE.shared), small (BLOCK.small),
+      word (BLOCK.word, the room between two words),
       seams (how many times heavier the black lines)).
   POEMS.layout(B, time)   where every letter stands at `time` seconds
   POEMS.field(B, glyphs)  works the stanza out for those places
@@ -115,7 +116,7 @@ const POEMS = (() => {
         const size = rows.length > 1 ? 1 / rows.length : small ? (look.small ?? BLOCK.small) : 1;
         return { rows, small: small && rows.length === 1, wide: Math.max(...rows.map(r => r.wide)) * size };
       });
-      return { cells, tall, first, wide: cells.reduce((a, cell) => a + cell.wide, 0) + BLOCK.word * (cells.length - 1) };
+      return { cells, tall, first, wide: cells.reduce((a, cell) => a + cell.wide, 0) + (look.word ?? BLOCK.word) * (cells.length - 1) };
     };
     const all = stanzas.map(stanza => stanza.map((line, i) => read(line, i === 0)));
     const total = all.reduce((a, st) => a + st.length, 0), columns = [];      // the stanzas in order, each column given about as many lines
@@ -160,7 +161,7 @@ const POEMS = (() => {
   }
   // Where every letter stands now, each word and line at the size its push has won it.
   function layout(B, time, decide) {
-    const { columns, unit, pad, gap, colPx, between } = B, glyphs = [], wordGap = BLOCK.word * unit, inner = gap * 0.6;
+    const { columns, unit, pad, gap, colPx, between } = B, glyphs = [], wordGap = (B.look.word ?? BLOCK.word) * unit, inner = gap * 0.6;
     columns.forEach((lines, ci) => {
       const left = pad + ci * (colPx + between);
       for (const line of lines) {
