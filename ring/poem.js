@@ -11,7 +11,9 @@
       from the page: grow (how much longer its edges bow: SWELL.grow), wave,
       fuzz and fight (how much of the wave, the grainy border and the words'
       pushing: 1 = as the page), shared (WAVE.shared), small (BLOCK.small),
-      word (BLOCK.word, the room between two words),
+      word (BLOCK.word, the room between two words), even (letters one size on
+      every line, a column being this many grid units across; a line's number
+      is then its size against that, 0 = as large as fills the column),
       seams (how many times heavier the black lines)).
   POEMS.layout(B, time)   where every letter stands at `time` seconds
   POEMS.field(B, glyphs)  works the stanza out for those places
@@ -133,7 +135,12 @@ const POEMS = (() => {
     const between = Math.round(BLOCK.column * unit), gap = BLOCK.line * unit;
     for (const lines of columns) {
       lines.gaps = lines.reduce((a, l, i) => a + (i ? gap + (l.first ? BLOCK.stanza * unit : 0) : 0), 0);
-      for (const l of lines) l.plain = colPx / l.wide * TYPE.H * l.tall;                         // a line's height when nothing is pushing
+      for (const l of lines) {
+        // even: the letters are one size on every line, a column being `look.even` grid units across, and a line is not
+        // stretched to fill it. The line's number is then how many times that size it is set (0 = as large as fills the column).
+        l.size = look.even ? (l.tall > 0 ? Math.min(l.tall, look.even / l.wide) : look.even / l.wide) : 0;
+        l.plain = l.size ? colPx / look.even * l.size * TYPE.H : colPx / l.wide * TYPE.H * l.tall;   // a line's height when nothing is pushing
+      }
       lines.ink = lines.reduce((a, l) => a + l.plain, 0);
     }
     // every column stands as tall as the tallest, or as tall as asked: its lines are stretched up or pressed down alike
@@ -177,9 +184,11 @@ const POEMS = (() => {
       let y = pad;
       lines.forEach((line, li) => {
         if (li) y += gap + (line.first ? BLOCK.stanza * unit : 0);
-        const high = lines.ink * line.push / pushes, room = colPx - wordGap * (line.cells.length - 1);
+        const n = line.cells.length, sc = line.size ? colPx / B.look.even * line.size : 0;      // even: this line's px to a grid unit
+        const high = lines.ink * line.push / pushes, gapPx = sc ? (B.look.word ?? BLOCK.word) * sc : wordGap;
+        const room = sc ? line.cells.reduce((a, cell) => a + cell.wide, 0) * sc : colPx - wordGap * (n - 1);
         const shares = line.cells.reduce((a, cell) => a + cell.wide * cell.push, 0);
-        let x = left;
+        let x = left + (sc ? (colPx - room - gapPx * (n - 1)) / 2 : 0);                          // an even line stands in the middle
         for (const cell of line.cells) {
           const wide = room * cell.wide * cell.push / shares, n = cell.rows.length;
           cell.low = cell.small && li > 0;          // a common word stands low, unless nothing is above it to use the room
@@ -189,7 +198,7 @@ const POEMS = (() => {
             let pen = 0;
             for (const l of w.letters) { l.l = x + pen * ux; l.r = l.l + l.w * ux; l.t = top; l.b = top + rowHigh; l.word = w.id; pen += l.w + BLOCK.letter; }
           });
-          x += wide + wordGap;
+          x += wide + gapPx;
         }
         y += high;
       });

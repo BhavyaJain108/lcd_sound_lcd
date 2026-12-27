@@ -178,7 +178,11 @@
       (type.js, poem.js; type.html shows it alone): letters swollen like
       balloons pressed together, the words fighting for room. In the sky,
       so that it can be read, the letters keep their drawn shapes and the
-      gaps between them stay open and dark (SKYPOEM.look). The sky that
+      gaps between them stay open and dark (SKYPOEM.look), and it is set
+      plainly (SKYLINES): every letter one size, the words tight with no
+      more room between them than between letters, each line standing in
+      the middle; only the name it ends on, PREMIUM / PROPAGANDA, is
+      larger. The sky that
       shows, from the top of the screen down to the planet's edge, is the
       glass of an old tube television. The stanza keeps its own shape and
       takes only part of it, but the glass pulls on it all the same: it is
@@ -258,7 +262,7 @@ function schedule(lastHead) {
   T_RINGS = T_RUN + 8.0;                     // 25: once the camera has it in the middle, the phones and televisions gather round its head,
   T_ON    = T_RINGS + RINGS_IN + 1.2;        //     and then they come on
   T_POEM  = T_ON + LAMP.rise + FUZZ.wait;    // 27: the poem comes into the sky
-  T_DONE  = T_POEM + POEMS.POEM.length * SKYSPAN;
+  T_DONE  = T_POEM + SKYLINES.length * SKYSPAN;
   // when each pose is reached, and how the move into it is eased
   TRACK = [
     [T_UNIFY, 'column'], [T_ARMS, 'column'], [T_ARMS + ARMS, 'stand'], [T_GRAB, 'stand'],
@@ -823,12 +827,20 @@ const SKYPOEM = { in: 1.6, hold: 6, out: 1.2, gap: 0.6,     // 27 — a whole st
                   shadow: [5, 0.88],                        // how far the letters' shadow falls on the sky, px, and how dark it is
                   look: { grow: 0.006,                      // to be read at this size and against a light sky, the letters keep their drawn shapes here: their edges hardly bow,
                           wave: 0.3, fuzz: 0.25, shared: 0.3,       //   so the cuts in them and the gaps between them stay open and dark; the wave and grain on them are slight (the border's crackle is the shader's),
-                          fight: 0.45,                      //   the words push each other less,
-                          small: 0.7,                       //   the common words are not set so small,
-                          word: 8,                          //   the words stay tight: hardly more room between two words than between two letters (grid units; letters stand 5 apart),
+                          even: 740,                        //   every letter is one size on every line: a line is not stretched to fill the width but stands in the middle (the sky is this many grid units across; a letter is 60),
+                          fight: 0.2,                       //   so the words hardly push each other,
+                          word: 5,                          //   and they are tight: no more room between two words than between two letters,
                           seams: 2.2 },                     //   and where two letters do meet, the black line between is heavier than on the typeface page
                   pixels: 170000,                           // the most pixels it is worked out at; a bigger stanza than that is drawn coarser
                   settle: 5, redraw: 3 };                   // its words' places are worked out every this many frames; it is drawn afresh every this many
+// The poem as it is set in the sky, a stanza to a sentence: one size throughout, but for the name it ends on.
+// The number beside a line is its size against the rest; 0 = as large as fills the width.
+const SKYLINES = [
+  [['I have been', 1], ['hypnotized', 1], ['by screens.', 1]],
+  [['Comforted,', 1], ['sedated,', 1], ['behaved &', 1], ['organized', 1], ['by my apps and', 1], ['algorithms.', 1]],
+  [['In moments', 1], ['of escape', 1], ['I have been', 1], ['able to create', 1], ['a few pieces.', 1]],
+  [['Explore', 1], ['the most', 1], ['premium', 0], ['of', 1], ['propaganda', 0]],
+];
 const SKYSPAN = SKYPOEM.in + SKYPOEM.hold + SKYPOEM.out + SKYPOEM.gap;                                     // a stanza's whole turn, seconds
 const HANG = { clear: 30, gone: 72 };         // what a screen hangs by is all there this far above its fixing, and has thinned away
                                              // to nothing by this far: it comes out of the blur just above the device
@@ -1673,13 +1685,13 @@ function skyPoem(t, globe) {
   let on = 0;
   if (since >= 0) {
     // whose turn it is: each stanza comes, stays, goes, and the next follows; after the last, the first again
-    const turn = Math.floor(since / SKYSPAN), index = turn % POEMS.POEM.length, at = since - turn * SKYSPAN;
+    const turn = Math.floor(since / SKYSPAN), index = turn % SKYLINES.length, at = since - turn * SKYSPAN;
     on = at < SKYPOEM.in ? at / SKYPOEM.in : at < SKYPOEM.in + SKYPOEM.hold ? 1 : Math.max(0, 1 - (at - SKYPOEM.in - SKYPOEM.hold) / SKYPOEM.out);
     // the glass: the sky that shows, from near the top of the screen down to the top of the planet
     const x0 = Math.round(W * SKYPOEM.edge), top = HGT - Math.round(HGT * SKYPOEM.top), floor = HGT * SKYPOEM.floor;
     const wide = W - 2 * x0, high = Math.max(40, top - Math.max(floor, globe[1] + globe[2]));
     if (!skyText || skyText.W !== W || skyText.H !== HGT || skyText.index !== index) {
-      skyText = { W, H: HGT, index, n: 0, B: POEMS.setup(skyText ? skyText.B.c : document.createElement('canvas'), [POEMS.POEM[index]], index * 40,
+      skyText = { W, H: HGT, index, n: 0, B: POEMS.setup(skyText ? skyText.B.c : document.createElement('canvas'), [SKYLINES[index]], index * 40,
                                                          wide, Math.min(1.5, Math.sqrt(SKYPOEM.pixels / (wide * wide * 0.5))), 'cut', false, 0, 1, SKYPOEM.look) };
     }
     if (on > 0) {

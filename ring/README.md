@@ -289,7 +289,9 @@ set in: white on plain black.
   goes the same way, then the next. So that it reads at that size on a light
   sky, it is set there with the letters at their drawn shapes, hardly swollen,
   and the gaps between them open and dark (`SKYPOEM.look`, passed to
-  `POEMS.setup`)
+  `POEMS.setup`), and set plainly from its own lines (`SKYLINES`): every
+  letter one size, words tight, lines standing in the middle, only PREMIUM /
+  PROPAGANDA larger
   (`SKYPOEM` in `index.html`). `skyPoem()` has `poem.js` draw the stanza and
   hands it to the last pass as a picture; `poemAt()` in the shader treats the
   sky that shows, from the top of the screen to the planet's edge, as a tube's
