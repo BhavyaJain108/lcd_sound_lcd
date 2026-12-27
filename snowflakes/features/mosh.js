@@ -26,7 +26,9 @@
 //     - the reel is never drawn. Only a trickle of its colour gets in where
 //       it differs, as a codec's corrections would, already being dragged;
 //     - when the wave draws back the picture is refreshed again and the
-//       world comes back through.
+//       world comes back through;
+//     - only the SEA FLOOR is moshed. On the rock the picture keeps
+//       refreshing as usual, so the rock stays as it is.
 //   This works on the finished frame, last of all, because that is what
 //   datamoshing is: the screen itself failing to update.
 //
@@ -97,7 +99,7 @@
   });
 
   // ---- the datamosh
-  let step = null, lay = null, copies = [], held = [], w = 0, h = 0, cur = 0, at = 0, primed = false, unitPx = 0, rate = 1;
+  let rock = null, step = null, lay = null, copies = [], held = [], w = 0, h = 0, cur = 0, at = 0, primed = false, unitPx = 0, rate = 1;
   const last = [0, 0];
 
   function texture(gl, alpha, filter) {
@@ -136,8 +138,10 @@
     precision highp float; precision highp int;
     uniform sampler2D uNow, uPrev, uHeld;      // the world's picture this frame and last; the picture held on screen
     uniform ivec2 uSize, uPan;                 // uPan: how far the whole picture slid since the last frame, px
-    uniform float uTime, uBlock, uRate;
+    uniform float uTime, uBlock, uRate, uUnitPx;
     uniform uint uFrame;
+    uniform sampler2D uRock;                   // where the rock is, over the whole surface (1: rock, 0: sea floor)
+    uniform vec2 uOrigin, uWorld;              // the screen's top-left corner on the surface, and the surface's size, spacings
     out vec4 colour;
     ${ctx.kit.GLSL.PCG}
     ${R.GLSL}
@@ -173,6 +177,9 @@
         mv += show * (-(l - was) * slope / (dot(slope, slope) + 0.000004) * ${REEL.toFixed(2)} + slope * ${CARVE.toFixed(1)});
       }
       float m = smoothstep(0.0, 0.6, 1.0 - clear);
+      // only the sea floor is moshed: the rock keeps refreshing as usual
+      vec2 place = uOrigin + vec2(f.x, size.y - f.y) / uUnitPx;
+      m *= 1.0 - smoothstep(0.03, 0.45, texture(uRock, place / uWorld).r);
       if (m <= 0.0) { colour = vec4(now, 0.0); return; }              // no wave: the picture is refreshed as usual
       // the world's own motion, over-applied; each block partly moves as one piece
       vec2 one = uBlock / size;
@@ -198,6 +205,22 @@
       colour = vec4(held.rgb, smoothstep(0.0, 0.1, held.a));
     }`);
       World.onChange(() => { if (!World.isOn('mosh')) primed = false; });      // switched off: nothing held
+    },
+
+    // Where the rock is: the vessel's fertile ground, one value to a heat cell, wrapping round as the vessel does.
+    bind(sim, ctx) {
+      const gl = ctx.gl, data = new Uint8Array(sim.gw * sim.gh);
+      if (sim.terrain) for (let gy = 0, c = 0; gy < sim.gh; gy++) for (let gx = 0; gx < sim.gw; gx++) data[c++] = 255 * sim.fertile((gx + 0.5) * Sim.CELL, (gy + 0.5) * Sim.CELL);
+      if (!rock) rock = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, rock);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, sim.gw, sim.gh, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      primed = false;
     },
 
     frame(dt, ctx) { tick(ctx); rate = Math.min(3, dt * 60); },
@@ -227,6 +250,9 @@
         gl.uniform2i(u.uSize, w, h); gl.uniform2i(u.uPan, panX, panY);
         gl.uniform1f(u.uTime, ctx.seconds); gl.uniform1f(u.uBlock, BLOCK * ctx.dpr); gl.uniform1f(u.uRate, rate);
         gl.uniform1ui(u.uFrame, ctx.frame);
+        gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, rock);
+        gl.uniform1i(u.uRock, 5); gl.uniform1f(u.uUnitPx, ctx.unitPx);
+        gl.uniform2f(u.uOrigin, ctx.origin[0], ctx.origin[1]); gl.uniform2f(u.uWorld, ctx.sim.width, ctx.sim.height);
         R.give(gl, u, primed ? R.live : 0);                            // the first frame only takes the picture as it is
         ctx.kit.blend('replace');
         ctx.kit.fullscreen();
