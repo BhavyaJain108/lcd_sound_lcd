@@ -54,6 +54,9 @@ const Render = (() => {
   const GEO_SPAN = 3.2;       // the longest way along a shape that the texture can hold, in half-widths
   const POUR = { every: 2.8, speed: 1.8, band: 0.8 };   // a pour: seconds between waves, spacings a second, the share of the gap a wave fills
   const OIL = { run: 1.3, every: 9 };                   // oil: spacings one run of the gradient covers, seconds a run takes to pass
+  // a beam: how wide one ring of snowflakes is (spacings); rings a second the colours step outwards;
+  // how many solid colours it takes from its scheme; how far behind each lower layer of a snowflake runs (steps)
+  const BEAM = { ring: 1.7, rate: 1.5, colours: 5, lag: 0.5 };
   // A bloom also stains the sea round it, more faintly, in far broader bands with wavering, blurred edges:
   // how far past the coral's own reach (times, plus spacings); spacings one run of the gradient covers;
   // seconds a run takes to pass; how far a grain of sea goes towards the gradient's colour; how much of that colour is greyed
@@ -205,6 +208,8 @@ const Render = (() => {
                        * (0.7 + 0.65 * smoothstep(-0.1, 0.35, (age - I.z) / max(I.w, 0.01))) * (1.0 - smoothstep(0.4, 1.0, gone));
             if (here > 0.003) {
               float at = 1.0 - abs(fract((wavy / ${SEA.run.toFixed(1)} - age / ${SEA.every.toFixed(1)}) * 0.5) * 2.0 - 1.0);
+              // (a beam's stain is in solid bands that step outwards, as on the coral, but broader and slower)
+              if (B.w > 1.5) at = (mod(floor(age * ${(BEAM.rate * 0.5).toFixed(2)} - wavy / ${(BEAM.ring * 2.5).toFixed(2)}), ${BEAM.colours.toFixed(1)}) + 0.5) / ${BEAM.colours.toFixed(1)};
               stain += here * textureLod(uGradients, vec2(at, I.y), 0.0).rgb;
               weight += here; clear *= 1.0 - min(1.0, ${SEA.strength.toFixed(2)} * here);
             }
@@ -338,7 +343,27 @@ const Render = (() => {
           float hub = length(hubAt - B.xy) / uUnitPx;                   // this snowflake's distance from the source
           if (hub > I.x + girth) continue;
           float age = uTime - B.z, here = 0.0, where = 0.0, edging = 0.0;
-          if (B.w < 0.5) {
+          vec3 tint = vec3(-1.0);                                        // set by a kind that works its colour out itself
+          if (B.w > 1.5) {
+            // A BEAM. Colours beam out of the source one ring of snowflakes at
+            // a time. A snowflake is all one ring, and each of its layers one
+            // solid colour of the scheme: the top layer takes each new colour
+            // first and the layers under it follow, and the same colour then
+            // steps on out to the next ring. Each ring glows as a colour
+            // arrives. When its time is up the source goes dark and the
+            // darkness steps outwards the same way.
+            float ring = floor(hub / ${BEAM.ring.toFixed(2)} + 0.5);
+            float behind = ring + ${BEAM.lag.toFixed(2)} * (tiers - 1.0 - uTier);
+            float phase = age * ${BEAM.rate.toFixed(2)} - behind, over = (age - I.z) * ${BEAM.rate.toFixed(2)} - behind;
+            if (phase > 0.0) {
+              float n = floor(phase), f = phase - n;
+              vec3 was = textureLod(uGradients, vec2((mod(n - 1.0, ${BEAM.colours.toFixed(1)}) + 0.5) / ${BEAM.colours.toFixed(1)}, I.y), 0.0).rgb;
+              vec3 now = textureLod(uGradients, vec2((mod(n, ${BEAM.colours.toFixed(1)}) + 0.5) / ${BEAM.colours.toFixed(1)}, I.y), 0.0).rgb;
+              tint = mix(was, now, smoothstep(0.0, 0.3, f));
+              here = smoothstep(0.0, 0.4, phase) * (1.0 - smoothstep(0.0, 0.8, over));
+              edging = 1.0 - smoothstep(0.0, 0.55, f);                   // the glow as each colour arrives
+            }
+          } else if (B.w < 0.5) {
             // A POUR, out of the one snowflake at the source, wave after wave.
             // Each wave reaches a snowflake a little sooner on the side that
             // faces the source, then has the way along its shape to go. Its
@@ -398,8 +423,9 @@ const Render = (() => {
           // it thins out at the limit of its reach, and fades at the end of its time
           here *= (1.0 - smoothstep(I.x - 1.5, I.x, hub)) * (1.0 - smoothstep(I.z + 0.75 * I.w, I.z + I.w + 0.01, age));
           if (here > 0.003) {
-            poured += here * textureLod(uGradients, vec2(clamp(where, 0.0, 1.0), I.y), 0.0).rgb;
-            rim += here * edging; oily += here * B.w;
+            if (tint.x < 0.0) tint = textureLod(uGradients, vec2(clamp(where, 0.0, 1.0), I.y), 0.0).rgb;
+            poured += here * tint;
+            rim += here * edging; oily += here * (B.w > 0.5 && B.w < 1.5 ? 1.0 : 0.0);
             weight += here; clear *= 1.0 - here;
           }
         }
@@ -636,7 +662,7 @@ const Render = (() => {
   }
 
   // Blooms: corals bursting into a gradient. A feature starts one; the
-  // snowflakes' shader draws it. Each is { x, y (spacings), kind: 'pour' or
+  // snowflakes' shader draws it. Each is { x, y (spacings), kind: 'beam', 'pour' or
   // 'oil', reach (spacings), gradient (a name), start (ctx.seconds), lasts (seconds on the coral),
   // dissolves (seconds more, running off into the water and dissolving there) }.
   const blooms = {
@@ -680,7 +706,7 @@ const Render = (() => {
         let dx = b.x - midX, dy = b.y - midY;
         dx -= Math.round(dx / sim.width) * sim.width; dy -= Math.round(dy / sim.height) * sim.height;
         this.at[n * 4] = (dx + halfW) * px; this.at[n * 4 + 1] = R.fh - (dy + halfH) * px;
-        this.at[n * 4 + 2] = b.start; this.at[n * 4 + 3] = b.kind === 'oil' ? 1 : 0;
+        this.at[n * 4 + 2] = b.start; this.at[n * 4 + 3] = b.kind === 'oil' ? 1 : b.kind === 'beam' ? 2 : 0;
         this.is[n * 4] = b.reach; this.is[n * 4 + 1] = R.gradRows[b.gradient]; this.is[n * 4 + 2] = b.lasts; this.is[n * 4 + 3] = b.dissolves || 0;
         n++;
       }

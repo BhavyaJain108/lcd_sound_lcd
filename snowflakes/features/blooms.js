@@ -1,7 +1,10 @@
 'use strict';
 // Corals burst. Now and then, where a burst of energy lands on a crowd of
-// snowflakes, that coral blooms into a gradient, in one of two ways:
+// snowflakes, that coral blooms into a colour scheme, in one of three ways:
 //
+//   a BEAM  solid colours beam out of the spot one ring of snowflakes at a
+//           time: each snowflake's layers take a colour in turn, top first,
+//           and pass it on outwards, glowing as it arrives;
 //   a POUR  the gradient pours out of the biggest snowflake nearest the spot
 //           and spreads over its neighbours in wave after wave;
 //   OIL     it wells out of the same snowflake as a thick film that creeps
@@ -41,9 +44,9 @@
 //   EVERY      seconds, at least and at most, between one bloom starting and the next
 //   CROWD      a burst must land on at least this many snowflakes
 //   NEAR       how far round the spot to look for the snowflake to pour from, spacings
-//   POUR, OIL  each kind's reach (spacings; each bloom's is 0.6 to 1.4 times this), how long it lasts on
+//   BEAM, POUR, OIL  each kind's reach (spacings; each bloom's is 0.6 to 1.4 times this), how long it lasts on
 //              the coral, and how long it then takes to run off and dissolve in the water (seconds)
-//   OILY       the share of blooms that are oil
+//   SHARE      the share of blooms that are beams, and pours; the rest are oil
 //   COVER      keeping the rock in view covered: seconds between looks; how many random spots a look
 //              tries; a spot counts as covered within this share of a bloom's reach; and the share of
 //              all the places that blooms still on the coral may take (the rest are left for dissolving ones)
@@ -55,10 +58,11 @@
   const EVERY = [2.5, 6];
   const CROWD = 3;
   const NEAR = 2.6;
+  const BEAM = { reach: 15, lasts: 18, dissolves: 20 };
+  const SHARE = { beam: 0.7, pour: 0.15 };      // the share of blooms of each kind; the rest are oil
   const POUR = { reach: 14, lasts: 22, dissolves: 22 };
   const OIL = { reach: 12, lasts: 30, dissolves: 26 };
   const COVER = { every: 0.2, tries: 28, within: 0.62, most: 0.6 };
-  const OILY = 0.5;
   const MARGIN = 160;
   const CHAIN = { chance: 0.75, after: 0.35, generations: 2, smaller: 0.72, heat: 14 };
 
@@ -79,11 +83,12 @@
       if (score > best) { best = score; source = i; }
     }
     if (source < 0) return false;
-    const names = Palette.blooms(), kind = Math.random() < OILY ? OIL : POUR;
+    const roll = Math.random(), kind = roll < SHARE.beam ? BEAM : roll < SHARE.beam + SHARE.pour ? POUR : OIL;
+    const names = Palette.blooms();
     let gradient = names[(Math.random() * names.length) | 0];
     if (parent && names.length > 1) while (gradient === parent.gradient) gradient = names[(Math.random() * names.length) | 0];
     ctx.kit.blooms.add({
-      x: sim.x[source], y: sim.y[source], kind: kind === OIL ? 'oil' : 'pour', lasts: kind.lasts * (0.7 + 0.8 * Math.random()), dissolves: kind.dissolves, gradient, start: ctx.seconds,
+      x: sim.x[source], y: sim.y[source], kind: kind === OIL ? 'oil' : kind === BEAM ? 'beam' : 'pour', lasts: kind.lasts * (0.7 + 0.8 * Math.random()), dissolves: kind.dissolves, gradient, start: ctx.seconds,
       reach: parent ? Math.max(4, parent.reach * CHAIN.smaller) : kind.reach * (0.6 + 0.8 * Math.random()),
       generation: parent ? parent.generation + 1 : 0, chained: false,
     });

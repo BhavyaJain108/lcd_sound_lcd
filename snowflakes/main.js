@@ -253,7 +253,8 @@
     for (const [name, b] of Object.entries(schemeButtons)) b.setAttribute('aria-pressed', String(Palette.current === name));
     asText.value = Palette.text();
     corals.textContent = '';
-    for (const name of Palette.blooms()) {
+    const all = Palette.blooms();
+    for (const name of all.slice(0, 10)) {
       const g = GRADIENTS.find(each => each.name === name);
       if (!g) continue;
       const strip = document.createElement('div'), named = document.createElement('div');
@@ -261,6 +262,7 @@
       strip.style.background = 'linear-gradient(to right, ' + g.stops.map(s => `rgb(${s.color.join(',')}) ${(s.position * 100).toFixed(1)}%`).join(', ') + ')';
       corals.append(strip, named);
     }
+    if (all.length > 10) { const more = document.createElement('div'); more.className = 'named'; more.textContent = `and ${all.length - 10} more`; corals.append(more); }
   }
   function toggleColours(show = colourPanel.hidden) {
     colourPanel.hidden = !show;

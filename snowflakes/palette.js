@@ -47,11 +47,15 @@ const Palette = (() => {
     // a lagoon: turquoise shallows over sand
     lagoon: scheme({ water: '#0f8f9c', burst: '#0a5f6e', lattice: '#bfeee6', web: '#3fb8b0', star: '#f1efe0', corona: '#f7e3b0',
                      lit: '#f4fff8', shade: '#053840', shadow: '#7fa3a8', spark: '#fff3c4' }),
+    // the reef's colours, with corals that burst in the colour schemes of the reels (see tools/extract_reels.py)
+    reels: scheme({ water: '#08608f', burst: '#0b3d73', lattice: '#7cc4dc', web: '#1f86c9', star: '#cfe6f5', corona: '#eef7fb',
+                    lit: '#e6f4ff', shade: '#021a3a', shadow: '#7f8fb0', spark: '#fff1d6' }),
     // the colours of the drawing: green water, greens, purples and yellow
     drawing: { water: drawn.burst, ...drawn, lit: [230, 255, 230], shade: [0, 43, 8], shadow: [143, 135, 168], spark: [252, 245, 133] },
   };
   // the gradients (gradients.js) each scheme's corals burst in
   const BLOOMS = {
+    reels: GRADIENTS.filter(g => g.name.startsWith('reel ')).map(g => g.name),      // every reel's scheme
     reef: ['coral', 'anemone', 'sea fan', 'ember', 'print 1', 'print 2', 'print 3', 'print 4', 'print 5', 'print 6', 'print 7'],
     ocean: ['lagoon', 'glow'],
     deep: ['glow', 'ember', 'anemone'],
@@ -60,7 +64,7 @@ const Palette = (() => {
   };
   const KEEP = 'snowflakes.palette';
   const colours = {}, listeners = [];
-  let current = 'reef', based = 'reef';      // `based`: the scheme last chosen whole, whose corals still apply after a colour is changed
+  let current = 'reels', based = 'reels';      // `based`: the scheme last chosen whole, whose corals still apply after a colour is changed
 
   const tell = () => { for (const fn of listeners) fn(); };
   const keep = () => { try { localStorage.setItem(KEEP, JSON.stringify({ current, based, colours })); } catch (e) { /* not allowed here: fine */ } };
@@ -78,13 +82,14 @@ const Palette = (() => {
   // every colour as text, to copy somewhere or hand back
   const text = () => PARTS.map(([part]) => `${part} ${toHex(colours[part])}`).join('  ');
 
-  use('reef');
+  use('reels');
   try {
     const kept = JSON.parse(localStorage.getItem(KEEP) || 'null');
     if (kept && kept.colours) {
       for (const [part] of PARTS) if (Array.isArray(kept.colours[part])) colours[part] = kept.colours[part].slice(0, 3).map(Number);
       current = kept.current || 'your own';
       if (BLOOMS[kept.based]) based = kept.based;
+      if (kept.current === 'reef') use('reels');          // the old default, never changed: move on to the new one
     }
   } catch (e) { /* nothing kept, or not allowed */ }
 
