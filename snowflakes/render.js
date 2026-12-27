@@ -142,25 +142,35 @@ const Render = (() => {
     uniform vec4 uStamp[${REEL_WAVES}];    // each reel's patch on screen: x, y, width, height in buffer px
     uniform vec4 uTile[${REEL_WAVES}];     // where it is in the picture of reels (corner and size)
     uniform vec4 uWave[${REEL_WAVES}];     // which way its wave runs (x, y); how far up the patch the front is, -1.5 .. 1.5; its own number
+    // How much of reel k shows at f (buffer px); t: where f is on its patch, 0..1.
+    float reelShow(int k, vec2 f, float time, out vec2 t) {
+      vec4 S = uStamp[k], V = uWave[k];
+      t = (f - S.xy) / S.zw;
+      if (t.x < -0.2 || t.y < -0.2 || t.x > 1.2 || t.y > 1.2) return 0.0;
+      vec2 c = t * 2.0 - 1.0;
+      // how far up the beach this spot is; the front wavers along its length and with time
+      float along = dot(c, V.xy), across = dot(c, vec2(-V.y, V.x));
+      float up = along + 0.22 * sin(across * 3.1 + time * 0.9 + V.w) + 0.1 * sin(across * 7.3 - time * 1.6) + 0.06 * sin(along * 9.0 + time * 2.1);
+      // the patch has no edge: it thins away towards its sides, unevenly
+      float rim = length(c * vec2(1.0, 0.9)) + 0.12 * sin(atan(c.y, c.x) * 3.0 + V.w + time * 0.3);
+      return (1.0 - smoothstep(V.z - 0.55, V.z, up)) * (1.0 - smoothstep(0.55, 1.05, rim)) * ${REEL_PEAK.toFixed(2)};
+    }
+    // Reel k's colour at t on its patch, at that time: it is bent by slow swells, so it moves.
+    vec3 reelColour(int k, vec2 t, float time) {
+      float own = uWave[k].w;
+      vec2 bent = t + ${REEL_BEND.toFixed(3)} * vec2(sin(t.y * 5.3 + time * 0.8 + own) + 0.5 * sin(t.y * 11.0 - time * 1.3),
+                                              sin(t.x * 4.7 - time * 0.7) + 0.5 * sin(t.x * 9.0 + time * 1.1 + own));
+      return textureLod(uReels, uTile[k].xy + clamp(vec2(bent.x, 1.0 - bent.y), 0.01, 0.99) * uTile[k].zw, 0.0).rgb;
+    }
     vec4 reelAt(vec2 f, float time) {
       vec3 sum = vec3(0.0);
       float weight = 0.0, clear = 1.0;
       for (int k = 0; k < ${REEL_WAVES}; k++) {
         if (k >= uReelN) break;
-        vec4 S = uStamp[k], V = uWave[k];
-        vec2 t = (f - S.xy) / S.zw;
-        if (t.x < -0.2 || t.y < -0.2 || t.x > 1.2 || t.y > 1.2) continue;
-        vec2 c = t * 2.0 - 1.0;
-        // how far up the beach this spot is; the front wavers along its length and with time
-        float along = dot(c, V.xy), across = dot(c, vec2(-V.y, V.x));
-        float up = along + 0.22 * sin(across * 3.1 + time * 0.9 + V.w) + 0.1 * sin(across * 7.3 - time * 1.6) + 0.06 * sin(along * 9.0 + time * 2.1);
-        // the patch has no edge: it thins away towards its sides, unevenly
-        float rim = length(c * vec2(1.0, 0.9)) + 0.12 * sin(atan(c.y, c.x) * 3.0 + V.w + time * 0.3);
-        float show = (1.0 - smoothstep(V.z - 0.55, V.z, up)) * (1.0 - smoothstep(0.55, 1.05, rim)) * ${REEL_PEAK.toFixed(2)};
+        vec2 t;
+        float show = reelShow(k, f, time, t);
         if (show < 0.004) continue;
-        vec2 bent = t + ${REEL_BEND.toFixed(3)} * vec2(sin(t.y * 5.3 + time * 0.8 + V.w) + 0.5 * sin(t.y * 11.0 - time * 1.3),
-                                                sin(t.x * 4.7 - time * 0.7) + 0.5 * sin(t.x * 9.0 + time * 1.1 + V.w));
-        sum += show * textureLod(uReels, uTile[k].xy + clamp(vec2(bent.x, 1.0 - bent.y), 0.01, 0.99) * uTile[k].zw, 0.0).rgb;
+        sum += show * reelColour(k, t, time);
         weight += show; clear *= 1.0 - show;
       }
       return weight > 0.0 ? vec4(sum / weight, 1.0 - clear) : vec4(0.0);
@@ -732,6 +742,7 @@ const Render = (() => {
   // dissolves (seconds more, running off into the water and dissolving there) }.
   const blooms = {
     list: [], at: new Float32Array(BLOOMS * 4), is: new Float32Array(BLOOMS * 4), MOST: BLOOMS, going: 0,
+    get tex() { if (!R.gradTex) this.gradients([]); return R.gradTex; },      // the gradients, one to a row
     add(bloom) { if (this.list.length >= BLOOMS) this.list.shift(); this.list.push(bloom); },
     clear() { this.list.length = 0; this.going = 0; },
     // Set the gradients blooms may use: a list of { name, stops: [{ position 0..1, color [r, g, b] }] }.
@@ -782,15 +793,17 @@ const Render = (() => {
 
   // The reels that are in, for both shaders (filled in by features/mosh.js).
   const reels = {
-    WAVES: REEL_WAVES, tex: null, n: 0,
+    WAVES: REEL_WAVES, PEAK: REEL_PEAK, GLSL: REELS_GLSL, tex: null,
+    n: 0,          // how many colour the grain (none while that is switched off)
+    live: 0,       // how many are in at all
     patches: new Float32Array(REEL_WAVES * 4), tiles: new Float32Array(REEL_WAVES * 4), fronts: new Float32Array(REEL_WAVES * 4),
     // hand them to the program whose uniforms are u, with the picture of reels on texture unit 4
-    give(gl, u) {
+    give(gl, u, n = this.n) {
       if (!this.tex) { gl.uniform1i(u.uReelN, 0); return; }
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.activeTexture(gl.TEXTURE0);
-      gl.uniform1i(u.uReels, 4); gl.uniform1i(u.uReelN, this.n);
-      if (this.n) { gl.uniform4fv(u.uStamp, this.patches); gl.uniform4fv(u.uTile, this.tiles); gl.uniform4fv(u.uWave, this.fronts); }
+      gl.uniform1i(u.uReels, 4); gl.uniform1i(u.uReelN, n);
+      if (n) { gl.uniform4fv(u.uStamp, this.patches); gl.uniform4fv(u.uTile, this.tiles); gl.uniform4fv(u.uWave, this.fronts); }
     },
   };
 
