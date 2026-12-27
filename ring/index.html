@@ -201,19 +201,6 @@
       The words are made of the same static as the rest. A lit screen's
       light reaches further beyond it.
 
-  29. The order. The pole comes last. After its arms drop the static draws
-      in to the globe on its own, the camera goes up to look down, the
-      planet settles a little lower and clouds gather (as they used to
-      behind the white), and the figure turns and runs (15, 16) with no
-      pole or flag to get down from. The rings, screens and poem follow
-      (25 to 28), the poem once through. Then the screens go dark and the
-      rings dissolve, the figure comes back whole, slows and stops; and
-      only then the pole rises beside it (11), it takes hold and becomes
-      the flag (12), its shadow glows and bursts to white (13), and out of
-      the white the planet, pole and flag come back in the breeze (14),
-      where the piece rests. Steps 11 to 16 above describe each part as it
-      was first made; this is when they happen now.
-
   Space / right arrow / Enter: skip the opening.   R: replay.   ?loop  loops.
   ?t=<seconds>  freezes a frame.   A tap does nothing.   ?screens  shows the
   screens' placement instead of playing; ?screens&tour  also goes round each
@@ -263,42 +250,33 @@ const WAVE      = 1.3;                       // 12: the rapid ripple
 const GLOW      = 1.6;                       // 13: the shadow to white, everything else to black
 const BURST     = 1.1;                       //     the burst zoom into it
 const RETURN    = 5.0;                       // 14: the scene coming slowly back out of the white
-const STILL     = 8.0;                       // 14: how long the flag is left in the breeze before the piece counts as done
-const SETTLE    = { tilt: 0.8, last: 1.0, lastFor: 3.0, run: 4.6,   // 29: after the globe starts to form: when the camera starts up, when the planet starts
-                                                                      //     to sink and the clouds to gather, how long that takes, and when the figure sets off
-                    solid: -0.5, dark: 0.5, darkFor: 1.5, leave: 2.0,     //     after the poem: when the figure starts back to liquid, when the screens go dark
-                                                                      //     and over how long, when the rings start to go,
-                    stop: 6.5, pole: 0.9 };                            //     when the figure has come to a stop, and how long after that the pole starts up
+const BREEZE    = 1.6;                       // 15: the flag in the breeze, once it is back, before the figure gets off
+const OFF       = 1.6;                       //     getting off: down the way it went up, and let go
 const RINGS_IN  = 3.0;                       // 25: the phones and televisions come out of the air round the running figure's head
-let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_SET, T_TILT, T_LAST, T_RUN, T_RINGS, T_ON, T_POEM, T_SAID, T_STOP, T_POLE, T_GRAB, T_KICK, T_WAVE, T_GLOW, T_BURST, T_BACK, T_DONE, TRACK, RUN_FOR = Infinity;
+let ARRIVE = [], T_DESC, T_UNIFY, T_ARMS, T_POLE, T_GRAB, T_KICK, T_WAVE, T_GLOW, T_BURST, T_BACK, T_OFF, T_RUN, T_RINGS, T_ON, T_POEM, T_DONE, TRACK;
 function schedule(lastHead) {
   T_DESC  = lastHead + 0.3;
   T_UNIFY = T_DESC + DESCEND;                // one figure again; from here it has limbs
   T_ARMS  = T_UNIFY + 0.25;
-  // 29 — the order now: the globe forms and the figure runs; the screens and the poem; and the pole last.
-  T_SET   = T_ARMS + ARMS + 0.15;            // 11: the static draws in to the globe (the pole does not come yet)
-  T_TILT  = T_SET + SETTLE.tilt;             // 12: the camera goes up to look down on it
-  T_LAST  = T_SET + SETTLE.last;             // 14: the planet sinks a little lower in the frame and clouds begin to gather
-  T_RUN   = T_SET + SETTLE.run;              // 15: it turns and runs
-  T_RINGS = T_RUN + 8.0;                     // 25: once the camera has it in the middle, the phones and televisions gather round its head,
-  T_ON    = T_RINGS + RINGS_IN + 1.2;        //     and then they come on
-  T_POEM  = T_ON + LAMP.rise + FUZZ.wait;    // 27: the poem comes into the sky
-  T_SAID  = T_POEM + SKYLINES.length * SKYSPAN;      //     and has been through, once
-  T_STOP  = T_SAID + SETTLE.stop;            // 29: the screens gone and itself whole again, the figure has come to a stop
-  RUN_FOR = T_STOP - T_RUN;                  //     (how long it ran)
-  T_POLE  = T_STOP + SETTLE.pole;            // 11: now the pole
+  T_POLE  = T_ARMS + ARMS + 0.15;
   T_GRAB  = T_POLE + POLE_RISE + 0.15;
   T_KICK  = T_GRAB + 1.05;
   T_WAVE  = T_KICK + 1.7;
   T_GLOW  = T_WAVE + WAVE + 1.4;
   T_BURST = T_GLOW + GLOW + 0.6;
   T_BACK  = T_BURST + BURST + 0.9;
-  T_DONE  = T_BACK + RETURN + STILL;
+  T_OFF   = T_BACK + RETURN + BREEZE;
+  T_RUN   = T_OFF + OFF;                     // 15: on its feet, let go: it turns and runs
+  T_RINGS = T_RUN + 8.0;                     // 25: once the camera has it in the middle, the phones and televisions gather round its head,
+  T_ON    = T_RINGS + RINGS_IN + 1.2;        //     and then they come on
+  T_POEM  = T_ON + LAMP.rise + FUZZ.wait;    // 27: the poem comes into the sky
+  T_DONE  = T_POEM + SKYLINES.length * SKYSPAN;
   // when each pose is reached, and how the move into it is eased
   TRACK = [
     [T_UNIFY, 'column'], [T_ARMS, 'column'], [T_ARMS + ARMS, 'stand'], [T_GRAB, 'stand'],
     [T_GRAB + 0.55, 'grab'], [T_KICK, 'reach'], [T_KICK + 0.42, 'kick', 'in'], [T_KICK + 0.87, 'flagV', 'out'],
-    [T_KICK + 1.12, 'flagV'], [T_KICK + 1.62, 'flag']               // (between standing and the pole it runs: runJoints)
+    [T_KICK + 1.12, 'flagV'], [T_KICK + 1.62, 'flag'],
+    [T_OFF, 'flag'], [T_OFF + 0.6, 'kick', 'in'], [T_OFF + 1.1, 'reach', 'out'], [T_RUN, 'stand']
   ];
 }
 
@@ -571,7 +549,7 @@ function rigJoints(t) {
     // and the swing runs on through the hips and knees to the feet. A faint
     // slow flutter stays once the rapid waves are done.
     // A breeze stays once the rapid waves are done: gentle, constant, never quite repeating.
-    const calm = 1;
+    const calm = 1 - smooth(phase(t, T_OFF - 0.9, 0.9));          // 15 — it stills itself before getting off
     const fast = wt < WAVE ? Math.sin(Math.PI * wt / WAVE) : 0, slow = 0.24 * smooth(clamp01(wt / WAVE)) * calm;
     const wave = lag => fast * Math.sin(Math.PI * 2 * 3.1 * wt - lag)
       + slow * (Math.sin(Math.PI * 2 * 0.62 * wt - lag) + 0.45 * Math.sin(Math.PI * 2 * 1.07 * wt - 1.6 * lag + 0.8));
@@ -663,15 +641,9 @@ const STAND_HIP = 230 - RIG.hipDrop;                               // as in POSE
 const RUN_R = (GLOBE.r - GLOBE.rise) / Math.cos(Math.asin(-GLOBE.x / GLOBE.r));   // the ground it runs on, from the globe's middle
 const RUN_FROM = Math.asin(-GLOBE.x / GLOBE.r);                    // where on the globe it stands (radians round from the top)
 // how far it has run, and how fast it is going (both as a share of full speed), `since` seconds after setting off
-// 29 — and it comes to a stop the way it set off, RUN_FOR seconds after (unless `endless`).
-function runGone(since, endless) {
-  const start = x => RUN.upTo * (x * x * x - x * x * x * x / 2);     // ground covered getting up to speed, x the share of that time gone
-  if (endless || since < RUN_FOR - RUN.upTo) {
-    const u = clamp01(since / RUN.upTo);
-    return { w: smooth(u), gone: start(u) + Math.max(0, since - RUN.upTo) };
-  }
-  const u = clamp01((RUN_FOR - since) / RUN.upTo);
-  return { w: smooth(u), gone: RUN_FOR - RUN.upTo - start(u) };
+function runGone(since) {
+  const u = clamp01(since / RUN.upTo);
+  return { w: smooth(u), gone: RUN.upTo * (u * u * u - u * u * u * u / 2) + Math.max(0, since - RUN.upTo) };
 }
 const runAngle = t => RUN_FROM + RUN_SPEED * runGone(Math.max(0, t - T_RUN)).gone / RUN_R;
 
@@ -681,8 +653,7 @@ const runAngle = t => RUN_FROM + RUN_SPEED * runGone(Math.max(0, t - T_RUN)).gon
 let STAND_ARM = null;
 let bodySide = [1, 0, 0, 1];                  // the body's left-right axis, and how thin it is front to back (1 = as drawn)
 function runJoints(t, onTheSpot) {                  // onTheSpot: running, but getting nowhere (for looking the screens over)
-  const since = Math.max(0, t - T_RUN), { w, gone } = runGone(since, onTheSpot);
-  const sideOn = smooth(clamp01((onTheSpot ? since : Math.min(since, RUN_FOR - since)) / RUN.turn));     // turned to face the way it runs, and back again at the end
+  const since = Math.max(0, t - T_RUN), { w, gone } = runGone(since);
   const mix = (a, b) => a + (b - a) * w;
   const pA = 0.78 + RUN.rate * since, pB = pA + 0.5;              // side A's leg is the first to come through
   const hipY = mix(STAND_HIP, hipHeight(pA));
@@ -722,10 +693,10 @@ function runJoints(t, onTheSpot) {                  // onTheSpot: running, but g
   const local = [v3.add(sh, v3.mul(neck, RIG.head)), v3.add(sh, v3.mul(spine, RIG.chest)), v3.add(sh, v3.mul(spine, RIG.waist)),
                  aA[0], aB[0], aA[1], aA[2], aB[1], aB[2], gA[0], gB[0], gA[1], gB[1], gA[2], gB[2]];
   // turned to face the way it runs, stood on the globe where it has got to, upright to the ground there
-  const face = Math.PI / 2 * sideOn, cf = Math.cos(face), sf = Math.sin(face);
+  const face = Math.PI / 2 * smooth(clamp01(since / RUN.turn)), cf = Math.cos(face), sf = Math.sin(face);
   const at = onTheSpot ? RUN_FROM : RUN_FROM + RUN_SPEED * gone / RUN_R, up = at - RUN_FROM * (1 - w), cu = Math.cos(up), su = Math.sin(up);
   const base = [GLOBE.x + RUN_R * Math.sin(at), GLOBE.rise - GLOBE.r + RUN_R * Math.cos(at)];
-  bodySide = [cf * cu, -cf * su, -sf, 1 - (1 - RUN.side) * sideOn];   // thinner as it turns side on
+  bodySide = [cf * cu, -cf * su, -sf, 1 - (1 - RUN.side) * smooth(clamp01(since / RUN.turn))];   // thinner as it turns side on
   return local.map(([x, y, z]) => {
     const fx = x * cf + z * sf, fz = -x * sf + z * cf;
     return [base[0] + fx * cu + y * su, base[1] - fx * su + y * cu, fz];
@@ -1763,11 +1734,11 @@ function skyPoem(t, globe, tide, beam) {
   }
   let on = 0;
   if (since >= -3) {                              // the first is made a little before its time
-    // whose turn it is: each stanza comes, stays, goes, and the next follows
-    const turn = Math.max(0, Math.floor(since / SKYSPAN)), index = Math.min(turn, count - 1), at = since - turn * SKYSPAN;
-    if (turn < count && skyReady(index, wide) && since >= 0) {              // 29 — once through, and no more
+    // whose turn it is: each stanza comes, stays, goes, and the next follows; after the last, the first again
+    const turn = Math.max(0, Math.floor(since / SKYSPAN)), index = turn % count, at = since - turn * SKYSPAN;
+    if (skyReady(index, wide) && since >= 0) {
       on = at < SKYPOEM.in ? at / SKYPOEM.in : at < SKYPOEM.in + SKYPOEM.hold ? 1 : Math.max(0, 1 - (at - SKYPOEM.in - SKYPOEM.hold) / SKYPOEM.out);
-      if (at > SKYPOEM.in && index + 1 < count) skyReady(index + 1, wide);    // the next is made while this one is up
+      if (at > SKYPOEM.in) skyReady((index + 1) % count, wide);          // the next is made while this one is up
       const pic = skyPics[index];
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, pic.tex);
@@ -2042,10 +2013,10 @@ function render(t) {
   gl.bindTexture(gl.TEXTURE_2D, field[cur].tex);
   gl.uniform1i(CHURN.uPrev, 0);
   gl.uniform1ui(CHURN.uFrame, frame++);
-  const lastness = smooth(phase(t, T_LAST, SETTLE.lastFor)), last = lastness > 0;      // 14, 29 — the last scene comes on before the run now, and gradually: clouds, and the planet lower
+  const last = t >= T_BURST + BURST * 0.85;               // 14 — from the white on: the last scene, with clouds
   gl.uniform1f(CHURN.uRadius, last ? LAST.reach : RADIUS);
   gl.uniform1f(CHURN.uSwitch, SWITCH);
-  gl.uniform4f(CHURN.uGlobe, lastGlobe[0], lastGlobe[1], lastGlobe[2], lastness * (LAST.grow + (CHASE.grow - LAST.grow) * lastChase[1]));
+  gl.uniform4f(CHURN.uGlobe, lastGlobe[0], lastGlobe[1], lastGlobe[2], !last ? 0 : LAST.grow + (CHASE.grow - LAST.grow) * lastChase[1]);
   gl.uniform3f(CHURN.uSky, W, HGT, t * LAST.drift - CHASE.sky * lastChase[0]);   // 16 — the clouds slide back as the camera goes after it
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   cur = 1 - cur;
@@ -2153,11 +2124,11 @@ function render(t) {
   gl.uniform1f(BODY.uTime, t);
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE);
   // 12 — as the flag waves the camera moves up a little and looks down
-  const tilt = smooth(phase(t, T_TILT, 2.6));
+  const tilt = smooth(phase(t, T_KICK + 0.6, 2.6));
   let cam = M.mul(M.rotX(TILT_UP * DEG * tilt), M.rotY(TILT_OVER * DEG * tilt));
   let scale = UNIT / pxPerUnit;                         // drawing pixels per screen pixel
   let mapX = -W / 2 * scale - AXIS_X * UNIT;
-  let mapY = -HGT / 2 * scale - GROUND * UNIT + LAST.lower * lastness;   // 14 — the planet sits a little lower
+  let mapY = -HGT / 2 * scale - GROUND * UNIT + (last ? LAST.lower : 0);   // 14 — the planet comes back a little lower
   let pivot = PIVOT;
   const look = STUDY ? studyView() : null;              // 17 — looking the screens over: a camera of its own
   if (look) {
@@ -2168,7 +2139,7 @@ function render(t) {
 
   // 11 — the globe: its top is the ground under the figure. Seen through the
   // same camera, this is where its outline falls on the screen.
-  const condensed = phase(t, T_SET, GLOBE.condense);
+  const condensed = phase(t, T_POLE, GLOBE.condense);
   let globePx = [W / 2, HGT / 2, 1e6, 0];
   if (condensed > 0) {
     const d = [GLOBE.x - pivot[0], GLOBE.rise - GLOBE.r - pivot[1], -pivot[2]];
@@ -2218,23 +2189,20 @@ function render(t) {
     }
   }
   lastChase = [gone, chasing];
-  // 29 — once it has stopped, the figure is the standing one again, where it always stood; so the camera is
-  // counted from there. Nothing else in the world tells one place on the planet from another.
-  const settled = t >= T_STOP && !look, rebase = settled ? runAngle(T_STOP) - RUN_FROM : 0;
-  const turned = -(gone - rebase), rc = Math.cos(turned), rs = Math.sin(turned);
+  const turned = -gone, rc = Math.cos(turned), rs = Math.sin(turned);
   // the moving body, the pole and the globe, as both passes below need them
   const up = phase(t, T_POLE, POLE_RISE), poleTop = POLE.top * (0.3 * up + 0.7 * smooth(up));
   // (looking the screens over, its feet come down on the beat: the first of them as the clock starts)
   const runT = look ? T_RUN + (5 + 1 - 0.78) / RUN.rate + clock : t;   // the time the runner is at
-  const joints = moving > 0 ? (look ? runJoints(runT, true) : t >= T_RUN && !settled ? runJoints(t) : rigJoints(t)).map(j => look && look.id ? [0, -9000, 0] : j).flat() : null;   // (a screen looked at on its own: no figure)
+  const joints = moving > 0 ? (look ? runJoints(runT, true) : t >= T_RUN ? runJoints(t) : rigJoints(t)).map(j => look && look.id ? [0, -9000, 0] : j).flat() : null;   // (a screen looked at on its own: no figure)
   //   // 10, 12, 15 — the body
   // 18 — what is switched on, as lamps: the screens (only the ones that are there), or the ring of phones
   const lamps = new Float32Array(20), faces = new Float32Array(15);
   // 25 — in the piece itself the rings come to the running figure once the camera has it; looking them over, they are just there
-  const phones = look ? !look.id && SHOWING === 'phones' : t >= T_RINGS && t < T_SAID + SETTLE.leave + RINGS_IN;
+  const phones = look ? !look.id && SHOWING === 'phones' : t >= T_RINGS;
   const stage = look ? STAGE : stageAt(runAngle(t));                  // set down wherever the figure is
-  const appear = look ? 1 : smooth(phase(t, T_RINGS, RINGS_IN)) * (1 - smooth(phase(t, T_SAID + SETTLE.leave, RINGS_IN)));   // 29 — and they go the way they came
-  const power = look ? look.power : smooth(phase(t, T_ON, LAMP.rise)) * (1 - smooth(phase(t, T_SAID + SETTLE.dark, SETTLE.darkFor)));
+  const appear = look ? 1 : smooth(phase(t, T_RINGS, RINGS_IN));
+  const power = look ? look.power : smooth(phase(t, T_ON, LAMP.rise));
   const told = look ? clock : t - T_RINGS;                            // seconds the rings have had to drift and the light to go round
   const beamAt = look ? look.beam : Math.PI * 2 * (CALM ? LAMP.beam.calm : LAMP.beam.rate) * told;
   let beats = 0;                                                      // 24 — how many beats have gone by
@@ -2291,14 +2259,14 @@ function render(t) {
     gl.uniform3fv(to.uJ, joints);
     gl.uniform4f(to.uSize, RIG.torsoR, RIG.legR, RIG.armR, RIG.headR);
     gl.uniform1f(to.uBlend, RIG.blend);
-    gl.uniform4fv(to.uSide, (t >= T_RUN && !settled) || look ? bodySide : [1, 0, 0, 1]);
+    gl.uniform4fv(to.uSide, t >= T_RUN || look ? bodySide : [1, 0, 0, 1]);
     gl.uniform1f(to.uScreens, phones ? 7 : !look ? 0 : look.id ? 1 + VIEWS.indexOf(look.id) : 1);
     gl.uniform4fv(to.uRing, ring);
     gl.uniform3f(to.uBounce, beats, BEAT.drop[0], BEAT.drop[1]);
     const [se, su, ss] = stage.frame;
     gl.uniformMatrix3fv(to.uStage, false, [se[0], su[0], ss[0], se[1], su[1], ss[1], se[2], su[2], ss[2]]);
     gl.uniform3fv(to.uStageAt, stage.at);
-    gl.uniform4f(to.uPole, POLE.x, poleTop - POLE.top - 60, poleTop, up > 0 && !STUDY ? POLE.r : 0);   // 11 — the pole comes up
+    gl.uniform4f(to.uPole, POLE.x, poleTop - POLE.top - 60, poleTop, up > 0 && gone < CHASE.poleGone && !STUDY ? POLE.r : 0);   // 11 — the pole comes up
     gl.uniform4f(to.uBall, GLOBE.x, GLOBE.rise - GLOBE.r, 0, GLOBE.r);
     gl.uniformMatrix3fv(to.uRoll, false, [rc, rs, 0, -rs, rc, 0, 0, 0, 1]);   // 16 — the camera, gone round the world
   };
@@ -2363,7 +2331,7 @@ function render(t) {
   gl.uniform1f(SHOW.uFade, Math.pow(smooth(phase(t, T_RISE + 0.3, FADE_IN)), 1.3));   // 2 — slowly out of black
   gl.uniform4fv(SHOW.uGlobe, globePx);
   lastGlobe = globePx;
-  gl.uniform1f(SHOW.uClouds, 0.085 + (LAST.clouds - 0.085) * lastness);
+  gl.uniform1f(SHOW.uClouds, last ? LAST.clouds : 0.085);
   const sunAt = SUN.map((v, k) => v + (SUN_END[k] - v) * tilt), sun = v3.mul(sunAt, 1 / v3.len(sunAt));
   gl.uniform3f(SHOW.uSun, rc * sun[0] - rs * sun[1], rs * sun[0] + rc * sun[1], sun[2]);   // the light goes round with the camera
   gl.uniform3f(SHOW.uSunSeen, cam[0] * sun[0] + cam[4] * sun[1] + cam[8] * sun[2],
@@ -2371,7 +2339,7 @@ function render(t) {
   const shadow = joints ? SHADOW * globePx[3] : 0;      // 11 — shadows come in with the globe
   gl.uniform1f(SHOW.uPower, power * appear);
   const fuzzing = look ? clock - LAMP.wait - LAMP.rise - FUZZ.wait : t - T_ON - LAMP.rise - FUZZ.wait;      // 26 — seconds since its body began to turn
-  const ghost = look ? 0 : smooth(phase(t, T_POEM - FUZZ.wait, FUZZ.wait)) * (1 - smooth(phase(t, T_SAID + SETTLE.solid, FUZZ.wait)));   // 27, 29 — it turns to static and goes thin for the poem, and comes back whole after it
+  const ghost = look ? 0 : smooth(phase(t, T_POEM - FUZZ.wait, FUZZ.wait));               // 27 — in the piece it turns once, for good, and goes thin
   gl.uniform1f(SHOW.uFuzz, !look ? FUZZ.most * ghost : phones && fuzzing > 0 ? FUZZ.most * (0.5 - 0.5 * Math.cos(Math.PI * 2 * fuzzing / FUZZ.every)) : 0);
   gl.uniform1f(SHOW.uGhost, ghost);
   skyPoem(look ? -1e9 : t, lastGlobe, tide, beamAt);
@@ -2465,9 +2433,9 @@ let lastChase = [0, 0];                                // how far round the came
 const restart = () => { t0 = null; lastChase = [0, 0]; reseed(); };
 addEventListener('keydown', e => {
   if (e.key === 'r' || e.key === 'R') restart();
-  else if (e.code === 'Space' || e.key === 'ArrowRight' || e.key === 'Enter') {     // skip the opening: to the planet, just before the figure sets off
+  else if (e.code === 'Space' || e.key === 'ArrowRight' || e.key === 'Enter') {     // skip the opening: to the white, and so to the planet
     e.preventDefault();
-    if (FREEZE === null && tNow > 0.5 && tNow < T_RUN - 1) t0 = performance.now() - (T_RUN - 0.4) * 1000;
+    if (FREEZE === null && tNow > 0.5 && tNow < T_BURST + BURST * 0.85) t0 = performance.now() - (T_BURST + BURST * 0.9) * 1000;
   }
 });
 

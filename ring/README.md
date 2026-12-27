@@ -314,15 +314,3 @@ set in: white on plain black.
   (`SKYPOEM.crackle.strikes`, `least`). `LAMP.spill` is how far a lit screen's
   glare reaches beyond it. The whole picture therefore swings with the lights,
   about 2.4 times a second at `LAMP.beam.rate` 1.2: see the note on flashing.
-- Step 29, the order (`schedule()`, `SETTLE`): the pole comes last. After the
-  arms drop the globe forms on its own (`T_SET`), the camera goes up
-  (`T_TILT`), the last scene's look comes on gradually (`T_LAST`, `lastness`:
-  planet lower, clouds) and the figure runs (`T_RUN`). Rings, screens and the
-  poem follow, the poem once through (`T_SAID`). Then the screens go dark, the
-  rings dissolve, the figure comes back whole and stops (`T_STOP`; `runGone()`
-  slows it the way it set off), and the pole, flag, glowing shadow, burst and
-  return play (`T_POLE` to `T_BACK`), ending on the flag in the breeze. Once
-  stopped, the figure is the standing rig again in its original place and the
-  camera's turn is counted from there (`rebase` in `render()`): nothing else
-  tells one place on the planet from another. Space/Enter now skips to just
-  before the run.
