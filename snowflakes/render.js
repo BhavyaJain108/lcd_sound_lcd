@@ -215,6 +215,11 @@ const Render = (() => {
       return mix(mix(a, b, w.x), mix(d, e, w.x), w.y) / 4294967296.0;
     }
     ${REELS_GLSL}
+    uniform sampler2D uRock;                     // where the rock is, one value to a heat cell (1: rock, 0: sea floor)
+    // how far the spot q on screen is sea floor: a reel's colours keep to that, off the rock
+    float seaAt(vec2 q) {
+      return 1.0 - smoothstep(0.03, 0.45, texture(uRock, (uCam + vec2(q.x, float(uSize.y) - q.y)) / uCellPx / vec2(uGrid)).r);
+    }
     vec2 inDisc(uint bits, float radius) {       // a random offset inside a disc
       float a = float(bits & 0xffffu) / 65535.0 * 6.2831853;
       return sqrt(float(bits >> 16u) / 65535.0) * radius * vec2(cos(a), sin(a));
@@ -232,6 +237,7 @@ const Render = (() => {
       // further away and mostly from one side, so the reel is dragged and
       // smeared through the static by the static's own churn.
       vec4 reel = reelAt(gl_FragCoord.xy, uTime);
+      reel.a *= seaAt(gl_FragCoord.xy);
       float reseed = uReseed < 0.5 ? uReseed * (1.0 - 0.7 * reel.a) : uReseed;
       if (u < reseed || fresh) {
         vec2 q = gl_FragCoord.xy + inDisc(h.y, uSmear);   // smeared, so nothing has an edge
@@ -283,6 +289,7 @@ const Render = (() => {
         pale += (1.0 - pale) * 0.55 * seed.a;
         // the reel's own colour, with far fewer of its grains paled, so it reads
         vec4 here = reelAt(q, uTime);
+        here.a *= seaAt(q);
         seed.rgb = mix(seed.rgb, here.rgb, here.a);
         pale *= 1.0 - 0.75 * here.a;
         colour = vec4(mix(seed.rgb, vec3(1.0), pale), 1.0);
@@ -345,7 +352,6 @@ const Render = (() => {
     uniform vec4 uBloomAt[${BLOOMS}];        // where each comes out (buffer px); when it began (seconds); its kind: 0 a pour, 1 oil
     uniform vec4 uBloomIs[${BLOOMS}];        // how far it reaches (spacings); its gradient's row; how long it lasts (seconds)
     ${WATER}
-    ${REELS_GLSL}
     in vec2 vLocal, vTurn;
     in float vLayer, vEdge, vGlow, vSeed;
     out vec4 colour;
@@ -530,15 +536,6 @@ const Render = (() => {
         float gleam = mix(0.18 + 1.5 * lit * lit + 1.2 * glimmer(water.x) + 0.7 * twinkle,
                           0.1 + 0.9 * (smoothstep(0.62, 0.95, lit) + 1.1 * glimmer(water.x)), oily);
         pale += (1.0 - pale) * clamp(on * smoothstep(0.5, 0.86, lightness) * gleam, 0.0, 1.0);
-      }
-      // A reel here? The snowflake's own grains take its colours: partly the
-      // colour at this very grain, mostly the one colour at the snowflake's
-      // middle, so that on the rock the reel breaks up into snowflakes.
-      if (uReelN > 0) {
-        vec2 middle = gl_FragCoord.xy - girth * uUnitPx * vec2(vLocal.x * vTurn.x - vLocal.y * vTurn.y, -(vLocal.x * vTurn.y + vLocal.y * vTurn.x));
-        vec4 reel = reelAt(mix(gl_FragCoord.xy, middle, 0.65), uTime);
-        body = mix(body, reel.rgb, reel.a);
-        pale *= 1.0 - 0.6 * reel.a;
       }
       colour = vec4(mix(body, vec3(1.0), pale), 1.0);
     }`;
@@ -1108,6 +1105,18 @@ const Render = (() => {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     R.staticPx = R.camPx; R.staticUnit = R.unit * R.dpr;
+    // where the rock is: the vessel's fertile ground, one value to a heat cell, wrapping round as the vessel does
+    const rock = new Uint8Array(sim.gw * sim.gh);
+    if (sim.terrain) for (let gy = 0, c = 0; gy < sim.gh; gy++) for (let gx = 0; gx < sim.gw; gx++) rock[c++] = 255 * sim.fertile((gx + 0.5) * Sim.CELL, (gy + 0.5) * Sim.CELL);
+    if (!R.rockTex) R.rockTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, R.rockTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, sim.gw, sim.gh, 0, gl.RED, gl.UNSIGNED_BYTE, rock);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
     ctx.sim = sim;
     flood();
   }
@@ -1282,6 +1291,9 @@ const Render = (() => {
       gl.uniform2f(u.uDrift, R.camPx[0], -R.camPx[1]);
       gl.uniform1i(u.uBlooms, blooms.going);
       reels.give(gl, u);
+      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, R.rockTex);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(u.uRock, 5);
       if (blooms.going) { gl.uniform4fv(u.uBloomAt, blooms.at); gl.uniform4fv(u.uBloomIs, blooms.is); }
       gl.uniform1ui(u.uFrame, R.frame++);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1379,7 +1391,6 @@ const Render = (() => {
       gl.uniform1f(u.uUnitPx, R.unit * R.dpr);
       const going = blooms.pack(c);
       gl.uniform1i(u.uBlooms, going);
-      reels.give(gl, u);
       if (going) { gl.uniform4fv(u.uBloomAt, blooms.at); gl.uniform4fv(u.uBloomIs, blooms.is); }
       gl.bindVertexArray(R.quadVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.quadBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, R.quads.subarray(0, verts * 10), gl.DYNAMIC_DRAW);

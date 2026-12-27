@@ -5,9 +5,10 @@
 // the way a wave runs up a beach, and drawing back the way it came. Up to
 // three are in at a time. What a wave does is up to the two features:
 //
-// 'reels' (key E): the reel's COLOURS go into the grain. Where it is in, the
-//   static is seeded in its colours and the snowflakes' grains take them (all
-//   of that is in render.js: reelAt and the two shaders).
+// 'reels' (key E): the reel's COLOURS go into the grain of the sea floor.
+//   Where it is in, over water, the static is seeded in its colours (that is
+//   in render.js: reelAt and the static's shader). The rock and its
+//   snowflakes are left alone.
 //
 // 'mosh' (key X): DATAMOSHING proper. In a compressed video most frames are
 //   not pictures: they only say how blocks of the last picture should move.
