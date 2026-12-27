@@ -16,6 +16,7 @@
 
 (() => {
   const TICK = 1 / 30;
+  const PACE = 1.5;          // how fast the vessel's own clock runs against ours: everything in it happens this much sooner
   const HEAD_START = 20;     // seconds the reaction has already been running when we jump in
   const WORLD = 2;           // the surface is this many screens across, and this many down
   const PAN = 0.7;           // holding an arrow key moves this many screen-heights (shorter side) a second
@@ -24,9 +25,10 @@
   // The surface: three quarters open water, the rest rock — fertile ground
   // packed solid with snowflakes from the start, in masses tens of spacings
   // across with ragged edges, that hold together even where no energy reaches
-  // and keep their outline: hardly anything new appears out on the water.
+  // and mostly keep their outline: a fifth of what would appear out on the water does, so
+  // a fringe of snowflakes spreads out from the rock and is taken back.
   const SURFACE = { patch: 34, water: 0.75, shore: 0.03, rough: 0.3, region: 40, scale: [1.2, 2.1], skew: 1.5,
-                    lively: 4, packed: true, hold: 1, border: 0.93 };
+                    lively: 9, packed: true, hold: 1, border: 0.8 };
   const GLIDE = 1.5;         // how quickly the camera takes up the drift it is asked for (and loses it), per second
 
   const stage = document.getElementById('stage');
@@ -140,7 +142,7 @@
     cam.moving.x += (cam.asked.x - cam.moving.x) * ease; cam.moving.y += (cam.asked.y - cam.moving.y) * ease;
     cam.x += cam.moving.x * dt; cam.y += cam.moving.y * dt;
     owed = Math.min(owed, 2 * TICK);          // on a slow machine, fall behind rather than pile up
-    while (owed >= TICK) { owed -= TICK; Sim.step(sim, TICK); World.run('step', sim, TICK, ctx); }
+    while (owed >= TICK) { owed -= TICK; Sim.step(sim, TICK * PACE); World.run('step', sim, TICK * PACE, ctx); }
   }
 
   function frame(now) {

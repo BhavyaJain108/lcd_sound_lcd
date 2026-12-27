@@ -180,6 +180,7 @@ complex without being fed.
   seconds; kindling asks first whether it would happen even with every neighbour
   ready, and only then looks the neighbours up. With 9,000 snowflakes one step of
   the page's vessel took 2.6 ms where it was measured, thirty times a second.
+- **Pace.** The page runs the vessel's clock one and a half times faster than ours (`PACE` in `main.js`), gives fertile ground nine times the bursts (`lively`), and lets a fifth of the would-be newcomers on open water appear (`border: 0.8`). Against the earlier settings (`lively: 4`, `border: 0.93`, no `PACE`) that is about six times as many layers grown and shed a second (about 2,600 against 430 over the whole surface), a third of the snowflakes changing at any moment where it was a tenth, and a fringe of some 1,900 snowflakes out on the water where there were about 220. The figures below are for the earlier settings.
 - **Borders.** The page's terrain also sets `border: 0.93`: of the snowflakes that would appear out on open water (shed layers landing, a third kindled beside a pair, one left by a burst), 93% never do. So the rock fills in and reacts but keeps its outline. In a two-minute run the snowflakes off the rock fell from 339 to 243 while those on it rose from 7,400 to 9,200.
 - **Skipping ahead.** `Sim.warm(sim, seconds)` runs the opening and then that many
   seconds of reaction in fifth-of-a-second steps instead of sixtieths. Several bursts

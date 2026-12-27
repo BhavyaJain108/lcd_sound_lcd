@@ -6,7 +6,7 @@
 // switching this off lets the camera glide to a stop.
 
 (() => {
-  const DRIFT = 2;                          // spacings per second, zoomed right out
+  const DRIFT = 3.2;                        // spacings per second, zoomed right out
   const SWAY = [[0.45, 19], [0.2, 7.3]];    // the course wanders: radians either way, every so many seconds
 
   World.add({
