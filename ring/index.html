@@ -192,6 +192,14 @@
       letters are white, stand a little off the sky and throw a shadow on
       it. Behind a television or a phone they turn over, to black.
 
+  28. Everything goes against the screens. As the lights go round, how
+      brightly the screens show to us rises and falls; the world and the
+      sky go down as it rises and come back as it falls, the words turn
+      from light to dark and back, and the crackle round them is pulled
+      furthest at its height and struck in step with the lights' turning.
+      The words are made of the same static as the rest. A lit screen's
+      light reaches further beyond it.
+
   Space / right arrow / Enter: skip the opening.   R: replay.   ?loop  loops.
   ?t=<seconds>  freezes a frame.   A tap does nothing.   ?screens  shows the
   screens' placement instead of playing; ?screens&tour  also goes round each
@@ -740,7 +748,10 @@ const LAMP = { soft: 420 * 420,              // keeps a lamp's light from runnin
                                              // screens: darkest when the screens blaze, back to full day when the lights are
                                              // round the open front and no screen has any to show
                edge: 9,                      // how sharp the shadows they throw are (the sun's is 14)
-               glare: 3.4,                   // how strongly a lit face's light spills over what is round it
+               glare: 4.0,                   // how strongly a lit face's light spills over what is round it
+               spill: 2.3,                   // 28 — and how far beyond the screen it reaches (1.5 = about a screen's width)
+               tide: { back: 0.2,            // 28 — how much a screen with its back to us counts toward what we see of their light, against one facing us
+                       least: 0.3 },         //      how much of their dimming the world and sky keep while the screens show dark
                gleam: [0.05, 0.50, 9],       // what of them shows on the figure's wet body: how much as soft light on the side
                                              // facing a screen, how much as that screen's reflection, and how tight the reflection is
                // 19 — the light goes round. The screens are windows onto one ring of screen round the figure, and
@@ -821,7 +832,8 @@ const SKYPOEM = { in: 1.6, hold: 6, out: 1.2, gap: 0.6,     // 27 — a whole st
                   crackle: { reach: 30,                     // the stanza's outer border crackles, and only that: this far in from its edge is caught up in it, grid units (inside that the text is steady)
                              height: 34,                    //   a usual peak pulls the border out this far, grid units; it is only ever pulled out, never pushed in
                              step: 4.5,                     //   it is a wave of straight stretches this long,
-                             flicker: 16,                   //   re-struck this many times a second on top of its slower swell,
+                             strikes: 12,                   //   re-struck this many times in each turn of the screens' lights, on top of its slower swell (28: it keeps time with them),
+                             least: 0.25,                   //   pulled this much of its full reach while the screens show dark, and all of it as they show brightest,
                              bolt: [0.16, 2.3] },           //   and at each strike this share of its points leap this many times further
                   shadow: [5, 0.88],                        // how far the letters' shadow falls on the sky, px, and how dark it is
                   look: { grow: 0.006,                      // to be read at this size and against a light sky, the letters keep their drawn shapes here: their edges hardly bow,
@@ -1445,7 +1457,7 @@ void main() {
     float x = float(i) * 0.375, w = exp(-0.5 * x * x);
     vec4 a = texture(uSrc, uv + uStepC * float(i));
     vec4 b = texture(uSrc, uv + uStepR * float(i));
-    vec4 g = texture(uSrc, uv + uStepC * float(i) * 1.5);          // 18 — a screen's face (it carries no halo mark), spread wide: its glare
+    vec4 g = texture(uSrc, uv + uStepC * float(i) * ${LAMP.spill.toFixed(2)});          // 18 — a screen's face (it carries no halo mark), spread wide: its glare
     c += w * (uFirst > 0.5 ? a.g : a.r);
     r += w * (uFirst > 0.5 ? b.b : b.g);
     f += w * (uFirst > 0.5 ? max(g.a - g.g - g.b, 0.0) * g.r / max(g.a, 1e-3) + g.b * smoothstep(0.5, 0.95, g.r / max(g.a, 1e-3)) : g.b);   // (weighed by how bright it is there; and a body the light shows through)
@@ -1476,6 +1488,8 @@ uniform float uGhost;                                  // 27: how far it has gon
 uniform sampler2D uPoem;                               // 27: the stanza in the sky: alpha 1 where a letter is
 uniform vec4 uPoemBox;                                 //     the glass: the sky's left, right, top, and its floor where no planet is under it, px
 uniform float uPoemTime;                               //     seconds, for what moves in it
+uniform float uPoemStrike;                             //     which strike of the crackle this is: it counts up as the screens' lights go round
+uniform float uTide;                                   // 28: how brightly the screens show to us just now, 0 to 1
 uniform vec4 uPoemRim;                                 //     its outer border, in half-widths and half-heights of the picture: where the letters end (x, y), how far in the crackle reaches (x, y)
 uniform vec4 uPoemZap;                                 //     the crackle: how far a peak pulls (x, y), and how many straight stretches along half the picture (x, y)
 uniform vec4 uPoemAt;                                  //     where the stanza is on the glass: its middle, and its half-width and half-height (the glass runs -1 to 1)
@@ -1561,7 +1575,7 @@ float zapPoint(float i, float seed, float strike) {
   return abs(h);
 }
 float zap(float u, float seed) {
-  float i = floor(u), strike = floor(uPoemTime * ${SKYPOEM.crackle.flicker.toFixed(1)});
+  float i = floor(u), strike = uPoemStrike;
   return mix(zapPoint(i, seed, strike), zapPoint(i + 1.0, seed, strike), u - i);
 }
 float poemAt(vec2 px) {
@@ -1637,9 +1651,13 @@ void main() {
     ink = poemAt(gl_FragCoord.xy) * come;
     float fall = 0.0;                                                     // the letters up and to the left of here stand in the light
     for (int k = 1; k <= 3; k++) fall += poemAt(gl_FragCoord.xy + vec2(-1.0, 1.0) * ${SKYPOEM.shadow[0].toFixed(1)} * float(k) / 3.0) / 3.0;
-    field *= 1.0 - ${SKYPOEM.shadow[1].toFixed(2)} * fall * come * (1.0 - ink) * (1.0 - shut);
+    // 28 — the words are made of the same static as everything else, and go against the screens: light while
+    // the screens show dark, dark as they show bright
+    float against = smoothstep(0.3, 0.7, uTide), grainy = mix(t, fizz.x, 0.6);
+    vec3 wordLight = mix(vec3(0.70), vec3(1.0), grainy), wordDark = mix(vec3(0.0), vec3(0.22), grainy);
+    field *= 1.0 - ${SKYPOEM.shadow[1].toFixed(2)} * (1.0 - 0.7 * against) * fall * come * (1.0 - ink) * (1.0 - shut);
     screened = ink * shut;                                                // behind a screen a letter turns over: black
-    field = mix(field, mix(vec3(1.0), vec3(0.03), screened), ink);
+    field = mix(field, mix(mix(wordLight, wordDark, against), mix(wordDark, wordLight, against), screened), ink);   // behind a screen a letter is the other of the two
   }
   // 26 — the figure's own body goes the same way and comes back: its static is lit by what light the liquid caught
   float self = uFuzz > 0.0 && cov > 0.001 ? uFuzz * clamp(fig.g / cov, 0.0, 1.0) : 0.0;
@@ -1653,7 +1671,7 @@ void main() {
 
   vec3 spread = texture(uGlow, gl_FragCoord.xy / uRes).rgb;
   if (uScreens > 0.5 && uPower > 0.0)                    // 18 — a lit face glares: its light spills over what is round it
-    col = mix(col, vec3(1.0), min(${LAMP.glare.toFixed(2)} * uPower * pow(spread.b, 1.1) * (1.0 - 0.9 * (1.0 - face) * (1.0 - glowing) * cov), 0.96));   // (not over what is solid: that stays a dark shape against it)
+    col = mix(col, vec3(1.0), min(${LAMP.glare.toFixed(2)} * uPower * pow(spread.b, 0.95) * (1.0 - 0.9 * (1.0 - face) * (1.0 - glowing) * cov), 0.96));   // (not over what is solid: that stays a dark shape against it)
   vec2 halo = clamp(spread.rg * 2.0, 0.0, 1.0);          // 1 at an edge, 0 away
   float pd = distance(gl_FragCoord.xy, uPulse.xy) / max(uPulse.z, 1.0);
   float dens = (max(pow(halo.r, 1.5), pow(halo.g, 1.5)) * uDensity + uPulseAmt * exp(-pd * pd)) * (1.0 - cov);
@@ -1702,7 +1720,7 @@ function skyReady(index, wide) {                  // whether stanza `index` has 
   w.step++;
   return false;
 }
-function skyPoem(t, globe) {
+function skyPoem(t, globe, tide, beam) {
   const since = t - T_POEM, count = SKYLINES.length;
   // the glass: the sky that shows, from near the top of the screen down to the top of the planet
   const x0 = Math.round(W * SKYPOEM.edge), top = HGT - Math.round(HGT * SKYPOEM.top), floor = HGT * SKYPOEM.floor;
@@ -1730,7 +1748,9 @@ function skyPoem(t, globe) {
       gl.uniform1f(SHOW.uPoemTime, t);
       const { reach, height, step } = SKYPOEM.crackle, hw = pic.W / 2, hh = pic.H / 2;      // the crackle's sizes, against the picture's
       gl.uniform4f(SHOW.uPoemRim, 1 - pic.pad / hw, 1 - pic.pad / hh, reach * pic.unit / hw, reach * pic.unit / hh);
-      gl.uniform4f(SHOW.uPoemZap, height * pic.unit / hw, height * pic.unit / hh, hw / (step * pic.unit), hh / (step * pic.unit));
+      const pull = height * (SKYPOEM.crackle.least + (1 - SKYPOEM.crackle.least) * tide) * pic.unit;     // 28 — the border is pulled furthest as the screens show brightest
+      gl.uniform4f(SHOW.uPoemZap, pull / hw, pull / hh, hw / (step * pic.unit), hh / (step * pic.unit));
+      gl.uniform1f(SHOW.uPoemStrike, Math.floor(beam / (Math.PI * 2) * SKYPOEM.crackle.strikes));     //      and it is struck afresh in step with the lights' turning
     }
   }
   gl.uniform1f(SHOW.uPoemOn, on);
@@ -1768,7 +1788,7 @@ const SEED  = program(FULL_VERT, SEED_FRAG, ['uSeed', 'uRes']);
 const CHURN = program(FULL_VERT, CHURN_FRAG, ['uPrev', 'uFrame', 'uRadius', 'uSwitch', 'uGlobe', 'uSky']);
 const SHOW  = program(FULL_VERT, SHOW_FRAG, ['uField', 'uFig', 'uGlow', 'uRes', 'uLow', 'uHigh', 'uFloor', 'uGain', 'uLiquid',
   'uDensity', 'uFrame', 'uPulse', 'uPulseAmt', 'uGlobe', 'uSun', 'uSunSeen', 'uShadow', 'uFade',
-  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uBounce', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds', 'uPower', 'uLamp', 'uLampFace', 'uDusk', 'uFuzz', 'uGhost', 'uPoem', 'uPoemBox', 'uPoemAt', 'uPoemTime', 'uPoemRim', 'uPoemZap', 'uPoemOn']);
+  'uMap', 'uRot', 'uPivot', 'uEye', 'uJ', 'uSize', 'uBlend', 'uSide', 'uScreens', 'uStage', 'uStageAt', 'uRing', 'uBounce', 'uPole', 'uBall', 'uRoll', 'uEnd', 'uBurst', 'uClouds', 'uPower', 'uLamp', 'uLampFace', 'uDusk', 'uFuzz', 'uGhost', 'uPoem', 'uPoemBox', 'uPoemAt', 'uPoemTime', 'uPoemRim', 'uPoemZap', 'uPoemStrike', 'uTide', 'uPoemOn']);
 
 function makeMesh(geo) {
   const vao = gl.createVertexArray();
@@ -2185,6 +2205,7 @@ function render(t) {
   if (!phones) ringAt = null;
   let ring = [0, 0, 0, 0];                                            // 20 — the ring's middle (the head, in the stage's space) and its turn
   let ablaze = 0, could = 0;                                          // 19 — how much of all of them is alight just now
+  let shown = 0, showing = 0;                                         // 28 — and how much of that the viewer sees: a screen behind the figure faces us, one in front has its back to us
   const columns = at => {                                             // how much light the columns put at that place on the ring
     let lights = 0;
     for (let n = 0; n < LAMP.beam.sides * LAMP.beam.lights; n++) {
@@ -2209,6 +2230,8 @@ function render(t) {
       const far = v3.len(mid), l = v3.mul(mid, 1 / far), lights = columns(a);
       const lamp = TVS.glow / (Math.max((l[1] + LAMP.wrap) / (1 + LAMP.wrap), 0) * Math.max(-v3.dot(face, l), 0) / (far * far + LAMP.soft));
       ablaze += lights; could += 1;
+      const toUs = LAMP.tide.back + (1 - LAMP.tide.back) * Math.max(0, -out[2]);
+      shown += lights * toUs; showing += toUs;
       lamps.set([...fromStage(stage, mid, stage.at), lamp * (LAMP.beam.rest + (1 - LAMP.beam.rest) * lights)], k * 4);
       faces.set(fromStage(stage, face), k * 3);
     }
@@ -2220,6 +2243,10 @@ function render(t) {
     faces.set(fromStage(STAGE, sc.rows[2]), k * 3);
   });
   const blaze = (could ? Math.pow(ablaze / could, 0.8) : 0) * (phones ? PHONES.dims : 1);   // 0 with no light behind any of them, 1 with all the screens at their brightest
+  // 28 — the tide: how brightly the screens show to us just now, 0 to 1. It rises and falls as the lights go round,
+  // and the world, the sky, the words and the crackle round them all go against it.
+  const tide = showing ? shown / showing : could ? ablaze / could : 0;
+  const ebb = look ? blaze : (LAMP.tide.least + (1 - LAMP.tide.least) * tide) * PHONES.dims;      // how far world and sky go down with it
   const rigUniforms = to => {
     gl.uniform3f(to.uMap, mapX, mapY, scale);
     gl.uniformMatrix3fv(to.uRot, false, [cam[0], cam[4], cam[8], cam[1], cam[5], cam[9], cam[2], cam[6], cam[10]]);
@@ -2311,10 +2338,11 @@ function render(t) {
   const ghost = look ? 0 : smooth(phase(t, T_POEM - FUZZ.wait, FUZZ.wait));               // 27 — in the piece it turns once, for good, and goes thin
   gl.uniform1f(SHOW.uFuzz, !look ? FUZZ.most * ghost : phones && fuzzing > 0 ? FUZZ.most * (0.5 - 0.5 * Math.cos(Math.PI * 2 * fuzzing / FUZZ.every)) : 0);
   gl.uniform1f(SHOW.uGhost, ghost);
-  skyPoem(look ? -1e9 : t, lastGlobe);
+  skyPoem(look ? -1e9 : t, lastGlobe, tide, beamAt);
   gl.uniform4fv(SHOW.uLamp, lamps);
   gl.uniform3fv(SHOW.uLampFace, faces);
-  gl.uniform4f(SHOW.uDusk, LAMP.dusk * blaze, LAMP.sky * blaze, LAMP.edge, LAMP.shadow);   // 19 — world and sky go down as the screens blaze
+  gl.uniform4f(SHOW.uDusk, LAMP.dusk * ebb, LAMP.sky * ebb, LAMP.edge, LAMP.shadow);   // 19, 28 — world and sky go down as the screens blaze
+  gl.uniform1f(SHOW.uTide, look ? 0 : tide);
   gl.uniform1f(SHOW.uShadow, shadow);
   if (shadow > 0 || look || phones) rigUniforms(SHOW);
 

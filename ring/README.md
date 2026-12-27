@@ -305,3 +305,12 @@ set in: white on plain black.
   steady and its words tight. Letters are white, with a shadow on the sky, and black
   behind a television or a phone. The runner turns to static and goes thin as
   it arrives (`FUZZ.ghost`).
+- Step 28, the tide (`tide` in `render()`, `uTide`): how brightly the screens
+  show to the viewer just now, from each television's light and whether it
+  faces us (`LAMP.tide`). World and sky dim with it (`ebb`), the sky poem's
+  words turn from light to dark as it rises (and are filled with the same
+  static as the rest), and the border's crackle is pulled furthest at its
+  height and struck in step with the lights' turning
+  (`SKYPOEM.crackle.strikes`, `least`). `LAMP.spill` is how far a lit screen's
+  glare reaches beyond it. The whole picture therefore swings with the lights,
+  about 2.4 times a second at `LAMP.beam.rate` 1.2: see the note on flashing.
