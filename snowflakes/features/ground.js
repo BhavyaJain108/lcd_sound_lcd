@@ -19,7 +19,7 @@
 //            grains on an edge that faces the light go pale, grains on one
 //            facing away go dark. Ground off the floor is also touched by
 //            the colours round it: blooms going on (one solid colour of the
-//            scheme to a level, stepping outwards) and reels.
+//            scheme to a level, stepping outwards).
 //
 // Anything else may add to the height buffer between the two (a feature in
 // the 'ground' stage with an order between 10 and 60, drawing into
@@ -30,11 +30,12 @@
   const TERRACES = 0.2;       // the ground steps down from the rock across the nearest this-much of the surface (as a share of it)
   const PITS = 0.05;          // out on the flat floor beyond, this share of spots go deeper still
   // Far from any rock the floor is restless: mounds and pits that swell up, spread and sink away again, each on its own slow beat.
-  const RESTLESS = 0.4;       // the share of spots that hold one, furthest from the rock (none at the foot of the terraces)
+  const RESTLESS = 0.25;      // the share of spots that hold one, furthest from the rock (none at the foot of the terraces)
   const GROWS = [22, 80];     // near the rock, seconds a layer of ground takes to grow in, stay, be shed and wait
-  const TOUCH = 0.3;          // the share of grains on a level of ground that a bloom or a reel colours, per level (up to 0.7)
-  const STRIPS = 24;          // the surface is laid out in this many strips
-  const FOLLOWS = 4;          // where the rock travels: seconds to lay every strip out again, so the ground keeps up with it
+  const TOUCH = 0.3;          // the share of grains on a level of ground that a bloom colours, per level (up to 0.7)
+  const ACROSS = 12, DOWN = 8; // the surface is laid out in this many blocks across and down; only those in view are drawn
+  const REACH = 4;            // a shape can reach this far out of its block, spacings
+  const FOLLOWS = 4;          // where the rock travels: a block in view is laid out again when it is this many seconds old
   const BEAT = [9, 46];       // seconds one takes to come and go, shortest to longest
   const SWELL = [1.4, 3.2];   // how much broader than a snowflake's own outline they are
   const EDGE_REACH = 0.1;     // an edge is found by comparing the ground this far either side, spacings
@@ -47,8 +48,9 @@
     init(ctx) {
       const { GLSL, LEVEL } = ctx.kit;
       // vKind: which layer's outline. vData.x: +1 raises the ground, -1 lowers it.
-      // (the surface is laid out in strips, each with its own set of shapes, so that it can be laid out again a strip at a time)
-      const strip = () => ctx.kit.quads(`${GLSL.HEAD}
+      // (the surface is laid out in blocks, each with its own set of shapes: only those in view are drawn, and
+      // a block can be laid out again on its own)
+      const first = ctx.kit.quads(`${GLSL.HEAD}
         uniform sampler2DArray uLayers;
         uniform float uTime;
         ${GLSL.QUAD_IN}
@@ -67,22 +69,24 @@
           float here = smoothstep(0.07, 0.34, texture(uLayers, vec3(at * 0.5 + 0.5, vKind), 1.5).a) * ${LEVEL.toFixed(2)} * live;
           colour = vData.x > 0.0 ? vec4(here, 0.0, 0.0, 1.0) : vec4(0.0, here, 0.0, 1.0);
         }`);
-      this.strips = Array.from({ length: STRIPS }, strip);
+      this.blocks = Array.from({ length: ACROSS * DOWN }, (_, k) => ({ shapes: k ? ctx.kit.quads(first) : first, laid: -1e9, seen: false }));
     },
-    // Lay out the unseen snowflakes of one strip of the surface. Out in the
+    // Lay out the unseen snowflakes of one block of the surface. Out in the
     // open there are none: that is the floor. Towards the rock there are
     // more, with more layers, each layer a level up, so the ground climbs to
     // the rock in steps shaped like their outlines. And a few spots on the
     // floor get ones that go down instead: pits. Everything about a spot but
     // how near the rock it is comes from its own fixed numbers, so laying a
-    // strip out again changes only what the rock's travelling has changed.
+    // block out again changes only what the rock's travelling has changed.
     lay(k, ctx) {
-      const sim = this.laid, pitch = 0.7, data = [], size = ctx.kit.FLAKE_SIZE, r = this.numbers;
+      const sim = this.laid, pitch = 0.7, data = this.data, size = ctx.kit.FLAKE_SIZE, r = this.numbers, floats = ctx.kit.QUAD_FLOATS;
       const cols = Math.max(1, Math.round(sim.width / pitch)), rows = Math.max(1, Math.round(sim.height / pitch));
-      for (let row = Math.floor(k * rows / STRIPS), end = Math.floor((k + 1) * rows / STRIPS); row < end; row++) {
-        for (let col = 0; col < cols; col++) {
+      const bx = k % ACROSS, by = (k / ACROSS) | 0;
+      let n = 0;
+      for (let row = Math.floor(by * rows / DOWN), rowEnd = Math.floor((by + 1) * rows / DOWN); row < rowEnd; row++) {
+        for (let col = Math.floor(bx * cols / ACROSS), colEnd = Math.floor((bx + 1) * cols / ACROSS); col < colEnd; col++) {
           let a = Math.imul(row * cols + col + 1, 2654435761) | 0;
-          for (let n = 0; n < 12; n++) { a = (Math.imul(a, 1664525) + 1013904223) | 0; r[n] = (a >>> 0) / 4294967296; }
+          for (let i = 0; i < 12; i++) { a = (Math.imul(a, 1664525) + 1013904223) | 0; r[i] = (a >>> 0) / 4294967296; }
           const x = (col + r[0]) * sim.width / cols, y = (row + r[1]) * sim.height / rows;
           const scale = sim.scaleAt(x, y), fill = Math.min(1, (pitch / (PITCH * scale)) ** 2), lie = sim.lie(x, y);
           // 0 out on the floor, 1 at the rock
@@ -98,38 +102,58 @@
             swell = SWELL[0] + (SWELL[1] - SWELL[0]) * r[8] * (0.4 + 0.6 * far);
           }
           if (!layers) continue;
-          const turn = r[9] * 6.283, gene = 0.7 + r[10] * 0.6;
+          const turn = r[9] * 6.283, gene = 0.7 + r[10] * 0.6, cos = Math.cos(turn), sin = Math.sin(turn);
           const half = swell * size * gene * scale * (0.4 + 0.15 * layers) / 2;   // broad, so neighbours join into terraces
           // which layers' outlines: some of the five, starting anywhere
-          const first = (r[11] * 5) | 0, stride = 1 + ((r[6] * 4) | 0);
-          for (let n = 0; n < layers; n++) {
+          const start = (r[11] * 5) | 0, stride = 1 + ((r[6] * 4) | 0);
+          for (let i = 0; i < layers && n + floats <= data.length; i++) {
             // (each layer keeps its own time, so the outline changes as it goes)
-            const own = (r[2] * 7.13 + n * 0.37) % 1;
-            data.push(x, y, Math.cos(turn), Math.sin(turn), half, (first + n * stride) % 5, way, own, beat * (0.8 + 0.4 * ((own * 3.7) % 1)), 0);
+            const own = (r[2] * 7.13 + i * 0.37) % 1;
+            data[n] = x; data[n + 1] = y; data[n + 2] = cos; data[n + 3] = sin; data[n + 4] = half; data[n + 5] = (start + i * stride) % 5;
+            data[n + 6] = way; data[n + 7] = own; data[n + 8] = beat * (0.8 + 0.4 * ((own * 3.7) % 1)); data[n + 9] = 0;
+            n += floats;
           }
         }
       }
-      this.strips[k].fill(data);
+      this.blocks[k].shapes.fill(data, n / floats);
+      this.blocks[k].laid = ctx.seconds;
     },
     bind(sim, ctx) {
       if (this.laid === sim) return;            // a restart keeps the same ground
-      this.laid = sim; this.next = 0; this.due = 0;
+      this.laid = sim;
       this.numbers = new Float64Array(12);
-      for (let k = 0; k < STRIPS; k++) { if (sim.terrain) this.lay(k, ctx); else this.strips[k].fill([]); }
+      this.data = new Float32Array(ctx.kit.QUAD_FLOATS * 6000);      // room for one block's shapes
+      for (const block of this.blocks) { block.laid = -1e9; block.shapes.count = 0; }
     },
-    // Where the rock travels, the ground follows it: one strip is laid out again every so often, in turn.
+    // Which blocks are in view (the short way round the vessel). One that has
+    // not been laid out, or (where the rock travels) not lately, is laid out
+    // now: the stalest first, a couple a frame.
     frame(dt, ctx) {
       const sim = this.laid;
-      if (!sim || !sim.terrain || !sim.terrain.travel || ctx.seconds < this.due) return;
-      this.due = ctx.seconds + FOLLOWS / STRIPS;
-      this.lay(this.next, ctx);
-      this.next = (this.next + 1) % STRIPS;
+      if (!sim || !sim.terrain) return;
+      const bw = sim.width / ACROSS, bh = sim.height / DOWN, midX = ctx.origin[0] + ctx.view[0] / 2, midY = ctx.origin[1] + ctx.view[1] / 2;
+      const stale = sim.terrain.travel ? FOLLOWS : Infinity;
+      for (let pass = 0; pass < 2; pass++) {
+        let worst = -1, age = 0;
+        for (let k = 0; k < this.blocks.length; k++) {
+          const block = this.blocks[k];
+          let dx = ((k % ACROSS) + 0.5) * bw - midX, dy = (((k / ACROSS) | 0) + 0.5) * bh - midY;
+          dx -= Math.round(dx / sim.width) * sim.width; dy -= Math.round(dy / sim.height) * sim.height;
+          block.seen = Math.abs(dx) < (ctx.view[0] + bw) / 2 + REACH && Math.abs(dy) < (ctx.view[1] + bh) / 2 + REACH;
+          const waited = ctx.seconds - block.laid;
+          if (block.seen && waited > age && (block.laid < -1e8 || waited > stale)) { age = waited; worst = k; }
+        }
+        if (worst < 0) break;
+        this.lay(worst, ctx);
+      }
     },
     draw(ctx) {
       const gl = ctx.gl;
       gl.bindFramebuffer(gl.FRAMEBUFFER, ctx.height.fbo);
+      gl.viewport(0, 0, ctx.height.w, ctx.height.h);
       ctx.kit.blend('add');                     // levels add up
-      for (const strip of this.strips) strip.draw(ctx);
+      for (const block of this.blocks) if (block.seen && block.laid > -1e8) block.shapes.draw(ctx);
+      gl.viewport(0, 0, ctx.fw, ctx.fh);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     },
   });
@@ -137,7 +161,7 @@
   World.add({
     id: 'edges', name: 'Ground: lit and shaded edges', stage: 'ground', order: 60,
     init(ctx) {
-      const { GLSL, LEVEL, FULLSCREEN } = ctx.kit, MOST = ctx.kit.blooms.MOST, REELS = ctx.kit.reels.GLSL;
+      const { GLSL, LEVEL, FULLSCREEN } = ctx.kit, { MOST, TILE, SLOTS } = ctx.kit.blooms;
       this.program = ctx.kit.program(FULLSCREEN, `#version 300 es
     precision highp float; precision highp int;
     uniform sampler2D uHeight;
@@ -146,16 +170,16 @@
     uniform uint uFrame;
     uniform vec2 uLight;
     uniform vec4 uLit, uShade;
-    // the colours that touch the ground: blooms going on, and reels
+    // the colours that touch the ground: blooms going on
     uniform sampler2D uGradients;
     uniform float uTime, uUnitPx;
-    uniform int uBlooms;
+    uniform sampler2D uTiles;
     uniform vec4 uBloomAt[${MOST}], uBloomIs[${MOST}];
-    ${REELS}      // the colour a grain goes towards on an edge facing the light, or away, and how far
+    // the colour a grain goes towards on an edge facing the light, or away, and how far
     out vec4 colour;
     ${GLSL.PCG}
     float level(ivec2 q) {
-      vec4 t = texelFetch(uHeight, clamp(q, ivec2(0), uSize - 1), 0);
+      vec4 t = texture(uHeight, (vec2(q) + 0.5) / vec2(uSize));          // (the height buffer is coarser than the screen)
       return (t.r - t.g) / ${LEVEL.toFixed(2)};
     }
     void main() {
@@ -169,15 +193,19 @@
       // Ground that stands above the floor, or lies below it, is touched by
       // the colours round it: each level takes one solid colour of a bloom's
       // scheme, stepping outwards and from level to level as a beam does;
-      // and a reel's colours where one is in.
       float lvl = level(p), touched = 0.0;
       vec3 tint = vec3(0.0);
       if (abs(lvl) > 0.08) {
         float weight = 0.0;
-        for (int k = 0; k < ${MOST}; k++) {
-          if (k >= uBlooms) break;
+        // (only the blooms listed for this tile of the screen can reach here)
+        ivec2 tile = p / ${TILE};
+        vec4 slots = vec4(0.0);
+        for (int s = 0; s < ${SLOTS}; s++) {
+          if ((s & 3) == 0) slots = texelFetch(uTiles, ivec2(tile.x * ${SLOTS / 4} + s / 4, tile.y), 0);
+          int k = int(slots[s & 3] * 255.0 + 0.5) - 1;
+          if (k < 0) break;
           vec4 B = uBloomAt[k], I = uBloomIs[k];
-          float reach = I.x * 2.2 + 8.0, away = length(gl_FragCoord.xy - B.xy) / uUnitPx;
+          float reach = I.x + 3.0, away = length(gl_FragCoord.xy - B.xy) / uUnitPx;
           if (away > reach) continue;
           float age = uTime - B.z;
           float here = (1.0 - smoothstep(0.55, 1.0, away / reach)) * smoothstep(0.0, 1.0, age * 1.2 - away / 3.0) * (1.0 - smoothstep(I.z, I.z + I.w + 0.01, age));
@@ -187,8 +215,6 @@
           weight += here; touched = max(touched, here);
         }
         if (weight > 0.0) tint /= weight;
-        vec4 reel = reelAt(gl_FragCoord.xy, uTime);
-        if (reel.a > 0.0) { tint = mix(tint, reel.rgb, reel.a / (reel.a + touched + 0.0001)); touched = max(touched, reel.a); }
       }
       float grain = float(h.x) / 4294967296.0, edge = min(abs(facing) * ${EDGE_GRAINS.toFixed(2)}, 0.85);
       if (grain < edge) {
@@ -213,9 +239,10 @@
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform1i(u.uGradients, 2);
       gl.uniform1f(u.uTime, ctx.seconds); gl.uniform1f(u.uUnitPx, ctx.unitPx);
-      gl.uniform1i(u.uBlooms, blooms.going);
+      gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, blooms.tiles);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(u.uTiles, 6);
       if (blooms.going) { gl.uniform4fv(u.uBloomAt, blooms.at); gl.uniform4fv(u.uBloomIs, blooms.is); }
-      ctx.kit.reels.give(gl, u);
       const lit = Palette.colours.lit, shade = Palette.colours.shade;      // the colours are the Palette's; how far a grain goes is set here
       gl.uniform4f(u.uLit, lit[0] / 255, lit[1] / 255, lit[2] / 255, EDGE_LIT);
       gl.uniform4f(u.uShade, shade[0] / 255, shade[1] / 255, shade[2] / 255, EDGE_SHADE);

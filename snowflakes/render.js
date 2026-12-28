@@ -49,6 +49,8 @@ const Render = (() => {
   const COPY_MARGIN = 4;      // a wrapped copy of the vessel is drawn if it comes within this many spacings of the screen
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
   // Blooms: a coral bursting into a gradient (see "blooms" below, and features/blooms.js)
+  const TILE = 48;            // the screen is cut into tiles this many px across, each with a list of the blooms that can reach it
+  const SLOTS = 12;           // ...of up to this many (a multiple of four)
   const BLOOMS = 48;          // the most at once, counting those still dissolving
   const SEEP = 2.6;           // a liquid crosses the hollows of a snowflake this many times slower than it runs along the strokes
   const GEO_SPAN = 3.2;       // the longest way along a shape that the texture can hold, in half-widths
@@ -70,6 +72,7 @@ const Render = (() => {
 
   const R = {
     W: 0, H: 0, dpr: 1, unit: 0,        // unit: screen px per spacing
+    sharp: 1,                           // how much of the screen's own resolution is drawn (see sharpen)
     stage: null, gl: null, programs: null,
     field: null, fw: 0, fh: 0, flip: 0, frame: 0, flood: true,
     camPx: [0, 0], staticPx: [0, 0],    // the screen's top-left corner on the surface, in device px: now, and when the static last stepped
@@ -85,13 +88,22 @@ const Render = (() => {
     images: null,
   };
 
+  // The hand-drawn cut-outs (layers.js, two thirds of a megabyte) are only
+  // fetched when the drawn style is first asked for.
   function loadImages() {
-    return Promise.all(Chem.LAYERS.map(name => new Promise((resolve, reject) => {
+    if (R.images) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'layers.js';
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('could not load the drawn layers'));
+      document.head.appendChild(script);
+    }).then(() => Promise.all(Chem.LAYERS.map(name => new Promise((resolve, reject) => {
       const im = new Image();
       im.onload = () => resolve([name, im]);
       im.onerror = () => reject(new Error(`could not load layer ${name}`));
       im.src = LAYER_SRC[name];
-    }))).then(pairs => { R.images = Object.fromEntries(pairs); });
+    })))).then(pairs => { R.images = Object.fromEntries(pairs); });
   }
 
   // ------------------------------------------------------------------ shaders
@@ -126,58 +138,6 @@ const Render = (() => {
     // how much paler the light makes this spot, 0..1
     float glimmer(float bright) { return smoothstep(1.15, 3.6, bright); }`;
 
-  // (Not in use: the features that brought reels in have been removed, so no reel is ever in and
-  // everything below that asks for one gets none. Kept so that they can be put back.)
-  // Reels moshed INTO the world. A reel is not a layer
-  // over the picture: where one is in, the static is seeded in its colours
-  // and the snowflakes' own grains take them, so it is made of the same
-  // grain, lit, shadowed and churned like everything else. Each comes in over
-  // its patch like a wave up a beach and draws back. reelAt() gives, for a
-  // spot on screen, the reel's colour there (bent by slow swells) and how
-  // much of it shows.
-  const REEL_WAVES = 3;
-  const REEL_PEAK = 0.9;       // the most a reel replaces of a grain's own colour, at the height of its wave
-  const REEL_BEND = 0.08;      // how far a reel is bent out of shape, as a share of its size
-  const REELS_GLSL = `
-    uniform sampler2D uReels;
-    uniform int uReelN;
-    uniform vec4 uStamp[${REEL_WAVES}];    // each reel's patch on screen: x, y, width, height in buffer px
-    uniform vec4 uTile[${REEL_WAVES}];     // where it is in the picture of reels (corner and size)
-    uniform vec4 uWave[${REEL_WAVES}];     // which way its wave runs (x, y); how far up the patch the front is, -1.5 .. 1.5; its own number
-    // How much of reel k shows at f (buffer px); t: where f is on its patch, 0..1.
-    float reelShow(int k, vec2 f, float time, out vec2 t) {
-      vec4 S = uStamp[k], V = uWave[k];
-      t = (f - S.xy) / S.zw;
-      if (t.x < -0.2 || t.y < -0.2 || t.x > 1.2 || t.y > 1.2) return 0.0;
-      vec2 c = t * 2.0 - 1.0;
-      // how far up the beach this spot is; the front wavers along its length and with time
-      float along = dot(c, V.xy), across = dot(c, vec2(-V.y, V.x));
-      float up = along + 0.22 * sin(across * 3.1 + time * 0.9 + V.w) + 0.1 * sin(across * 7.3 - time * 1.6) + 0.06 * sin(along * 9.0 + time * 2.1);
-      // the patch has no edge: it thins away towards its sides, unevenly
-      float rim = length(c * vec2(1.0, 0.9)) + 0.12 * sin(atan(c.y, c.x) * 3.0 + V.w + time * 0.3);
-      return (1.0 - smoothstep(V.z - 0.55, V.z, up)) * (1.0 - smoothstep(0.55, 1.05, rim)) * ${REEL_PEAK.toFixed(2)};
-    }
-    // Reel k's colour at t on its patch, at that time: it is bent by slow swells, so it moves.
-    vec3 reelColour(int k, vec2 t, float time) {
-      float own = uWave[k].w;
-      vec2 bent = t + ${REEL_BEND.toFixed(3)} * vec2(sin(t.y * 5.3 + time * 0.8 + own) + 0.5 * sin(t.y * 11.0 - time * 1.3),
-                                              sin(t.x * 4.7 - time * 0.7) + 0.5 * sin(t.x * 9.0 + time * 1.1 + own));
-      return textureLod(uReels, uTile[k].xy + clamp(vec2(bent.x, 1.0 - bent.y), 0.01, 0.99) * uTile[k].zw, 0.0).rgb;
-    }
-    vec4 reelAt(vec2 f, float time) {
-      vec3 sum = vec3(0.0);
-      float weight = 0.0, clear = 1.0;
-      for (int k = 0; k < ${REEL_WAVES}; k++) {
-        if (k >= uReelN) break;
-        vec2 t;
-        float show = reelShow(k, f, time, t);
-        if (show < 0.004) continue;
-        sum += show * reelColour(k, t, time);
-        weight += show; clear *= 1.0 - show;
-      }
-      return weight > 0.0 ? vec4(sum / weight, 1.0 - clear) : vec4(0.0);
-    }`;
-
   const FULLSCREEN = `#version 300 es
     void main() {
       vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -209,19 +169,9 @@ const Render = (() => {
       v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
       return v;
     }
-    float smoothNoise(vec2 p) {                  // 0..1, one cell per unit
-      vec2 i = floor(p), f = fract(p), w = f * f * (3.0 - 2.0 * f);
-      ivec2 c = ivec2(i) + 65536;
-      float a = float(pcg(uvec3(c, 57u)).x), b = float(pcg(uvec3(c + ivec2(1, 0), 57u)).x);
-      float d = float(pcg(uvec3(c + ivec2(0, 1), 57u)).x), e = float(pcg(uvec3(c + ivec2(1, 1), 57u)).x);
-      return mix(mix(a, b, w.x), mix(d, e, w.x), w.y) / 4294967296.0;
-    }
-    ${REELS_GLSL}
-    uniform sampler2D uRock;                     // where the rock is, one value to a heat cell (1: rock, 0: sea floor)
-    // how far the spot q on screen is sea floor: a reel's colours keep to that, off the rock
-    float seaAt(vec2 q) {
-      return 1.0 - smoothstep(0.03, 0.45, texture(uRock, (uCam + vec2(q.x, float(uSize.y) - q.y)) / uCellPx / vec2(uGrid)).r);
-    }
+    // smooth noise, 0..1, one cell per unit: a look into a small texture of random values (see init)
+    uniform sampler2D uNoise;
+    float smoothNoise(vec2 p) { return textureLod(uNoise, p / 128.0, 0.0).r; }
     vec2 inDisc(uint bits, float radius) {       // a random offset inside a disc
       float a = float(bits & 0xffffu) / 65535.0 * 6.2831853;
       return sqrt(float(bits >> 16u) / 65535.0) * radius * vec2(cos(a), sin(a));
@@ -233,15 +183,7 @@ const Render = (() => {
       vec2 down = vec2(gl_FragCoord.x, float(uSize.y) - gl_FragCoord.y) * uScale + uOffset;
       ivec2 was = ivec2(floor(vec2(down.x, float(uSize.y) - down.y)));   // where this bit of the surface was on screen a step ago
       bool fresh = any(lessThan(was, ivec2(0))) || any(greaterThanEqual(was, uSize));   // it has only just come into view
-      // A reel here? Then this is where it is moshed in: its grains are seeded
-      // in its colours but far less often than usual (as if the frames that
-      // should refresh it were lost), and in between they are stolen from
-      // further away and mostly from one side, so the reel is dragged and
-      // smeared through the static by the static's own churn.
-      vec4 reel = reelAt(gl_FragCoord.xy, uTime);
-      reel.a *= seaAt(gl_FragCoord.xy);
-      float reseed = uReseed < 0.5 ? uReseed * (1.0 - 0.7 * reel.a) : uReseed;
-      if (u < reseed || fresh) {
+      if (u < uReseed || fresh) {
         vec2 q = gl_FragCoord.xy + inDisc(h.y, uSmear);   // smeared, so nothing has an edge
         ivec2 cell = ivec2(floor((uCam + vec2(q.x, float(uSize.y) - q.y)) / uCellPx));
         cell = ((cell % uGrid) + uGrid) % uGrid;          // the surface wraps round
@@ -253,6 +195,8 @@ const Render = (() => {
         if (uBlooms > 0) {
           vec2 spot = (q + uDrift) / uUnitPx;
           float weight = 0.0, clear = 1.0;        // stains that overlap blend, as on the snowflakes
+          // the distance from each source is pushed about by broad swells and smaller ones (the same for all of them)
+          float waver = 11.0 * (smoothNoise(spot * 0.1 + vec2(0.0, uTime * 0.015)) - 0.5) + 4.5 * (smoothNoise(spot * 0.27 - vec2(uTime * 0.02, 0.0)) - 0.5);
           vec3 stain = vec3(0.0);
           for (int k = 0; k < ${BLOOMS}; k++) {
             if (k >= uBlooms) break;
@@ -261,9 +205,7 @@ const Render = (() => {
             if (away > reach * 1.3) continue;
             float age = uTime - B.z;
             // the distance from the source, pushed about by broad swells and smaller ones
-            float wavy = away + 11.0 * (smoothNoise(spot * 0.1 + vec2(0.0, uTime * 0.015) + B.z) - 0.5)
-                              + 4.5 * (smoothNoise(spot * 0.27 - vec2(uTime * 0.02, 0.0)) - 0.5);
-            wavy = max(wavy, 0.0);
+            float wavy = max(away + waver, 0.0);
             // When its time on the coral is up the colour runs off into the
             // water: the stain deepens for a while, goes on creeping outwards,
             // and only then dissolves, slowly.
@@ -289,18 +231,9 @@ const Render = (() => {
         // from the colour, through pastels, to white; heat pushes every grain lighter
         float pale = float[8](0.0, 0.0, 0.0, 0.18, 0.18, 0.42, 0.68, 0.94)[(h.z >> 2u) & 7u];
         pale += (1.0 - pale) * 0.55 * seed.a;
-        // the reel's own colour, with far fewer of its grains paled, so it reads
-        vec4 here = reelAt(q, uTime);
-        here.a *= seaAt(q);
-        seed.rgb = mix(seed.rgb, here.rgb, here.a);
-        pale *= 1.0 - 0.75 * here.a;
         colour = vec4(mix(seed.rgb, vec3(1.0), pale), 1.0);
-      } else if (u < reseed + uSteal + 0.35 * reel.a) {
-        // which way the reel is being dragged here: a slow, smooth drift
-        vec2 g = (gl_FragCoord.xy + uDrift) / (uUnitPx * 3.0);
-        vec2 drag = vec2(sin(g.y * 0.9 + uTime * 0.5) + sin(g.x * 0.5 - uTime * 0.35), cos(g.x * 0.8 + uTime * 0.45) + sin(g.y * 0.4 + uTime * 0.3));
-        ivec2 from = clamp(was + ivec2(round(inDisc(h.y, uStealRadius * (1.0 + 1.5 * reel.a)) + drag * uStealRadius * 1.6 * reel.a)), ivec2(0), uSize - 1);
-        colour = texelFetch(uPrev, from, 0);
+      } else if (u < uReseed + uSteal) {
+        colour = texelFetch(uPrev, clamp(was + ivec2(round(inDisc(h.y, uStealRadius))), ivec2(0), uSize - 1), 0);
       } else {
         colour = texelFetch(uPrev, was, 0);
       }
@@ -350,7 +283,7 @@ const Render = (() => {
     uniform sampler2D uGradients;     // the gradients, one to a row
     uniform float uUnitPx;            // buffer px per spacing
     uniform float uTier;              // how high this layer stands: 0 lies on the surface
-    uniform int uBlooms;              // how many are going on
+    uniform sampler2D uTiles;         // for each tile of the screen, which blooms can reach it, oil first (see blooms.pack)
     uniform vec4 uBloomAt[${BLOOMS}];        // where each comes out (buffer px); when it began (seconds); its kind: 0 a pour, 1 oil
     uniform vec4 uBloomIs[${BLOOMS}];        // how far it reaches (spacings); its gradient's row; how long it lasts (seconds)
     ${WATER}
@@ -364,22 +297,19 @@ const Render = (() => {
       v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
       return v;
     }
-    // smooth noise, 0..1, one cell per unit
-    float smoothNoise(vec2 p) {
-      vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
-      ivec2 c = ivec2(i) + 65536;
-      float a = float(pcg(uvec3(c, 91u)).x), b = float(pcg(uvec3(c + ivec2(1, 0), 91u)).x);
-      float d = float(pcg(uvec3(c + ivec2(0, 1), 91u)).x), e = float(pcg(uvec3(c + ivec2(1, 1), 91u)).x);
-      return mix(mix(a, b, u.x), mix(d, e, u.x), u.y) / 4294967296.0;
-    }
+    // smooth noise, 0..1, one cell per unit: a look into a small texture of random values (see init)
+    uniform sampler2D uNoise;
+    float smoothNoise(vec2 p) { return textureLod(uNoise, p / 128.0, 0.0).r; }
     // a slow sideways push that changes from place to place and drifts with time
-    vec2 fold(vec2 p, float time) {
-      return vec2(smoothNoise(p + vec2(0.0, time)), smoothNoise(p + vec2(31.7, -time))) - 0.5;
-    }
+    vec2 fold(vec2 p, float time) { return textureLod(uNoise, (p + vec2(0.0, time)) / 128.0, 0.0).rg - 0.5; }
     void main() {
+      // Most of a sprite is empty, so find that out as cheaply as possible:
+      // first by where the layer's growing edge is, then by one look at the outline.
+      float edge = 1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal));
+      if (edge <= 0.0) discard;
       vec3 at = vec3(vLocal * 0.5 + 0.5, vLayer);
-      vec4 t = texture(uLayers, at);
-      float blurred = texture(uLayers, at, ${BLUR.toFixed(1)}).a;      // the weathered outline, softened a little more
+      float blurred = texture(uLayers, at, ${(BLUR * 0.7).toFixed(2)}).a;      // the weathered outline, softened a little more
+      if (blurred <= 0.004) discard;
       // two of the things each vertex carries hold two numbers apiece:
       // its own seed (the fraction) with half its width in twentieths of a spacing (the whole part);
       // and how much it glows (the fraction, times 0.99) with twice how many layers it has
@@ -390,8 +320,7 @@ const Render = (() => {
       vec2 f = fract(q);
       uvec3 facet = pcg(uvec3(uvec2(floor(q)) * 2u + uint(step(1.0, f.x + f.y)), uint(seed * 4096.0)));
       float chunk = float(facet.x) / 4294967296.0, face = float(facet.y) / 4294967296.0;
-      float cover = mix(blurred, t.a, 0.3) * 1.9 * mix(0.3, 1.4, chunk)
-                  * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
+      float cover = blurred * 1.9 * mix(0.3, 1.4, chunk) * edge;
       // ---- blooms. A coral bursts into a gradient in one of two ways. Both
       // treat it as a liquid on snowflakes that have height and shape: it
       // travels ALONG each snowflake's strokes before it seeps into the
@@ -399,20 +328,37 @@ const Render = (() => {
       // layers, and layers standing above it stay dry and shadow it.
       // (each pixel re-rolls every fourth frame, on its own beat, so the whole shape buzzes)
       uvec2 p = uvec2(gl_FragCoord.xy);
-      uint beat = pcg(uvec3(p, 7u)).x & 3u;
+      uint beat = (((p.x * 73856093u) ^ (p.y * 19349663u)) >> 13u) & 3u;
       uvec3 h = pcg(uvec3(p, (uFrame + beat) / 4u * 8u + uint(vLayer + 0.5)));
       // Each bloom gives this grain a MASK (how much of it is here) and a
       // colour. Where blooms overlap their masks are laid over each other and
       // their colours blend in proportion; none wins outright.
       float on = 0.0, rim = 0.0, oily = 0.0, weight = 0.0, clear = 1.0;
       vec3 poured = vec3(0.0);
-      if (uBlooms > 0) {
+      // Which blooms can reach this spot. And a grain that is not there cannot
+      // be coloured: only oil can add one, so unless oil can reach here, stop now.
+      ivec2 tile = ivec2(gl_FragCoord.xy) / ${TILE};
+      vec4 slots = texelFetch(uTiles, ivec2(tile.x * ${SLOTS / 4}, tile.y), 0);
+      int first = int(slots.x * 255.0 + 0.5) - 1;
+      if (float(h.x) / 4294967296.0 >= cover && (first < 0 || abs(uBloomAt[first].w - 1.0) > 0.5)) discard;
+      if (first >= 0) {
         // where this snowflake's hub is on screen, and how far this grain is from it by way of the shape
         vec2 hubAt = gl_FragCoord.xy - girth * uUnitPx * vec2(vLocal.x * vTurn.x - vLocal.y * vTurn.y, -(vLocal.x * vTurn.y + vLocal.y * vTurn.x));
         float shape = texture(uAlong, at).r * ${GEO_SPAN.toFixed(1)} * girth;
         vec2 spot = (gl_FragCoord.xy + uDrift) / uUnitPx;               // this grain's place on the surface, spacings
-        for (int k = 0; k < ${BLOOMS}; k++) {
-          if (k >= uBlooms) break;
+        // what oil needs to know about this place (the same for every oil bloom, so worked out once, and only if there is oil here):
+        // how ragged its edge is, where it clumps, and how its bands are folded by slow swirls
+        float oilEdge = 0.0, oilClump = 0.0, oilFold = 0.0;
+        if (abs(uBloomAt[first].w - 1.0) < 0.5) {
+          oilEdge = 0.9 * (smoothNoise(spot * 0.6 + 3.0) - 0.5) + 0.3 * (smoothNoise(spot * 1.9 + 11.0) - 0.5);
+          oilClump = 0.6 * smoothNoise(spot * 1.1 + 40.0) + 0.4 * smoothNoise(spot * 3.1 + 71.0);
+          vec2 swirl = 0.3 * fold(spot * 0.45, uTime * 0.05) + 0.14 * fold(spot * 1.2 + 7.0, uTime * 0.09);
+          oilFold = swirl.x + swirl.y + 1.1 * smoothNoise(spot * 0.3 + 19.0);
+        }
+        for (int s = 0; s < ${SLOTS}; s++) {
+          if (s > 0 && (s & 3) == 0) slots = texelFetch(uTiles, ivec2(tile.x * ${SLOTS / 4} + s / 4, tile.y), 0);
+          int k = int(slots[s & 3] * 255.0 + 0.5) - 1;
+          if (k < 0) break;
           vec4 B = uBloomAt[k], I = uBloomIs[k];
           float hub = length(hubAt - B.xy) / uUnitPx;                   // this snowflake's distance from the source
           if (hub > I.x + girth) continue;
@@ -472,7 +418,7 @@ const Render = (() => {
             float away = max(0.0, hub - 0.6 * girth) + 0.35 * facing + 0.9 * shape
                        + (source ? 0.38 * (tiers - 1.0 - uTier) : 0.0);
             float crept = I.x * 1.15 * (1.0 - exp(-age / 7.0));
-            float edge = away + 0.9 * (smoothNoise(spot * 0.6 + 3.0) - 0.5) + 0.3 * (smoothNoise(spot * 1.9 + 11.0) - 0.5);
+            float brink = away + oilEdge;
             // it lies only so deep: deep by the source, a skin further out; layers above it stay dry
             float depth = source ? 9.0 : max(1.6, 3.6 - 0.18 * hub) + 0.7 * (chunk - 0.5);
             // When its time is up it runs off: it drains down off the higher
@@ -481,18 +427,16 @@ const Render = (() => {
             float drain = clamp((age - I.z) / max(0.6 * I.w, 0.01), 0.0, 1.0);
             depth -= 2.6 * drain * (source ? 3.0 : 1.0);
             float cleared = (I.x * 1.25 + 2.0) * drain * drain - 1.5;
-            here = (1.0 - smoothstep(depth - 0.2, depth + 0.2, uTier)) * (1.0 - smoothstep(crept - 0.5, crept + 0.05, edge))
-                 * smoothstep(cleared - 1.0, cleared + 2.5, edge) * (1.0 - 0.5 * drain);
+            here = (1.0 - smoothstep(depth - 0.2, depth + 0.2, uTier)) * (1.0 - smoothstep(crept - 0.5, crept + 0.05, brink))
+                 * smoothstep(cleared - 1.0, cleared + 2.5, brink) * (1.0 - 0.5 * drain);
             // and it thins with distance from the source, unevenly: further
             // out, whole patches of it are missing, more of them the further
             // you go, and what is there is sparser
             float thin = 1.0 - smoothstep(0.45, 1.0, hub / I.x);
-            float clump = 0.6 * smoothNoise(spot * 1.1 + 40.0 + B.z) + 0.4 * smoothNoise(spot * 3.1 + 71.0 + B.z);
-            here *= smoothstep(clump - 0.14, clump + 0.14, thin * 1.25) * mix(0.3, 1.0, thin);
-            vec2 swirl = 0.3 * fold(spot * 0.45, uTime * 0.05) + 0.14 * fold(spot * 1.2 + 7.0, uTime * 0.09);
-            float run = (away + swirl.x + swirl.y + 1.1 * smoothNoise(spot * 0.3 + 19.0)) / ${OIL.run.toFixed(2)} - age / ${OIL.every.toFixed(2)};
+            here *= smoothstep(oilClump - 0.14, oilClump + 0.14, thin * 1.25) * mix(0.3, 1.0, thin);
+            float run = (away + oilFold) / ${OIL.run.toFixed(2)} - age / ${OIL.every.toFixed(2)};
             where = 1.0 - abs(fract(run * 0.5) * 2.0 - 1.0);
-            edging = smoothstep(crept - 1.0, crept - 0.2, edge) * step(age, 16.0);
+            edging = smoothstep(crept - 1.0, crept - 0.2, brink) * step(age, 16.0);
           }
           // it thins out at the limit of its reach, and fades at the end of its time
           here *= (1.0 - smoothstep(I.x - 1.5, I.x, hub)) * (1.0 - smoothstep(I.z + 0.75 * I.w, I.z + I.w + 0.01, age));
@@ -517,6 +461,7 @@ const Render = (() => {
       }
       if (float(h.x) / 4294967296.0 >= cover) discard;   // grains thin out towards the edge
       // the sprite is turned, so turn its normals with it: the light stays put
+      vec4 t = texture(uLayers, at);                     // (only now, for the grains that are there: its relief and shade)
       vec2 slope = t.rg * 2.0 - 1.0;
       vec2 turned = vec2(slope.x * vTurn.x - slope.y * vTurn.y, slope.x * vTurn.y + slope.y * vTurn.x);
       vec3 n = normalize(vec3(turned, sqrt(max(0.05, 1.0 - dot(slope, slope)))));
@@ -660,7 +605,8 @@ const Render = (() => {
   // device px per spacing), uLight (vec2: ctx.light), uTime (float: seconds).
   // It does not choose the blending: call kit.blend() first.
   function quads(frag, dynamic = false) {
-    const gl = R.gl, p = program(gl, QUAD_VERT, frag), u = p.uniforms;
+    // (frag may be another set: then this one shares its program)
+    const gl = R.gl, p = typeof frag === 'string' ? program(gl, QUAD_VERT, frag) : frag.program, u = p.uniforms;
     const vao = gl.createVertexArray(), buffer = gl.createBuffer();
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, R.cornerBuffer);
@@ -672,7 +618,7 @@ const Render = (() => {
     }
     gl.bindVertexArray(null);
     return {
-      count: 0, prog: p.prog, uniforms: u,
+      count: 0, prog: p.prog, uniforms: u, program: p,
       fill(data, count = data.length / QUAD_FLOATS) {
         const floats = data instanceof Float32Array ? data.subarray(0, count * QUAD_FLOATS) : new Float32Array(data);
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -740,7 +686,8 @@ const Render = (() => {
   // 'oil', reach (spacings), gradient (a name), start (ctx.seconds), lasts (seconds on the coral),
   // dissolves (seconds more, running off into the water and dissolving there) }.
   const blooms = {
-    list: [], at: new Float32Array(BLOOMS * 4), is: new Float32Array(BLOOMS * 4), MOST: BLOOMS, going: 0,
+    list: [], at: new Float32Array(BLOOMS * 4), is: new Float32Array(BLOOMS * 4), MOST: BLOOMS, going: 0, TILE, SLOTS,
+    get tiles() { return this.tileTex || (this.tileTex = R.gl.createTexture()); },      // the list for each tile of the screen (see tile())
     get tex() { if (!R.gradTex) this.gradients([]); return R.gradTex; },      // the gradients, one to a row
     add(bloom) { if (this.list.length >= BLOOMS) this.list.shift(); this.list.push(bloom); },
     clear() { this.list.length = 0; this.going = 0; },
@@ -786,23 +733,44 @@ const Render = (() => {
         n++;
       }
       this.list.length = n; this.going = n;
+      this.tile(c, n);
       return n;
     },
-  };
-
-  // The reels that are in, for both shaders (filled in by features/mosh.js).
-  const reels = {
-    WAVES: REEL_WAVES, PEAK: REEL_PEAK, GLSL: REELS_GLSL, tex: null,
-    n: 0,          // how many colour the grain (none while that is switched off)
-    live: 0,       // how many are in at all
-    patches: new Float32Array(REEL_WAVES * 4), tiles: new Float32Array(REEL_WAVES * 4), fronts: new Float32Array(REEL_WAVES * 4),
-    // hand them to the program whose uniforms are u, with the picture of reels on texture unit 4
-    give(gl, u, n = this.n) {
-      if (!this.tex) { gl.uniform1i(u.uReelN, 0); return; }
-      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.tex);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.uniform1i(u.uReels, 4); gl.uniform1i(u.uReelN, n);
-      if (n) { gl.uniform4fv(u.uStamp, this.patches); gl.uniform4fv(u.uTile, this.tiles); gl.uniform4fv(u.uWave, this.fronts); }
+    // For each tile of the screen, list the blooms that can reach it (their
+    // number plus one; 0 ends the list): oil first, then those still on the
+    // coral, then those running off. The shaders look only at these.
+    tile(c, n) {
+      const gl = R.gl, px = R.unit * R.dpr, tw = Math.ceil(R.fw / TILE), th = Math.ceil(R.fh / TILE), across = SLOTS / 4;
+      if (this.tw !== tw || this.th !== th) {
+        this.tw = tw; this.th = th;
+        this.lists = new Uint8Array(tw * across * th * 4); this.filled = new Uint8Array(tw * th);
+        gl.bindTexture(gl.TEXTURE_2D, this.tiles);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, tw * across, th, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      }
+      const lists = this.lists, filled = this.filled;
+      lists.fill(0); filled.fill(0);
+      for (let pass = 0; pass < 3; pass++) {
+        for (let k = 0; k < n; k++) {
+          const oil = this.at[k * 4 + 3] === 1, onCoral = c.seconds - this.at[k * 4 + 2] < this.is[k * 4 + 2];
+          if ((oil ? 0 : onCoral ? 1 : 2) !== pass) continue;
+          const cx = this.at[k * 4], cy = this.at[k * 4 + 1], r = (this.is[k * 4] + 3.5) * px;       // as far as it colours anything on the rock or the ground
+          const x0 = Math.max(0, Math.floor((cx - r) / TILE)), x1 = Math.min(tw - 1, Math.floor((cx + r) / TILE));
+          const y0 = Math.max(0, Math.floor((cy - r) / TILE)), y1 = Math.min(th - 1, Math.floor((cy + r) / TILE));
+          for (let ty = y0; ty <= y1; ty++) {
+            const dy = Math.max(ty * TILE - cy, 0, cy - (ty + 1) * TILE);
+            for (let tx = x0; tx <= x1; tx++) {
+              const dx = Math.max(tx * TILE - cx, 0, cx - (tx + 1) * TILE), t = ty * tw + tx, at = filled[t];
+              if (dx * dx + dy * dy > r * r || at >= SLOTS) continue;
+              lists[((ty * tw + tx) * across + (at >> 2)) * 4 + (at & 3)] = k + 1;
+              filled[t] = at + 1;
+            }
+          }
+        }
+      }
+      gl.bindTexture(gl.TEXTURE_2D, this.tiles);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, tw * across, th, gl.RGBA, gl.UNSIGNED_BYTE, lists);
     },
   };
 
@@ -810,7 +778,7 @@ const Render = (() => {
   const kit = {
     GLSL, FULLSCREEN, FLAKE_VERT, QUAD_FLOATS, LEVEL, FLAKE_SIZE, SOFT, BLUR, RGB, DEEP,
     program: (vert, frag) => program(R.gl, vert, frag),
-    quads, grains, blend, fullscreen, blooms, reels,
+    quads, grains, blend, fullscreen, blooms,
   };
 
   // What features are handed: the state of the picture this frame. One
@@ -859,6 +827,16 @@ const Render = (() => {
     const q = stream(gl, R.programs.flake.prog, [['aPos', 2], ['aLocal', 2], ['aTurn', 2], ['aLayer', 1], ['aEdge', 1], ['aGlow', 1], ['aSeed', 1]]);
     R.quadVao = q.vao; R.quadBuffer = q.buffer;
     R.cellsTex = gl.createTexture();
+    // a small texture of random values, for smooth noise in the shaders
+    const noise = new Uint8Array(128 * 128 * 4);
+    for (let k = 0, a = 9781; k < noise.length; k++) { a = (Math.imul(a, 1664525) + 1013904223) | 0; noise[k] = a >>> 24; }
+    R.noiseTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, R.noiseTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 128, 128, 0, gl.RGBA, gl.UNSIGNED_BYTE, noise);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
     R.cornerBuffer = gl.createBuffer();          // one unit quad, shared by every set of quads
     gl.bindBuffer(gl.ARRAY_BUFFER, R.cornerBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(CORNERS), gl.STATIC_DRAW);
@@ -1061,7 +1039,7 @@ const Render = (() => {
   function layout(density) {
     const gl = R.gl;
     R.W = innerWidth; R.H = innerHeight;
-    R.dpr = Math.min(2, window.devicePixelRatio || 1);
+    R.dpr = Math.min(2, window.devicePixelRatio || 1) * R.sharp;      // buffer px per CSS px
     R.unit = Math.max(6, Math.min(R.W, R.H) / density);
     R.fw = R.stage.width = Math.round(R.W * R.dpr);
     R.fh = R.stage.height = Math.round(R.H * R.dpr);
@@ -1084,9 +1062,13 @@ const Render = (() => {
     if (R.height) { gl.deleteTexture(R.height.tex); gl.deleteFramebuffer(R.height.fbo); }
     R.height = { tex: gl.createTexture(), fbo: gl.createFramebuffer() };
     gl.bindTexture(gl.TEXTURE_2D, R.height.tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, R.fw, R.fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    // (at a third of the screen's resolution: the ground is soft, and this is a ninth of the work)
+    R.height.w = Math.ceil(R.fw / 3); R.height.h = Math.ceil(R.fh / 3);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, R.height.w, R.height.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, R.height.fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, R.height.tex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1107,19 +1089,18 @@ const Render = (() => {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     R.staticPx = R.camPx; R.staticUnit = R.unit * R.dpr;
-    // where the rock is: the vessel's fertile ground, one value to a heat cell, wrapping round as the vessel does
-    const rock = new Uint8Array(sim.gw * sim.gh);
-    if (sim.terrain) for (let gy = 0, c = 0; gy < sim.gh; gy++) for (let gx = 0; gx < sim.gw; gx++) rock[c++] = 255 * sim.fertile((gx + 0.5) * Sim.CELL, (gy + 0.5) * Sim.CELL);
-    if (!R.rockTex) R.rockTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, R.rockTex);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, sim.gw, sim.gh, 0, gl.RED, gl.UNSIGNED_BYTE, rock);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
     ctx.sim = sim;
+    flood();
+  }
+
+  // Draw at this share of the screen's own resolution (1: every screen pixel
+  // its own grain; less: fewer, larger grains, and far less work), keeping
+  // the vessel and the zoom. `density` and `unit` as for layout() and scale().
+  function sharpen(sharp, density, unit) {
+    R.sharp = sharp;
+    layout(density);
+    scale(unit);
+    R.staticPx = R.camPx; R.staticUnit = R.unit * R.dpr;
     flood();
   }
 
@@ -1218,7 +1199,7 @@ const Render = (() => {
     }
     R.visible = count;
     if (count * LAYERS * 60 > R.quads.length) R.quads = new Float32Array(count * LAYERS * 60 * 2);
-    const v = R.quads;
+    const v = R.quads, radii = Chem.LAYERS.map(name => R.radii[R.style][name].rOut);
     let n = 0;
     for (let tier = 0; tier < LAYERS; tier++) {
       R.tiers[tier] = n / 10;
@@ -1241,8 +1222,11 @@ const Render = (() => {
         const seed = Math.min(120, Math.round(half * 20)) + 0.999 * ((sim.gene[i] * 53.7 + sim.turn[i] * 7.3) % 1);
         // 9: far outside the sprite, so fully shown
         const e = t && (t.from.mask ^ t.to.mask) >> layer & 1 ? waveRadius(t, sim.progress[i]) : 9;
+        // the quad covers only as much of the sprite as this layer's drawing reaches now
+        const cover = Math.min(radii[layer], e + SOFT);
+        if (cover <= 0.02) continue;
         for (let corner = 0; corner < 6; corner++) {
-          const lx = CORNERS[corner * 2], ly = CORNERS[corner * 2 + 1];
+          const lx = CORNERS[corner * 2] * cover, ly = CORNERS[corner * 2 + 1] * cover;
           const qx = ox + half * (lx * cos - ly * sin), qy = oy + half * (lx * sin + ly * cos);
           v[n++] = qx * sx - 1; v[n++] = 1 - qy * sy;
           v[n++] = lx; v[n++] = ly; v[n++] = cos; v[n++] = sin;
@@ -1292,10 +1276,9 @@ const Render = (() => {
       gl.uniform1f(u.uTime, seconds); gl.uniform1f(u.uUnitPx, R.unit * R.dpr);
       gl.uniform2f(u.uDrift, R.camPx[0], -R.camPx[1]);
       gl.uniform1i(u.uBlooms, blooms.going);
-      reels.give(gl, u);
-      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, R.rockTex);
+      gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, R.noiseTex);
+      gl.uniform1i(u.uNoise, 7);
       gl.activeTexture(gl.TEXTURE0);
-      gl.uniform1i(u.uRock, 5);
       if (blooms.going) { gl.uniform4fv(u.uBloomAt, blooms.at); gl.uniform4fv(u.uBloomIs, blooms.is); }
       gl.uniform1ui(u.uFrame, R.frame++);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1392,7 +1375,10 @@ const Render = (() => {
       gl.uniform1i(u.uAlong, 3); gl.uniform1i(u.uGradients, 2);
       gl.uniform1f(u.uUnitPx, R.unit * R.dpr);
       const going = blooms.pack(c);
-      gl.uniform1i(u.uBlooms, going);
+      gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, blooms.tiles);
+      gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, R.noiseTex);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(u.uTiles, 6); gl.uniform1i(u.uNoise, 7);
       if (going) { gl.uniform4fv(u.uBloomAt, blooms.at); gl.uniform4fv(u.uBloomIs, blooms.is); }
       gl.bindVertexArray(R.quadVao); gl.bindBuffer(gl.ARRAY_BUFFER, R.quadBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, R.quads.subarray(0, verts * 10), gl.DYNAMIC_DRAW);
@@ -1524,5 +1510,5 @@ const Render = (() => {
     return y;
   }
 
-  return { loadImages, init, layout, bind, flood, scale, look, draw, kit, ctx, drawMap, setStyle, toVessel, R };
+  return { loadImages, init, layout, bind, flood, sharpen, scale, look, draw, kit, ctx, drawMap, setStyle, toVessel, R };
 })();

@@ -19,7 +19,8 @@
   }
   html, body { margin: 0; height: 100%; background: var(--void); overflow: hidden; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-  #stage { cursor: crosshair; touch-action: none; }
+  /* drawn below the screen's resolution when the machine is slow: keep its grains crisp when stretched */
+  #stage { cursor: crosshair; touch-action: none; image-rendering: pixelated; }
   #map { cursor: pointer; }
   #map[hidden] { display: none; }
 
@@ -66,7 +67,7 @@
 <body>
 <canvas id="stage" aria-label="Snowflake chain reaction. Click to send energy in."></canvas>
 <canvas id="map" hidden aria-label="Map of every state and transition"></canvas>
-<div id="hint" class="hud">Click to send energy in (on a coral: it bursts) · scroll or pinch to zoom · arrows move · F holds still · L lists features · P picks colours</div>
+<div id="hint" class="hud">Click to send energy in (on a coral: it bursts) · scroll or pinch to zoom · arrows move · F holds still · L lists features · P picks colours · Q sharpness</div>
 <div id="controls" class="hud">
   <button id="colours-button" type="button" aria-pressed="false">Colours</button>
   <button id="features-button" type="button" aria-pressed="false">Features</button>
@@ -76,7 +77,6 @@
 <div id="features" class="hud" hidden aria-label="Features of the world: switch each on or off, or move it"></div>
 <div id="colours" class="hud" hidden aria-label="The base colours of the world: pick each one"></div>
 <div id="status" class="hud" role="status"></div>
-<script src="layers.js"></script>
 <script src="shapes.js"></script>
 <script src="chemistry.js"></script>
 <script src="gradients.js"></script>

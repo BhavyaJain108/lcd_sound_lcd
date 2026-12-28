@@ -297,6 +297,35 @@ clump shifts gently rather than sweeping. Layers
 come and go through a soft edge that travels outwards or inwards. Crystals are not
 outlined; they show only as the static around them pulsing paler.
 
+## Speed
+
+Nearly all of a frame's work is done by the graphics card, per pixel, so what
+it costs is how many pixels are filled and how much each one has to work out.
+
+- **Sharpness.** By default every screen pixel is its own grain. When the page
+  runs below 28 frames a second for three seconds it steps down to 75% of the
+  screen's resolution, then 50%: fewer, larger grains, and down to a quarter of
+  the work. `Q` steps through the levels by hand (and then it stays where you
+  put it). The status line shows the level when it is not 100%.
+- **The ground** is worked out at a third of the screen's resolution (it is
+  soft anyway), and it is laid out in 12 x 8 blocks of which only those in
+  view are drawn.
+- **Blooms.** The screen is cut into 48 px tiles, each with a list of the
+  blooms that can reach it (at most 12, oil first). A pixel looks only at its
+  tile's list, not at all 48 blooms.
+- **Noise** in the shaders is one look into a small texture of random values,
+  and what oil needs to know about a spot is worked out once for the pixel,
+  not once for every bloom.
+- **Snowflakes.** Each layer's quad covers only as far as its drawing reaches
+  at that moment, and a pixel of it that turns out to be empty stops at once.
+- **Start-up.** The hand-drawn cut-outs (`layers.js`, two thirds of a megabyte)
+  are fetched only when `D` first asks for them.
+
+In a browser with no graphics card at all, 1440 x 810, with twenty blooms
+going, a frame took about 1.5 seconds before these and about 0.6 after. That
+says nothing about the frame rate on a real machine, only about the share of
+work removed.
+
 ## Colours
 
 Every base colour is in `palette.js` and can be changed while the page runs. Press
@@ -310,7 +339,7 @@ ready-made schemes:
 - **Lagoon**: turquoise shallows over sand.
 - **Drawing**: the colours of the original sheet, with green water; its corals burst in the eight gradients saved in `../gradients/`.
 
-Each scheme also names the gradients its corals burst in (`BLOOMS` in `palette.js`); the panel shows them as strips. The gradients themselves are in `gradients.js`: six made for this piece, the eight saved ones, and seven taken from the coloured poem strips of a set of woodblock-printed pages (`print 1` to `print 7`, in the Reef scheme), and one for every reel in a screen recording of a grid of reels (`reel 1` to `reel 271`, most colourful first): each is that tile's five main colours, darkest to lightest, each as wide as its share of the tile. `tools/extract_reels.py <recording>` makes them. (It also writes `reels.js`, the 120 most colourful tiles as one picture, which nothing uses now: the features that cut reels into the picture have been removed.) The recording is not in the repository.
+Each scheme also names the gradients its corals burst in (`BLOOMS` in `palette.js`); the panel shows them as strips. The gradients themselves are in `gradients.js`: six made for this piece, the eight saved ones, and seven taken from the coloured poem strips of a set of woodblock-printed pages (`print 1` to `print 7`, in the Reef scheme), and one for every reel in a screen recording of a grid of reels (`reel 1` to `reel 271`, most colourful first): each is that tile's five main colours, darkest to lightest, each as wide as its share of the tile. `tools/extract_reels.py <recording>` makes them. (It also writes `reels.js`, the 120 most colourful tiles as one picture, which nothing uses: the features that cut reels into the picture have been removed, and the file is not kept.) The recording is not in the repository.
 
 | Colour | What takes it |
 |---|---|

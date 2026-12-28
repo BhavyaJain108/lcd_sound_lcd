@@ -48,6 +48,16 @@
   let sim = null, seed = (Date.now() % 100000) | 1;
   let seconds = 0, owed = 0, last = 0, paused = false;
   let fps = 60;
+  // Sharpness: the share of the screen's own resolution that is drawn. It
+  // steps down by itself when the machine cannot keep up (below SLOW frames a
+  // second for PATIENCE seconds), and Q steps through the levels by hand.
+  const SHARP = [1, 0.75, 0.5], SLOW = 28, PATIENCE = 3;
+  let sharpAt = 0, slowFor = 0, byHand = false;
+  function sharpen(level) {
+    sharpAt = level; slowFor = -2; fps = 60;           // (and give the new level a moment before judging it)
+    Render.sharpen(SHARP[level], OUT, base * zoom);
+    World.all('resize', ctx);
+  }
   // The camera: its top-left corner on the surface (spacings), the way it is
   // heading and the way it has been told to head (radians, 0 = right).
   // Features move it by asking for a drift, in spacings per second; each
@@ -151,6 +161,10 @@
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000 || 0); last = now;
     fps = fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
+    if (sim && !paused && !byHand && sharpAt < SHARP.length - 1 && !document.hidden) {
+      slowFor = fps < SLOW ? slowFor + dt : Math.min(slowFor, 0);
+      if (slowFor > PATIENCE) sharpen(sharpAt + 1);
+    }
     if (sim) {
       if (!paused) advance(dt);
       pan(dt);
@@ -170,7 +184,7 @@
     let members = 0;
     for (let i = 0; i < sim.cap; i++) if (!sim.absent[i] && sim.crystal[i] > 0.5) members++;
     status.textContent = `${phase}  ·  ${Render.R.visible} of ${p.alive} snowflakes in view  ·  ${p.meanLayers.toFixed(1)} layers each  ·  ` +
-      `${members} crystallised  ·  ${p.busy} changing  ·  heat ${heat.toFixed(0)} q  ·  ${Math.round(fps)} fps`;
+      `${members} crystallised  ·  ${p.busy} changing  ·  heat ${heat.toFixed(0)} q  ·  ${Math.round(fps)} fps` + (sharpAt ? `  ·  sharpness ${SHARP[sharpAt] * 100}%` : '');
   }
 
   function toggleMap() {
@@ -320,9 +334,13 @@
     else if (k === 'r') restart();
     else if (k === 'h') document.body.classList.toggle('bare');
     else if (k === 'l') toggleFeatures();
+    else if (k === 'q') { byHand = true; sharpen((sharpAt + 1) % SHARP.length); }
     else if (k === 'p') toggleColours();
     else if (ARROWS[k]) { held.add(k); e.preventDefault(); }
-    else if (k === 'd') Render.setStyle(Render.R.style === 'drawn' ? 'stylised' : 'drawn');
+    else if (k === 'd') {
+      if (Render.R.style === 'drawn') Render.setStyle('stylised');
+      else Render.loadImages().then(() => Render.setStyle('drawn'), err => { status.textContent = err.message; });
+    }
     else if (k === '=' || k === '+') zoomBy(1.3, innerWidth / 2, innerHeight / 2);
     else if (k === '-') zoomBy(1 / 1.3, innerWidth / 2, innerHeight / 2);
     else if (World.forKey(k)) World.toggle(World.forKey(k).id);      // a feature's own key switches it
@@ -334,7 +352,7 @@
   let resizeTimer = 0;
   addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(build, 160); });
 
-  Render.loadImages().then(() => {
+  Promise.resolve().then(() => {
     Render.init(stage);
     listFeatures();
     build();
