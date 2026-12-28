@@ -38,6 +38,7 @@ const Render = (() => {
   const STEAL = 0.30;         // chance a static pixel copies a neighbour, per frame
   const RESEED = 0.045;       // chance a static pixel is re-seeded
   const TEX = 384;            // layer texture size, px
+  const STEADY_GLOW = 0.19;   // how much a crystallised snowflake with stored heat glows (the average of what its pulse used to flash)
   const FLAKE_SIZE = 1.08;    // sprite width in spacings, for a particle of size 1
   const HOT_T = 4.5;          // temperature that reads as white-hot
   const SOFT = 0.16;          // softness of a layer's growing edge, in sprite half-sizes
@@ -49,6 +50,11 @@ const Render = (() => {
   const COPY_MARGIN = 4;      // a wrapped copy of the vessel is drawn if it comes within this many spacings of the screen
   const GRAIN_DEPTH = 0.7;    // a snowflake's grains, against the deepest grain of the static
   // Blooms: a coral bursting into a gradient (see "blooms" below, and features/blooms.js)
+  // A dark, grey floor is drawn as metal. dark: how dark it must be (its brightest channel, 0..1: fully metal below
+  // the first, not at all above the second); grey: how grey (the spread of its channels, likewise); pale: what is
+  // left of its grains' usual paling; sheen: the part of the slow noise that is the sheen; shine: how pale a grain goes in it;
+  // stain: how bright a bloom's stain is on it (a dark tint of its colours, so the floor stays dark).
+  const FLOOR = { dark: [0.16, 0.3], grey: [0.05, 0.12], pale: 0.16, sheen: [0.6, 0.9], shine: 0.6, stain: 0.4 };
   const TILE = 48;            // the screen is cut into tiles this many px across, each with a list of the blooms that can reach it
   const SLOTS = 12;           // ...of up to this many (a multiple of four)
   const BLOOMS = 48;          // the most at once, counting those still dissolving
@@ -154,6 +160,7 @@ const Render = (() => {
     uniform vec2 uOffset;     // downwards) times uScale plus uOffset: the camera has floated, and perhaps zoomed
     uniform vec2 uCam;        // where the screen's top-left corner is on the surface, px
     uniform float uCellPx, uStealRadius, uSmear, uReseed, uSteal;
+    uniform vec3 uFloor;      // the bare floor's colour
     uniform uint uFrame;
     // blooms stain the sea round them (see SEA)
     uniform sampler2D uGradients;
@@ -188,6 +195,14 @@ const Render = (() => {
         ivec2 cell = ivec2(floor((uCam + vec2(q.x, float(uSize.y) - q.y)) / uCellPx));
         cell = ((cell % uGrid) + uGrid) % uGrid;          // the surface wraps round
         vec4 seed = texelFetch(uCells, ivec2(cell.x * 4 + int(h.z & 3u), cell.y), 0);
+        // A dark, grey floor is metal: where this grain is bare floor, far
+        // fewer of its grains go pale (so it stays dark), and a slow sheen
+        // moves over it, broad bands in which the grains catch the light.
+        float metal = 0.0;
+        if (distance(seed.rgb, uFloor) < 0.012) {
+          float most = max(uFloor.r, max(uFloor.g, uFloor.b)), least = min(uFloor.r, min(uFloor.g, uFloor.b));
+          metal = (1.0 - smoothstep(${FLOOR.dark[0].toFixed(2)}, ${FLOOR.dark[1].toFixed(2)}, most)) * (1.0 - smoothstep(${FLOOR.grey[0].toFixed(2)}, ${FLOOR.grey[1].toFixed(2)}, most - least));
+        }
         // A bloom stains the sea round it: the same gradient, fainter, in
         // bands several times as broad, whose edges waver widely and slowly;
         // and since the static only takes a new colour a few grains at a
@@ -225,12 +240,20 @@ const Render = (() => {
           if (weight > 0.0) {
             stain /= weight;
             stain = mix(stain, vec3(dot(stain, vec3(0.299, 0.587, 0.114))), ${SEA.greyed.toFixed(2)});
-            seed.rgb = mix(seed.rgb, stain, min(0.85, 1.0 - clear));
+            seed.rgb = mix(seed.rgb, stain * mix(1.0, ${FLOOR.stain.toFixed(2)}, metal), min(0.85, 1.0 - clear));
           }
         }
         // from the colour, through pastels, to white; heat pushes every grain lighter
         float pale = float[8](0.0, 0.0, 0.0, 0.18, 0.18, 0.42, 0.68, 0.94)[(h.z >> 2u) & 7u];
         pale += (1.0 - pale) * 0.55 * seed.a;
+        if (metal > 0.0) {
+          vec2 at = (q + uDrift) / uUnitPx;
+          float sheen = 0.6 * smoothNoise(at * 0.07 + vec2(uTime * 0.012, 0.0)) + 0.4 * smoothNoise(at * 0.23 - vec2(0.0, uTime * 0.02));
+          sheen = smoothstep(${FLOOR.sheen[0].toFixed(2)}, ${FLOOR.sheen[1].toFixed(2)}, sheen);
+          // (in the sheen each grain catches the light by its own amount, a few of them brightly)
+          float catches = float((h.z >> 8u) & 255u) / 255.0;
+          pale = mix(pale, pale * ${FLOOR.pale.toFixed(2)} + sheen * ${FLOOR.shine.toFixed(2)} * catches * catches, metal);
+        }
         colour = vec4(mix(seed.rgb, vec3(1.0), pale), 1.0);
       } else if (u < uReseed + uSteal) {
         colour = texelFetch(uPrev, clamp(was + ivec2(round(inDisc(h.y, uStealRadius))), ivec2(0), uSize - 1), 0);
@@ -369,8 +392,8 @@ const Render = (() => {
             // a time. A snowflake is all one ring, and each of its layers one
             // solid colour of the scheme: the top layer takes each new colour
             // first and the layers under it follow, and the same colour then
-            // steps on out to the next ring. Each ring glows as a colour
-            // arrives. When its time is up the source goes dark and the
+            // steps on out to the next ring (with no flash as it arrives).
+            // When its time is up the source goes dark and the
             // darkness steps outwards the same way.
             float ring = floor(hub / ${BEAM.ring.toFixed(2)} + 0.5);
             float behind = ring + ${BEAM.lag.toFixed(2)} * (tiers - 1.0 - uTier);
@@ -379,9 +402,8 @@ const Render = (() => {
               float n = floor(phase), f = phase - n;
               vec3 was = textureLod(uGradients, vec2((mod(n - 1.0, ${BEAM.colours.toFixed(1)}) + 0.5) / ${BEAM.colours.toFixed(1)}, I.y), 0.0).rgb;
               vec3 now = textureLod(uGradients, vec2((mod(n, ${BEAM.colours.toFixed(1)}) + 0.5) / ${BEAM.colours.toFixed(1)}, I.y), 0.0).rgb;
-              tint = mix(was, now, smoothstep(0.0, 0.3, f));
+              tint = mix(was, now, smoothstep(0.0, 0.85, f));           // (one colour runs into the next: no switch)
               here = smoothstep(0.0, 0.4, phase) * (1.0 - smoothstep(0.0, 0.8, over));
-              edging = 1.0 - smoothstep(0.0, 0.55, f);                   // the glow as each colour arrives
             }
           } else if (B.w < 0.5) {
             // A POUR, out of the one snowflake at the source, wave after wave.
@@ -1217,7 +1239,8 @@ const Render = (() => {
         // (two numbers in each of these: see the top of the snowflakes' shader)
         let count = 0;
         for (let bit = 0; bit < LAYERS; bit++) count += mask >> bit & 1;
-        const glow = 2 * count + 0.99 * Math.min(1, sim.crystal[i] * Sim.pulse(sim, i) * Math.min(1, sim.bank[i]));
+        // (a crystal's stored heat shows as a steady glow, not a flash on each pulse)
+        const glow = 2 * count + 0.99 * Math.min(1, sim.crystal[i] * STEADY_GLOW * Math.min(1, sim.bank[i]));
         // its own facets, fixed for its life
         const seed = Math.min(120, Math.round(half * 20)) + 0.999 * ((sim.gene[i] * 53.7 + sim.turn[i] * 7.3) % 1);
         // 9: far outside the sprite, so fully shown
@@ -1268,6 +1291,7 @@ const Render = (() => {
       gl.uniform1f(u.uStealRadius, Math.max(3, 0.16 * R.unit * R.dpr));
       gl.uniform1f(u.uSmear, 0.2 * R.unit * R.dpr);
       gl.uniform1f(u.uReseed, R.flood ? 1 : RESEED); gl.uniform1f(u.uSteal, STEAL);
+      gl.uniform3f(u.uFloor, Palette.colours.water[0] / 255, Palette.colours.water[1] / 255, Palette.colours.water[2] / 255);
       // the blooms going on (as the snowflakes' shader was last given them), to stain the sea
       if (!R.gradTex) blooms.gradients([]);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, R.gradTex);

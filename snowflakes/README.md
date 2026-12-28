@@ -326,13 +326,27 @@ going, a frame took about 1.5 seconds before these and about 0.6 after. That
 says nothing about the frame rate on a real machine, only about the share of
 work removed.
 
+## Lately
+
+- **Nothing flashes on a beat.** A crystallised snowflake's stored heat shows
+  as a steady glow (`STEADY_GLOW`), not a flash on each pulse, and a beam's
+  colours run one into the next with no flash as each arrives. The pulses
+  themselves still happen in the vessel.
+- **The ground shifts like sand.** Where the rock travels, what the ground
+  should be changes. It never changes at once: each spot starts at a moment
+  of its own (up to `STAGGER` seconds later) and its layers swell up from the
+  middle or sink away over `SHIFT` seconds (`features/ground.js`).
+- **Towers stand three times as tall:** a layer's shadow falls 0.3 spacings
+  for each tier it stands above the surface (`REACH` in `features/shadows.js`).
+
 ## Colours
 
 Every base colour is in `palette.js` and can be changed while the page runs. Press
 `P` or the Colours button for a panel with a swatch to pick for each one, and the
 ready-made schemes:
 
-- **Reels** (the default): the reef's blues and whites, with corals that burst in the colour schemes of 271 reels (below).
+- **Reels** (the default): the reef's blues and whites on a floor of very dark silver, with corals that burst in the colour schemes of 271 reels (below).
+  A dark, grey floor is drawn as metal (`FLOOR` in `render.js`): far fewer of its grains go pale, so it stays dark; a slow sheen moves over it in broad bands, in which grains catch the light; the ground's lit edges are bright silver; and a bloom's stain on it is a dark tint of its colours. A floor that is not both dark and grey is drawn as before.
 - **Reef**: the same sea, with corals that burst in warm colours.
 - **Ocean**: the same sea, with corals that burst in sea colours.
 - **Deep**: nearly black water, dim rock, corals that glow.

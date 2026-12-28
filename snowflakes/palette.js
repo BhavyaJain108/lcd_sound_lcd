@@ -48,8 +48,9 @@ const Palette = (() => {
     lagoon: scheme({ water: '#0f8f9c', burst: '#0a5f6e', lattice: '#bfeee6', web: '#3fb8b0', star: '#f1efe0', corona: '#f7e3b0',
                      lit: '#f4fff8', shade: '#053840', shadow: '#7fa3a8', spark: '#fff3c4' }),
     // the reef's colours, with corals that burst in the colour schemes of the reels (see tools/extract_reels.py)
-    reels: scheme({ water: '#08608f', burst: '#0b3d73', lattice: '#7cc4dc', web: '#1f86c9', star: '#cfe6f5', corona: '#eef7fb',
-                    lit: '#e6f4ff', shade: '#021a3a', shadow: '#7f8fb0', spark: '#fff1d6' }),
+    // (its floor is a very dark silver: a dark, grey floor is drawn as metal, see FLOOR in render.js)
+    reels: scheme({ water: '#15181d', burst: '#0b3d73', lattice: '#7cc4dc', web: '#1f86c9', star: '#cfe6f5', corona: '#eef7fb',
+                    lit: '#f2f5fa', shade: '#020304', shadow: '#7f8fb0', spark: '#fff1d6' }),
     // the colours of the drawing: green water, greens, purples and yellow
     drawing: { water: drawn.burst, ...drawn, lit: [230, 255, 230], shade: [0, 43, 8], shadow: [143, 135, 168], spark: [252, 245, 133] },
   };
@@ -90,6 +91,7 @@ const Palette = (() => {
       current = kept.current || 'your own';
       if (BLOOMS[kept.based]) based = kept.based;
       if (kept.current === 'reef') use('reels');          // the old default, never changed: move on to the new one
+      else if (SCHEMES[kept.current]) use(kept.current);  // a scheme chosen whole: as it is defined now, not as it was when kept
     }
   } catch (e) { /* nothing kept, or not allowed */ }
 

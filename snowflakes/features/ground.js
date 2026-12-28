@@ -35,6 +35,8 @@
   const TOUCH = 0.3;          // the share of grains on a level of ground that a bloom colours, per level (up to 0.7)
   const ACROSS = 12, DOWN = 8; // the surface is laid out in this many blocks across and down; only those in view are drawn
   const REACH = 4;            // a shape can reach this far out of its block, spacings
+  const SHIFT = 6;            // ...and what has changed there swells up or sinks away over this many seconds,
+  const STAGGER = 7;          // starting up to this many seconds later, each spot at its own moment, like sand shifting
   const FOLLOWS = 4;          // where the rock travels: a block in view is laid out again when it is this many seconds old
   const BEAT = [9, 46];       // seconds one takes to come and go, shortest to longest
   const SWELL = [1.4, 3.2];   // how much broader than a snowflake's own outline they are
@@ -63,10 +65,19 @@
           vec2 at = vLocal;
           float beat = fract(uTime / vData.z + vData.y);
           float reach = 1.6 * smoothstep(0.0, 0.3, beat) * (1.0 - smoothstep(0.66, 0.94, beat));
+          // And where the rock has travelled the ground changes with it, like
+          // sand shifting: a layer that has come to be here swells up slowly
+          // from its middle, and one that is no longer here sinks away.
+          // vData.w: when that began (seconds; negative: it is going).
+          float there = 1.0;
+          if (vData.w > 0.0) there = smoothstep(vData.w, vData.w + ${SHIFT.toFixed(1)}, uTime);
+          else if (vData.w < 0.0) there = 1.0 - smoothstep(-vData.w, -vData.w + ${SHIFT.toFixed(1)}, uTime);
+          if (there <= 0.0) discard;
+          reach *= 0.35 + 0.65 * there;
           float live = 1.0 - smoothstep(reach - 0.3, reach, length(vLocal));
           if (live <= 0.0) discard;
           // the outline blurred and then firmed up: a level area with a sloping edge
-          float here = smoothstep(0.07, 0.34, texture(uLayers, vec3(at * 0.5 + 0.5, vKind), 1.5).a) * ${LEVEL.toFixed(2)} * live;
+          float here = smoothstep(0.07, 0.34, texture(uLayers, vec3(at * 0.5 + 0.5, vKind), 1.5).a) * ${LEVEL.toFixed(2)} * live * there;
           colour = vData.x > 0.0 ? vec4(here, 0.0, 0.0, 1.0) : vec4(0.0, here, 0.0, 1.0);
         }`);
       this.blocks = Array.from({ length: ACROSS * DOWN }, (_, k) => ({ shapes: k ? ctx.kit.quads(first) : first, laid: -1e9, seen: false }));
@@ -81,7 +92,9 @@
     lay(k, ctx) {
       const sim = this.laid, pitch = 0.7, data = this.data, size = ctx.kit.FLAKE_SIZE, r = this.numbers, floats = ctx.kit.QUAD_FLOATS;
       const cols = Math.max(1, Math.round(sim.width / pitch)), rows = Math.max(1, Math.round(sim.height / pitch));
-      const bx = k % ACROSS, by = (k / ACROSS) | 0;
+      const bx = k % ACROSS, by = (k / ACROSS) | 0, { shown, was, turned } = this, now = ctx.seconds;
+      // (a block not looked at for a while is simply laid out as it should be now)
+      const sudden = now - this.blocks[k].laid > 3 * FOLLOWS;
       let n = 0;
       for (let row = Math.floor(by * rows / DOWN), rowEnd = Math.floor((by + 1) * rows / DOWN); row < rowEnd; row++) {
         for (let col = Math.floor(bx * cols / ACROSS), colEnd = Math.floor((bx + 1) * cols / ACROSS); col < colEnd; col++) {
@@ -93,24 +106,39 @@
           const near = Math.min(1, Math.max(0, (lie - (sim.terrain.water - TERRACES)) / TERRACES));
           // 0 at the foot of the terraces, 1 at the spots furthest from any rock
           const floorAt = sim.terrain.water - TERRACES, far = Math.min(1, Math.max(0, (floorAt - lie) / floorAt));
-          let layers = 0, way = 1, beat = GROWS[0] + (GROWS[1] - GROWS[0]) * r[2], swell = 1.5;      // near the rock: slow rounds
-          if (near > 0) { if (r[3] < fill) layers = Math.min(5, Math.floor(near * 3.6 + r[4] + 0.6)); }
-          else if (r[3] < PITS * fill) { way = -1; layers = 1 + ((r[4] * 3) | 0); }
-          else if (r[5] < RESTLESS * far * Math.sqrt(far)) {
-            way = r[4] < 0.5 ? -1 : 1; layers = 1 + ((r[6] * 3) | 0);
-            beat = BEAT[0] + (BEAT[1] - BEAT[0]) * r[2] * r[7];
-            swell = SWELL[0] + (SWELL[1] - SWELL[0]) * r[8] * (0.4 + 0.6 * far);
+          // what should be here now: how many layers, and of which kind (1 a terrace by the rock, 2 a pit, 3 restless floor)
+          let layers = 0, kind = 0;
+          if (near > 0) { if (r[3] < fill) { layers = Math.min(5, Math.floor(near * 3.6 + r[4] + 0.6)); kind = 1; } }
+          else if (r[3] < PITS * fill) { layers = 1 + ((r[4] * 3) | 0); kind = 2; }
+          else if (r[5] < RESTLESS * far * Math.sqrt(far)) { layers = 1 + ((r[6] * 3) | 0); kind = 3; }
+          const want = layers ? layers + 8 * kind : 0, spot = row * cols + col;
+          // What is here changes only by shifting, never at once: from what
+          // was to what is, starting at a moment of its own (so that nothing
+          // changes block by block), and one change at a time.
+          if (sudden || shown[spot] === 255) { shown[spot] = was[spot] = want; turned[spot] = -1e9; }
+          else if (want !== shown[spot] && now >= turned[spot] + SHIFT) {
+            was[spot] = shown[spot];
+            // (one kind does not turn into another: it goes first, and the other comes later)
+            shown[spot] = shown[spot] && want && (shown[spot] >> 3) !== (want >> 3) ? 0 : want;
+            turned[spot] = now + 0.05 + STAGGER * ((Math.imul(spot + 1, 2654435761) ^ Math.imul((now * 997) | 0, 40503)) >>> 0) / 4294967296;
           }
-          if (!layers) continue;
+          const shifting = now < turned[spot] + SHIFT, to = shown[spot], from = shifting ? was[spot] : to;
+          const most = Math.max(to & 7, from & 7), least = Math.min(to & 7, from & 7);
+          if (!most) continue;
+          kind = (to || from) >> 3;
+          const way = kind === 1 ? 1 : kind === 2 ? -1 : r[4] < 0.5 ? -1 : 1;
+          const beat = kind === 3 ? BEAT[0] + (BEAT[1] - BEAT[0]) * r[2] * r[7] : GROWS[0] + (GROWS[1] - GROWS[0]) * r[2];      // near the rock: slow rounds
+          const swell = kind === 3 ? SWELL[0] + (SWELL[1] - SWELL[0]) * r[8] * (0.4 + 0.6 * far) : 1.5;
           const turn = r[9] * 6.283, gene = 0.7 + r[10] * 0.6, cos = Math.cos(turn), sin = Math.sin(turn);
-          const half = swell * size * gene * scale * (0.4 + 0.15 * layers) / 2;   // broad, so neighbours join into terraces
+          const half = swell * size * gene * scale * (0.4 + 0.15 * most) / 2;   // broad, so neighbours join into terraces
           // which layers' outlines: some of the five, starting anywhere
           const start = (r[11] * 5) | 0, stride = 1 + ((r[6] * 4) | 0);
-          for (let i = 0; i < layers && n + floats <= data.length; i++) {
+          for (let i = 0; i < most && n + floats <= data.length; i++) {
             // (each layer keeps its own time, so the outline changes as it goes)
             const own = (r[2] * 7.13 + i * 0.37) % 1;
             data[n] = x; data[n + 1] = y; data[n + 2] = cos; data[n + 3] = sin; data[n + 4] = half; data[n + 5] = (start + i * stride) % 5;
-            data[n + 6] = way; data[n + 7] = own; data[n + 8] = beat * (0.8 + 0.4 * ((own * 3.7) % 1)); data[n + 9] = 0;
+            data[n + 6] = way; data[n + 7] = own; data[n + 8] = beat * (0.8 + 0.4 * ((own * 3.7) % 1));
+            data[n + 9] = i < least ? 0 : (to & 7) > (from & 7) ? turned[spot] : -turned[spot];      // steady, coming or going
             n += floats;
           }
         }
@@ -123,6 +151,9 @@
       this.laid = sim;
       this.numbers = new Float64Array(12);
       this.data = new Float32Array(ctx.kit.QUAD_FLOATS * 6000);      // room for one block's shapes
+      // for every spot of the layout: what is there (layers + 8 x kind; 255: not laid out yet), what was, and when that began to change
+      const spots = Math.max(1, Math.round(sim.width / 0.7)) * Math.max(1, Math.round(sim.height / 0.7));
+      this.shown = new Uint8Array(spots).fill(255); this.was = new Uint8Array(spots); this.turned = new Float32Array(spots).fill(-1e9);
       for (const block of this.blocks) { block.laid = -1e9; block.shapes.count = 0; }
     },
     // Which blocks are in view (the short way round the vessel). One that has
