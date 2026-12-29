@@ -328,6 +328,21 @@ work removed.
 
 ## Lately
 
+- **Colour everywhere.** Blooms now start anywhere in view, on rock or on bare
+  floor (`features/blooms.js`), up to 96 at once, and broader the further out
+  the zoom, so the whole view is always within reach of one. On bare floor
+  only the ground and the sea take the colour.
+- **The colour knows the depth.** On the ground it pools: the deeper a level,
+  the more of its grains take a bloom's colour, hardly any over the peaks, and
+  it runs on past the bloom's reach down into the deep (`POOL` in
+  `features/ground.js`). The stain in the static does the same (`SEA.level`,
+  `pools`, `peaks` in `render.js`).
+- **Snowflakes stand out by height** (`STAND` in `render.js`): the higher a
+  layer's tier, and the higher the ground its snowflake stands on, the more
+  solid it is and the more of its grains keep their full colour. Each layer
+  also has a soft shadow close in all round it, darker the higher it stands
+  (`RIM` in `features/shadows.js`).
+
 - **Higher peaks, a much deeper floor, and a tone for each level.** One spot
   of the floor can now go twelve levels down (`DEEP.levels`) and a mound or a
   terrace nine or ten up (`HIGH`); neighbours overlap, so it goes further

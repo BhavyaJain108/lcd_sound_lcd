@@ -62,7 +62,7 @@
   const SHARE = { beam: 0.7, pour: 0.15 };      // the share of blooms of each kind; the rest are oil
   const POUR = { reach: 14, lasts: 22, dissolves: 22 };
   const OIL = { reach: 12, lasts: 30, dissolves: 26 };
-  const COVER = { every: 0.2, tries: 28, within: 0.62, most: 0.6 };
+  const COVER = { every: 0.12, tries: 28, within: 0.62, most: 0.7 };
   const MARGIN = 160;
   const CHAIN = { chance: 0.75, after: 0.35, generations: 2, smaller: 0.72, heat: 14 };
 
@@ -82,14 +82,15 @@
       const score = sim.size[i] / (1 + Math.hypot(dx, dy));
       if (score > best) { best = score; source = i; }
     }
-    if (source < 0) return false;
+    // (none near: it starts on the bare floor, where only the ground and the sea take its colour)
     const roll = Math.random(), kind = roll < SHARE.beam ? BEAM : roll < SHARE.beam + SHARE.pour ? POUR : OIL;
     const names = Palette.blooms();
     let gradient = names[(Math.random() * names.length) | 0];
     if (parent && names.length > 1) while (gradient === parent.gradient) gradient = names[(Math.random() * names.length) | 0];
     ctx.kit.blooms.add({
-      x: sim.x[source], y: sim.y[source], kind: kind === OIL ? 'oil' : kind === BEAM ? 'beam' : 'pour', lasts: kind.lasts * (0.7 + 0.8 * Math.random()), dissolves: kind.dissolves, gradient, start: ctx.seconds,
-      reach: parent ? Math.max(4, parent.reach * CHAIN.smaller) : kind.reach * (0.6 + 0.8 * Math.random()),
+      x: source < 0 ? x : sim.x[source], y: source < 0 ? y : sim.y[source], kind: kind === OIL ? 'oil' : kind === BEAM ? 'beam' : 'pour', lasts: kind.lasts * (0.7 + 0.8 * Math.random()), dissolves: kind.dissolves, gradient, start: ctx.seconds,
+      // (zoomed out they are broader, so that about as many still cover the view)
+      reach: parent ? Math.max(4, parent.reach * CHAIN.smaller) : kind.reach * (0.6 + 0.8 * Math.random()) * Math.pow(1 / Math.min(1, ctx.zoom || 1), 0.8),
       generation: parent ? parent.generation + 1 : 0, chained: false,
     });
     return true;
@@ -105,7 +106,7 @@
       ctx.gl.canvas.addEventListener('pointerup', e => {
         if (!sim || !World.isOn('blooms') || e.pointerType === 'touch' && !e.isPrimary) return;
         ctx.toWorld(e.clientX, e.clientY, spot);
-        if (Sim.crowd(sim, spot[0] - Math.floor(spot[0] / sim.width) * sim.width, spot[1] - Math.floor(spot[1] / sim.height) * sim.height, 1.2) >= CROWD) bloom(spot[0], spot[1], ctx);
+        bloom(spot[0], spot[1], ctx);
       });
       World.onChange(() => { if (!World.isOn('blooms')) ctx.kit.blooms.clear(); });   // switched off: nothing left going
     },
@@ -144,12 +145,11 @@
         let onCoral = 0;
         for (let k = 0; k < going.length; k++) if (ctx.seconds - going[k].start < going[k].lasts) onCoral++;
         if (going.length < ctx.kit.blooms.MOST && onCoral < COVER.most * ctx.kit.blooms.MOST) {
-          // of a handful of random spots of rock, the one furthest outside every bloom still on the coral
+          // of a handful of random spots in view, rock or bare floor, the one furthest outside every bloom still going
           let bx = 0, by = 0, best = 0;
           for (let tries = 0; tries < COVER.tries; tries++) {
             ctx.toWorld(-MARGIN + Math.random() * (ctx.W + 2 * MARGIN), -MARGIN + Math.random() * (ctx.H + 2 * MARGIN), spot);
             const x = spot[0] - Math.floor(spot[0] / vessel.width) * vessel.width, y = spot[1] - Math.floor(spot[1] / vessel.height) * vessel.height;
-            if (Sim.crowd(vessel, x, y, 1.2) < CROWD) continue;
             let clear = 9;                               // how far outside the nearest bloom's cover, in reaches
             for (let k = 0; k < going.length && clear > 0; k++) {
               const b = going[k];

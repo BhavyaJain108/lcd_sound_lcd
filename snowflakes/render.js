@@ -55,9 +55,13 @@ const Render = (() => {
   // left of its grains' usual paling; sheen: the part of the slow noise that is the sheen; shine: how pale a grain goes in it;
   // stain: how bright a bloom's stain is on it (a dark tint of its colours, so the floor stays dark).
   const FLOOR = { dark: [0.16, 0.3], grey: [0.05, 0.12], pale: 0.16, sheen: [0.6, 0.9], shine: 0.6, stain: 0.4 };
+  // How much a layer stands out by height (0..1): for each tier it is above the surface, and for each level of ground
+  // under it; then how much more solid that makes it, and how much less of it pales.
+  const STAND = { tier: 0.2, ground: 0.12, solid: 0.45, full: 0.45 };
   const TILE = 48;            // the screen is cut into tiles this many px across, each with a list of the blooms that can reach it
-  const SLOTS = 12;           // ...of up to this many (a multiple of four)
-  const BLOOMS = 48;          // the most at once, counting those still dissolving
+  const SLOTS = 16;           // ...of up to this many (a multiple of four)
+  const RUNS = 8;             // on the ground a bloom's colour runs on up to this far past its reach, down into the deep, spacings
+  const BLOOMS = 96;          // the most at once, counting those still dissolving
   const SEEP = 2.6;           // a liquid crosses the hollows of a snowflake this many times slower than it runs along the strokes
   const GEO_SPAN = 3.2;       // the longest way along a shape that the texture can hold, in half-widths
   const POUR = { every: 2.8, speed: 1.8, band: 0.8 };   // a pour: seconds between waves, spacings a second, the share of the gap a wave fills
@@ -68,7 +72,9 @@ const Render = (() => {
   // A bloom also stains the sea round it, more faintly, in far broader bands with wavering, blurred edges:
   // how far past the coral's own reach (times, plus spacings); spacings one run of the gradient covers;
   // seconds a run takes to pass; how far a grain of sea goes towards the gradient's colour; how much of that colour is greyed
-  const SEA = { reach: [2.8, 10], run: 12, every: 26, strength: 0.5, greyed: 0.2 };
+  // level, pools, peaks: how much of a stain shows on ground at the floor's own level, how much more for each level below
+  // it (the colour pools in the deep), and the little that is left over the peaks.
+  const SEA = { reach: [2.8, 10], run: 12, every: 26, strength: 0.5, greyed: 0.2, level: 0.4, pools: 0.14, peaks: 0.05 };
   // The colours come from the Palette (palette.js) and can change while the
   // page runs. DEEP: each layer's colour, and the water's, as the static's
   // grains start out before they pale. RGB: a lighter ink of each, for the
@@ -156,6 +162,7 @@ const Render = (() => {
     precision highp float; precision highp int;
     uniform sampler2D uPrev, uCells;
     uniform ivec2 uSize, uGrid;
+    uniform sampler2D uGround;        // the height of the ground on screen (as it was drawn last frame)
     uniform float uScale;     // a pixel's place on screen a step ago is its place now (measured from the top-left,
     uniform vec2 uOffset;     // downwards) times uScale plus uOffset: the camera has floated, and perhaps zoomed
     uniform vec2 uCam;        // where the screen's top-left corner is on the surface, px
@@ -213,6 +220,9 @@ const Render = (() => {
           // the distance from each source is pushed about by broad swells and smaller ones (the same for all of them)
           float waver = 11.0 * (smoothNoise(spot * 0.1 + vec2(0.0, uTime * 0.015)) - 0.5) + 4.5 * (smoothNoise(spot * 0.27 - vec2(uTime * 0.02, 0.0)) - 0.5);
           vec3 stain = vec3(0.0);
+          // the colour runs down into the sea: it pools where the floor is deep and hardly shows over the peaks
+          vec4 ground = texture(uGround, q / vec2(uSize));
+          float pools = clamp(${SEA.level.toFixed(2)} - ${SEA.pools.toFixed(2)} * (ground.r - ground.g) / ${LEVEL.toFixed(2)}, ${SEA.peaks.toFixed(2)}, 1.7);
           for (int k = 0; k < ${BLOOMS}; k++) {
             if (k >= uBlooms) break;
             vec4 B = uBloomAt[k], I = uBloomIs[k];
@@ -228,7 +238,7 @@ const Render = (() => {
             reach *= 1.0 + 0.4 * gone;
             float seeped = reach * (1.0 - exp(-age / 8.0));
             float here = (1.0 - smoothstep(seeped - 5.0, seeped, wavy)) * (1.0 - smoothstep(0.3, 1.0, wavy / reach))
-                       * (0.7 + 0.65 * smoothstep(-0.1, 0.35, (age - I.z) / max(I.w, 0.01))) * (1.0 - smoothstep(0.4, 1.0, gone));
+                       * (0.7 + 0.65 * smoothstep(-0.1, 0.35, (age - I.z) / max(I.w, 0.01))) * (1.0 - smoothstep(0.4, 1.0, gone)) * pools;
             if (here > 0.003) {
               float at = 1.0 - abs(fract((wavy / ${SEA.run.toFixed(1)} - age / ${SEA.every.toFixed(1)}) * 0.5) * 2.0 - 1.0);
               // (a beam's stain is in solid bands that step outwards, as on the coral, but broader and slower)
@@ -306,6 +316,8 @@ const Render = (() => {
     uniform sampler2D uGradients;     // the gradients, one to a row
     uniform float uUnitPx;            // buffer px per spacing
     uniform float uTier;              // how high this layer stands: 0 lies on the surface
+    uniform sampler2D uGround;        // the height of the ground on screen
+    uniform vec2 uScreen;             // the buffer's size, px
     uniform sampler2D uTiles;         // for each tile of the screen, which blooms can reach it, oil first (see blooms.pack)
     uniform vec4 uBloomAt[${BLOOMS}];        // where each comes out (buffer px); when it began (seconds); its kind: 0 a pour, 1 oil
     uniform vec4 uBloomIs[${BLOOMS}];        // how far it reaches (spacings); its gradient's row; how long it lasts (seconds)
@@ -344,6 +356,12 @@ const Render = (() => {
       uvec3 facet = pcg(uvec3(uvec2(floor(q)) * 2u + uint(step(1.0, f.x + f.y)), uint(seed * 4096.0)));
       float chunk = float(facet.x) / 4294967296.0, face = float(facet.y) / 4294967296.0;
       float cover = blurred * 1.9 * mix(0.3, 1.4, chunk) * edge;
+      // A layer stands out the more, the higher it is: by its tier in its
+      // snowflake, and by the ground the snowflake stands on (a peak). Up
+      // there it is more solid, and more of its grains keep their full colour.
+      vec4 ground = texture(uGround, gl_FragCoord.xy / uScreen);
+      float stands = clamp(${STAND.tier.toFixed(2)} * uTier + ${STAND.ground.toFixed(2)} * max((ground.r - ground.g) / ${LEVEL.toFixed(2)}, 0.0), 0.0, 1.0);
+      cover *= 1.0 + ${STAND.solid.toFixed(2)} * stands;
       // ---- blooms. A coral bursts into a gradient in one of two ways. Both
       // treat it as a liquid on snowflakes that have height and shape: it
       // travels ALONG each snowflake's strokes before it seeps into the
@@ -493,6 +511,7 @@ const Render = (() => {
       float lit = max(dot(n, light), 0.0);
       float pale = float[4](0.0, 0.0, 0.14, 0.34)[h.y & 3u];
       pale += (1.0 - pale) * clamp(0.4 * lit * lit + 0.7 * glimmer(water.x) + 0.6 * glow + 0.3 * (face - 0.4), 0.0, 1.0);   // each facet catches the light its own way
+      pale *= 1.0 - ${STAND.full.toFixed(2)} * stands;
       vec3 body = uDeep[int(vLayer + 0.5)] * (0.75 + 0.25 * t.b);
       if (on > 0.0) {
         // a bloom's colour, its glowing edge, and the shine on the lightest parts of its gradient:
@@ -716,7 +735,7 @@ const Render = (() => {
   // 'oil', reach (spacings), gradient (a name), start (ctx.seconds), lasts (seconds on the coral),
   // dissolves (seconds more, running off into the water and dissolving there) }.
   const blooms = {
-    list: [], at: new Float32Array(BLOOMS * 4), is: new Float32Array(BLOOMS * 4), MOST: BLOOMS, going: 0, TILE, SLOTS,
+    list: [], at: new Float32Array(BLOOMS * 4), is: new Float32Array(BLOOMS * 4), MOST: BLOOMS, going: 0, TILE, SLOTS, RUNS,
     get tiles() { return this.tileTex || (this.tileTex = R.gl.createTexture()); },      // the list for each tile of the screen (see tile())
     get tex() { if (!R.gradTex) this.gradients([]); return R.gradTex; },      // the gradients, one to a row
     add(bloom) { if (this.list.length >= BLOOMS) this.list.shift(); this.list.push(bloom); },
@@ -785,7 +804,7 @@ const Render = (() => {
         for (let k = 0; k < n; k++) {
           const oil = this.at[k * 4 + 3] === 1, onCoral = c.seconds - this.at[k * 4 + 2] < this.is[k * 4 + 2];
           if ((oil ? 0 : onCoral ? 1 : 2) !== pass) continue;
-          const cx = this.at[k * 4], cy = this.at[k * 4 + 1], r = (this.is[k * 4] + 3.5) * px;       // as far as it colours anything on the rock or the ground
+          const cx = this.at[k * 4], cy = this.at[k * 4 + 1], r = (this.is[k * 4] + 3.5 + RUNS) * px;       // as far as it colours anything on the rock or the ground
           const x0 = Math.max(0, Math.floor((cx - r) / TILE)), x1 = Math.min(tw - 1, Math.floor((cx + r) / TILE));
           const y0 = Math.max(0, Math.floor((cy - r) / TILE)), y1 = Math.min(th - 1, Math.floor((cy + r) / TILE));
           for (let ty = y0; ty <= y1; ty++) {
@@ -1291,6 +1310,9 @@ const Render = (() => {
       const u = P.step.uniforms;
       gl.useProgram(P.step.prog);
       gl.uniform1i(u.uPrev, 0); gl.uniform1i(u.uCells, 1);
+      gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, R.height.tex);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(u.uGround, 8);
       gl.uniform2i(u.uSize, R.fw, R.fh); gl.uniform2i(u.uGrid, sim.gw, sim.gh);
       const cellPx = Sim.CELL * R.unit * R.dpr, wrap = (v, size) => v - Math.floor(v / size) * size;
       const was = R.staticUnit / (R.unit * R.dpr);     // 1 unless the zoom changed
@@ -1398,6 +1420,9 @@ const Render = (() => {
       gl.uniform2f(u.uLift, 0, 0);
       gl.uniform1f(u.uTime, c.seconds); gl.uniform1f(u.uWaterScale, 1 / (WATER_SPAN * R.unit * R.dpr));
       gl.uniform1f(u.uWater, World.isOn('water') ? 1 : 0);
+      gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, R.height.tex);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(u.uGround, 8); gl.uniform2f(u.uScreen, R.fw, R.fh);
       gl.uniform2f(u.uDrift, R.camPx[0], -R.camPx[1]);
       gl.uniform3fv(u.uDeep, DEEP_GRAINS);
       gl.uniform1ui(u.uFrame, R.frame);

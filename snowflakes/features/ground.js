@@ -48,6 +48,10 @@
   // each piece at its own pace, forming upwind and wearing away downwind.
   const SLIDE = [9, 2.5];
   const GROWS = [14, 50];     // near the rock, seconds a layer of ground takes to grow in, stay, be shed and wait
+  // A bloom's colour on the ground knows the depth: it runs down and pools. level: the share of grains it colours on
+  // ground at the floor's own level; deep: that much more for each level below (up to most); peak: that much less
+  // for each level above (down to least); runs: how much further past the bloom's reach it gets for each level of depth, spacings.
+  const POOL = { level: 0.12, deep: 0.075, most: 0.8, peak: 0.03, least: 0.02, runs: 1.0 };
   const TOUCH = 0.3;          // the share of grains on a level of ground that a bloom colours, per level (up to 0.7)
   const ACROSS = 12, DOWN = 8; // the surface is laid out in this many blocks across and down; only those in view are drawn
   const REACH = 8;            // a shape can reach this far out of its block, spacings
@@ -222,7 +226,7 @@
   World.add({
     id: 'edges', name: 'Ground: lit and shaded edges', stage: 'ground', order: 60,
     init(ctx) {
-      const { GLSL, LEVEL, FULLSCREEN } = ctx.kit, { MOST, TILE, SLOTS } = ctx.kit.blooms;
+      const { GLSL, LEVEL, FULLSCREEN } = ctx.kit, { MOST, TILE, SLOTS, RUNS } = ctx.kit.blooms;
       this.program = ctx.kit.program(FULLSCREEN, `#version 300 es
     precision highp float; precision highp int;
     uniform sampler2D uHeight;
@@ -257,7 +261,7 @@
       // scheme, stepping outwards and from level to level as a beam does;
       float lvl = level(p), touched = 0.0;
       vec3 tint = vec3(0.0);
-      if (abs(lvl) > 0.08) {
+      {
         float weight = 0.0;
         // (only the blooms listed for this tile of the screen can reach here)
         ivec2 tile = p / ${TILE};
@@ -267,7 +271,8 @@
           int k = int(slots[s & 3] * 255.0 + 0.5) - 1;
           if (k < 0) break;
           vec4 B = uBloomAt[k], I = uBloomIs[k];
-          float reach = I.x + 3.0, away = length(gl_FragCoord.xy - B.xy) / uUnitPx;
+          // (the colour runs on past the bloom's reach where the ground is deep)
+          float reach = I.x + 3.0 + min(${RUNS.toFixed(1)}, ${POOL.runs.toFixed(2)} * max(-lvl, 0.0)), away = length(gl_FragCoord.xy - B.xy) / uUnitPx;
           if (away > reach) continue;
           float age = uTime - B.z;
           float here = (1.0 - smoothstep(0.55, 1.0, away / reach)) * smoothstep(0.0, 1.0, age * 1.2 - away / 3.0) * (1.0 - smoothstep(I.z, I.z + I.w + 0.01, age));
@@ -284,7 +289,7 @@
       if (grain < edge) {
         colour = facing > 0.0 ? uLit : uShade;
         colour.rgb = mix(colour.rgb, tint * (facing > 0.0 ? 1.35 : 0.45), 0.7 * touched);     // its edges: the colour, lit or shaded
-      } else if (grain < edge + touched * min(0.4, ${TOUCH.toFixed(2)} * abs(lvl))) colour = vec4(tint, 0.9);
+      } else if (grain < edge + touched * (lvl < 0.0 ? min(${POOL.most.toFixed(2)}, ${POOL.level.toFixed(2)} + ${POOL.deep.toFixed(3)} * -lvl) : max(${POOL.least.toFixed(2)}, ${POOL.level.toFixed(2)} - ${POOL.peak.toFixed(3)} * lvl))) colour = vec4(tint, 0.9);
       else {
         // the tone of the level itself: the deep is black, the heights are silver
         float tone = lvl < 0.0 ? min(${TONE.deepMost.toFixed(2)}, ${TONE.deep.toFixed(3)} * -lvl) : uFar * min(${TONE.highMost.toFixed(2)}, ${TONE.high.toFixed(3)} * lvl);

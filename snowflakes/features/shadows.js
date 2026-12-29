@@ -10,6 +10,7 @@
 
 (() => {
   const REACH = 0.55;                 // a layer's shadow falls this far from it, spacings, for each tier it stands above the surface
+  const RIM = { blur: 3.6, grains: [0.8, 0.22] };   // the shadow close in all round a layer: how blurred, and how solid (and that much more a tier)
   const GRAINS = 1.5;                 // how solid a shadow is: this times the blurred outline is the share of grains it darkens
 
   World.add({
@@ -21,13 +22,14 @@
     uniform sampler2DArray uLayers;
     uniform uint uFrame;
     uniform vec3 uShade;            // what a shadowed grain keeps of its colour
+    uniform float uBlur, uGrains;   // how blurred the outline is, and how solid the shadow
     in vec2 vLocal, vTurn;
     in float vLayer, vEdge, vGlow, vSeed;
     out vec4 colour;
     ${GLSL.PCG}
     void main() {
-      float outline = texture(uLayers, vec3(vLocal * 0.5 + 0.5, vLayer), 2.5).a;
-      float cover = outline * ${GRAINS.toFixed(2)}
+      float outline = texture(uLayers, vec3(vLocal * 0.5 + 0.5, vLayer), uBlur).a;
+      float cover = outline * uGrains
                   * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
       uvec2 p = uvec2(gl_FragCoord.xy);
       uint beat = pcg(uvec3(p, 11u)).x & 3u;
@@ -46,7 +48,12 @@
       const shade = Palette.colours.shadow;
       gl.uniform3f(u.uShade, shade[0] / 255, shade[1] / 255, shade[2] / 255);
       gl.uniform2f(u.uLift, 2 * reach * ctx.light[0] / ctx.W, -2 * reach * ctx.light[1] / ctx.H);
+      gl.uniform1f(u.uBlur, 2.5); gl.uniform1f(u.uGrains, GRAINS);
       ctx.kit.blend('multiply');
+      gl.drawArrays(gl.TRIANGLES, ctx.tier.first, ctx.tier.count);
+      // and a soft shadow close in all round it, where it rests on what is below: darker the higher it stands
+      gl.uniform2f(u.uLift, 0, 0);
+      gl.uniform1f(u.uBlur, RIM.blur); gl.uniform1f(u.uGrains, RIM.grains[0] + RIM.grains[1] * tier);
       gl.drawArrays(gl.TRIANGLES, ctx.tier.first, ctx.tier.count);
     },
   });
