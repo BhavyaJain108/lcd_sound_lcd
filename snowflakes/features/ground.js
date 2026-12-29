@@ -31,18 +31,26 @@
   const PITS = 0.05;          // out on the flat floor beyond, this share of spots go deeper still
   // Far from any rock the floor is restless: mounds and pits that swell up, spread and sink away again, each on its own slow beat.
   const RESTLESS = 0.25;      // the share of spots that hold one, furthest from the rock (none at the foot of the terraces)
-  const GROWS = [22, 80];     // near the rock, seconds a layer of ground takes to grow in, stay, be shed and wait
+  // The open floor. some, most: the share of spots where it goes down (or up), by the rock and furthest from any;
+  // mounds: the share of those that are mounds, not hollows. Neighbours overlap, so their levels add up:
+  // furthest from rock it is ten levels deep and more.
+  const DEEP = { some: 0.3, most: 0.85, mounds: 0.15 };
+  // The floor shifts as sand does. While a layer of ground lives (grows in, stays, is shed) it slides this far,
+  // spacings, in the wind's direction, then starts again where it began: so the whole relief creeps one way,
+  // each piece at its own pace, forming upwind and wearing away downwind.
+  const SLIDE = [9, 2.5];
+  const GROWS = [14, 50];     // near the rock, seconds a layer of ground takes to grow in, stay, be shed and wait
   const TOUCH = 0.3;          // the share of grains on a level of ground that a bloom colours, per level (up to 0.7)
   const ACROSS = 12, DOWN = 8; // the surface is laid out in this many blocks across and down; only those in view are drawn
-  const REACH = 4;            // a shape can reach this far out of its block, spacings
+  const REACH = 8;            // a shape can reach this far out of its block, spacings
   const SHIFT = 6;            // ...and what has changed there swells up or sinks away over this many seconds,
   const STAGGER = 7;          // starting up to this many seconds later, each spot at its own moment, like sand shifting
   const FOLLOWS = 4;          // where the rock travels: a block in view is laid out again when it is this many seconds old
-  const BEAT = [9, 46];       // seconds one takes to come and go, shortest to longest
+  const BEAT = [6, 26];       // seconds one takes to come and go, shortest to longest
   const SWELL = [1.4, 3.2];   // how much broader than a snowflake's own outline they are
   const EDGE_REACH = 0.1;     // an edge is found by comparing the ground this far either side, spacings
-  const EDGE_GRAINS = 0.55;   // a full step facing straight at the light (or away) colours this share of its grains
-  const EDGE_LIT = 0.45;      // a grain on an edge facing the light goes this far towards the Palette's `lit` colour
+  const EDGE_GRAINS = 0.7;    // a full step facing straight at the light (or away) colours this share of its grains
+  const EDGE_LIT = 0.6;       // a grain on an edge facing the light goes this far towards the Palette's `lit` colour
   const EDGE_SHADE = 0.62;    // and one on an edge facing away, this far towards its `shade`
 
   World.add({
@@ -80,6 +88,8 @@
           float here = smoothstep(0.07, 0.34, texture(uLayers, vec3(at * 0.5 + 0.5, vKind), 1.5).a) * ${LEVEL.toFixed(2)} * live * there;
           colour = vData.x > 0.0 ? vec4(here, 0.0, 0.0, 1.0) : vec4(0.0, here, 0.0, 1.0);
         }`);
+      const slide = first.use();
+      ctx.gl.uniform2f(slide.uSlide, SLIDE[0], SLIDE[1]);
       this.blocks = Array.from({ length: ACROSS * DOWN }, (_, k) => ({ shapes: k ? ctx.kit.quads(first) : first, laid: -1e9, seen: false }));
     },
     // Lay out the unseen snowflakes of one block of the surface. Out in the
@@ -106,11 +116,15 @@
           const near = Math.min(1, Math.max(0, (lie - (sim.terrain.water - TERRACES)) / TERRACES));
           // 0 at the foot of the terraces, 1 at the spots furthest from any rock
           const floorAt = sim.terrain.water - TERRACES, far = Math.min(1, Math.max(0, (floorAt - lie) / floorAt));
-          // what should be here now: how many layers, and of which kind (1 a terrace by the rock, 2 a pit, 3 restless floor)
+          // what should be here now: how many layers, and of which kind: 1 a terrace by the rock; 2 a pit;
+          // 3 open floor going down, more of it and deeper the further from any rock; 4 a mound on it
           let layers = 0, kind = 0;
           if (near > 0) { if (r[3] < fill) { layers = Math.min(5, Math.floor(near * 3.6 + r[4] + 0.6)); kind = 1; } }
-          else if (r[3] < PITS * fill) { layers = 1 + ((r[4] * 3) | 0); kind = 2; }
-          else if (r[5] < RESTLESS * far * Math.sqrt(far)) { layers = 1 + ((r[6] * 3) | 0); kind = 3; }
+          else if (r[3] < PITS * fill) { layers = 2 + ((r[4] * 4) | 0); kind = 2; }
+          else if (r[5] < (DEEP.some + (DEEP.most - DEEP.some) * far) * fill) {
+            layers = 1 + Math.min(4, Math.floor((0.25 + far) * 4.2 * (0.35 + 0.65 * r[6])));
+            kind = r[4] < DEEP.mounds ? 4 : 3;
+          }
           const want = layers ? layers + 8 * kind : 0, spot = row * cols + col;
           // What is here changes only by shifting, never at once: from what
           // was to what is, starting at a moment of its own (so that nothing
@@ -126,9 +140,10 @@
           const most = Math.max(to & 7, from & 7), least = Math.min(to & 7, from & 7);
           if (!most) continue;
           kind = (to || from) >> 3;
-          const way = kind === 1 ? 1 : kind === 2 ? -1 : r[4] < 0.5 ? -1 : 1;
-          const beat = kind === 3 ? BEAT[0] + (BEAT[1] - BEAT[0]) * r[2] * r[7] : GROWS[0] + (GROWS[1] - GROWS[0]) * r[2];      // near the rock: slow rounds
-          const swell = kind === 3 ? SWELL[0] + (SWELL[1] - SWELL[0]) * r[8] * (0.4 + 0.6 * far) : 1.5;
+          // up or down; and its size is how much of the slide it makes (see SLIDE): hardly any by the rock, all of it on the open floor
+          const way = kind === 1 ? 0.12 : kind === 2 ? -0.4 : kind === 3 ? -1 : 1;
+          const beat = kind >= 3 ? BEAT[0] + (BEAT[1] - BEAT[0]) * r[2] * r[7] : GROWS[0] + (GROWS[1] - GROWS[0]) * r[2];      // near the rock: slow rounds
+          const swell = kind >= 3 ? SWELL[0] + (SWELL[1] - SWELL[0]) * r[8] * (0.4 + 0.6 * far) : 1.5;
           const turn = r[9] * 6.283, gene = 0.7 + r[10] * 0.6, cos = Math.cos(turn), sin = Math.sin(turn);
           const half = swell * size * gene * scale * (0.4 + 0.15 * most) / 2;   // broad, so neighbours join into terraces
           // which layers' outlines: some of the five, starting anywhere
@@ -136,7 +151,7 @@
           for (let i = 0; i < most && n + floats <= data.length; i++) {
             // (each layer keeps its own time, so the outline changes as it goes)
             const own = (r[2] * 7.13 + i * 0.37) % 1;
-            data[n] = x; data[n + 1] = y; data[n + 2] = cos; data[n + 3] = sin; data[n + 4] = half; data[n + 5] = (start + i * stride) % 5;
+            data[n] = x; data[n + 1] = y; data[n + 2] = cos; data[n + 3] = sin; data[n + 4] = way < 0 ? half * (1.25 - 0.14 * i) : half; data[n + 5] = (start + i * stride) % 5;     // (a pit narrows as it goes down)
             data[n + 6] = way; data[n + 7] = own; data[n + 8] = beat * (0.8 + 0.4 * ((own * 3.7) % 1));
             data[n + 9] = i < least ? 0 : (to & 7) > (from & 7) ? turned[spot] : -turned[spot];      // steady, coming or going
             n += floats;
@@ -150,7 +165,7 @@
       if (this.laid === sim) return;            // a restart keeps the same ground
       this.laid = sim;
       this.numbers = new Float64Array(12);
-      this.data = new Float32Array(ctx.kit.QUAD_FLOATS * 6000);      // room for one block's shapes
+      this.data = new Float32Array(ctx.kit.QUAD_FLOATS * 12000);      // room for one block's shapes
       // for every spot of the layout: what is there (layers + 8 x kind; 255: not laid out yet), what was, and when that began to change
       const spots = Math.max(1, Math.round(sim.width / 0.7)) * Math.max(1, Math.round(sim.height / 0.7));
       this.shown = new Uint8Array(spots).fill(255); this.was = new Uint8Array(spots); this.turned = new Float32Array(spots).fill(-1e9);
@@ -251,7 +266,7 @@
       if (grain < edge) {
         colour = facing > 0.0 ? uLit : uShade;
         colour.rgb = mix(colour.rgb, tint * (facing > 0.0 ? 1.35 : 0.45), 0.7 * touched);     // its edges: the colour, lit or shaded
-      } else if (grain < edge + touched * min(0.7, ${TOUCH.toFixed(2)} * abs(lvl))) colour = vec4(tint, 0.9);
+      } else if (grain < edge + touched * min(0.4, ${TOUCH.toFixed(2)} * abs(lvl))) colour = vec4(tint, 0.9);
       else discard;
     }`);
     },

@@ -31,7 +31,7 @@
                     // the rocks travel over the sea floor: the ground they stand on drifts (its broad shape one way, its
                     // finer shape and its ragged edge other ways), the rock takes the ground arriving ahead of it, and
                     // what is left behind on open water goes
-                    travel: [[0.4, 0.1], [0.15, -0.25], [-0.2, 0.3]], sprout: 0.5, erode: 0.12 };
+                    travel: [[0.75, 0.18], [0.3, -0.5], [-0.45, 0.6]], sprout: 1.0, erode: 0.2 };
   const GLIDE = 1.5;         // how quickly the camera takes up the drift it is asked for (and loses it), per second
 
   const stage = document.getElementById('stage');
@@ -41,8 +41,6 @@
   const restartButton = document.getElementById('restart-button');
   const featuresButton = document.getElementById('features-button');
   const featureList = document.getElementById('features');
-  const coloursButton = document.getElementById('colours-button');
-  const colourPanel = document.getElementById('colours');
   const ctx = Render.ctx;
 
   let sim = null, seed = (Date.now() % 100000) | 1;
@@ -175,18 +173,6 @@
     requestAnimationFrame(frame);
   }
 
-  function describe() {
-    if (!sim) return;
-    let heat = 0;
-    for (let c = 0; c < sim.heat.length; c++) heat += sim.heat[c];
-    const p = Sim.population(sim);
-    const phase = paused ? 'paused' : World.isOn('float') ? 'floating' : 'holding still';
-    let members = 0;
-    for (let i = 0; i < sim.cap; i++) if (!sim.absent[i] && sim.crystal[i] > 0.5) members++;
-    status.textContent = `${phase}  ·  ${Render.R.visible} of ${p.alive} snowflakes in view  ·  ${p.meanLayers.toFixed(1)} layers each  ·  ` +
-      `${members} crystallised  ·  ${p.busy} changing  ·  heat ${heat.toFixed(0)} q  ·  ${Math.round(fps)} fps` + (sharpAt ? `  ·  sharpness ${SHARP[sharpAt] * 100}%` : '');
-  }
-
   function toggleMap() {
     map.hidden = !map.hidden;
     mapButton.setAttribute('aria-pressed', String(!map.hidden));
@@ -227,69 +213,9 @@
   function toggleFeatures(show = featureList.hidden) {
     featureList.hidden = !show;
     featuresButton.setAttribute('aria-pressed', String(show));
-    if (show) toggleColours(false);                    // they share a corner
   }
   World.onChange(listFeatures);
 
-  // The colours: the ready-made schemes, a swatch to pick for each base
-  // colour, and all of them as text to copy. Built once; kept in step with the Palette.
-  const swatches = {}, schemeButtons = {};
-  let asText = null, corals = null;
-  function listColours() {
-    const schemes = document.createElement('div');
-    schemes.className = 'schemes';
-    for (const name of Object.keys(Palette.SCHEMES)) {
-      const b = schemeButtons[name] = document.createElement('button');
-      b.type = 'button'; b.textContent = name[0].toUpperCase() + name.slice(1);
-      b.addEventListener('click', () => Palette.use(name));
-      schemes.append(b);
-    }
-    colourPanel.append(schemes);
-    for (const [part, label] of Palette.PARTS) {
-      const row = document.createElement('label'), pick = swatches[part] = document.createElement('input');
-      row.className = 'row'; row.textContent = label;
-      pick.type = 'color';
-      pick.addEventListener('input', () => Palette.set(part, pick.value));
-      row.append(pick);
-      colourPanel.append(row);
-    }
-    // the gradients this scheme's corals burst in
-    const heading = document.createElement('div');
-    heading.className = 'note'; heading.textContent = 'Corals burst in:';
-    corals = document.createElement('div');
-    colourPanel.append(heading, corals);
-    asText = document.createElement('textarea');
-    asText.className = 'as-text'; asText.readOnly = true; asText.rows = 4;
-    asText.setAttribute('aria-label', 'All the colours as text');
-    asText.addEventListener('focus', () => asText.select());
-    const note = document.createElement('div');
-    note.className = 'note'; note.textContent = 'Click the text to select it for copying.';
-    colourPanel.append(asText, note);
-    showColours();
-  }
-  function showColours() {
-    for (const [part] of Palette.PARTS) if (document.activeElement !== swatches[part]) swatches[part].value = Palette.hex(part);
-    for (const [name, b] of Object.entries(schemeButtons)) b.setAttribute('aria-pressed', String(Palette.current === name));
-    asText.value = Palette.text();
-    corals.textContent = '';
-    const all = Palette.blooms();
-    for (const name of all.slice(0, 10)) {
-      const g = GRADIENTS.find(each => each.name === name);
-      if (!g) continue;
-      const strip = document.createElement('div'), named = document.createElement('div');
-      strip.className = 'strip'; named.className = 'named'; named.textContent = name;
-      strip.style.background = 'linear-gradient(to right, ' + g.stops.map(s => `rgb(${s.color.join(',')}) ${(s.position * 100).toFixed(1)}%`).join(', ') + ')';
-      corals.append(strip, named);
-    }
-    if (all.length > 10) { const more = document.createElement('div'); more.className = 'named'; more.textContent = `and ${all.length - 10} more`; corals.append(more); }
-  }
-  function toggleColours(show = colourPanel.hidden) {
-    colourPanel.hidden = !show;
-    coloursButton.setAttribute('aria-pressed', String(show));
-    if (show) toggleFeatures(false);
-  }
-  listColours();
-  Palette.on(showColours);
 
   // A tap or click sends energy in; two fingers pinch to zoom; the wheel zooms about the cursor.
   const fingers = new Map();
@@ -322,7 +248,6 @@
   map.addEventListener('pointerdown', toggleMap);
   mapButton.addEventListener('click', toggleMap);
   featuresButton.addEventListener('click', () => toggleFeatures());
-  coloursButton.addEventListener('click', () => toggleColours());
   restartButton.addEventListener('click', restart);
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -335,7 +260,6 @@
     else if (k === 'h') document.body.classList.toggle('bare');
     else if (k === 'l') toggleFeatures();
     else if (k === 'q') { byHand = true; sharpen((sharpAt + 1) % SHARP.length); }
-    else if (k === 'p') toggleColours();
     else if (ARROWS[k]) { held.add(k); e.preventDefault(); }
     else if (k === 'd') {
       if (Render.R.style === 'drawn') Render.setStyle('stylised');
@@ -357,7 +281,6 @@
     listFeatures();
     build();
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) paused = true;
-    setInterval(describe, 250); describe();
     requestAnimationFrame(frame);
   }).catch(err => { status.textContent = `Could not start: ${err.message}`; });
 

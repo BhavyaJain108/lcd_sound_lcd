@@ -306,7 +306,7 @@ it costs is how many pixels are filled and how much each one has to work out.
   runs below 28 frames a second for three seconds it steps down to 75% of the
   screen's resolution, then 50%: fewer, larger grains, and down to a quarter of
   the work. `Q` steps through the levels by hand (and then it stays where you
-  put it). The status line shows the level when it is not 100%.
+  put it).
 - **The ground** is worked out at a third of the screen's resolution (it is
   soft anyway), and it is laid out in 12 x 8 blocks of which only those in
   view are drawn.
@@ -328,6 +328,20 @@ work removed.
 
 ## Lately
 
+- **Nothing sits over the picture** but three buttons: the hint and status
+  bars are gone, and so are the fish, the currents, the sound and the colour
+  panel.
+- **The sea floor is deep and shifts like sand.** It is still made of the
+  unseen snowflakes' outlines, but now nearly all the open floor goes down
+  (`DEEP` in `features/ground.js`): more of it and deeper the further from any
+  rock, ten levels and more where neighbours overlap, with a few mounds. And
+  while a layer of it lives it slides downwind (`SLIDE`), then starts again
+  where it began, so the whole relief creeps one way, each piece at its own
+  pace. Rounds are shorter too (`GROWS`, `BEAT`).
+- **The rock travels nearly twice as fast** (`travel` in `main.js`: 0.75
+  spacings a second), taking new ground and giving it up accordingly. In a
+  four-minute run it stayed about 96% filled.
+
 - **Nothing flashes on a beat.** A crystallised snowflake's stored heat shows
   as a steady glow (`STEADY_GLOW`), not a flash on each pulse, and a beam's
   colours run one into the next with no flash as each arrives. The pulses
@@ -341,19 +355,19 @@ work removed.
 
 ## Colours
 
-Every base colour is in `palette.js` and can be changed while the page runs. Press
-`P` or the Colours button for a panel with a swatch to pick for each one, and the
-ready-made schemes:
+There is one colourway, in `palette.js`: the sea's blues and whites on a floor
+of very dark silver, with corals that burst in the colour schemes of 271 reels.
+(There is no panel to pick colours any more, and nothing is kept between visits.)
 
-- **Reels** (the default): the reef's blues and whites on a floor of very dark silver, with corals that burst in the colour schemes of 271 reels (below).
-  A dark, grey floor is drawn as metal (`FLOOR` in `render.js`): far fewer of its grains go pale, so it stays dark; a slow sheen moves over it in broad bands, in which grains catch the light; the ground's lit edges are bright silver; and a bloom's stain on it is a dark tint of its colours. A floor that is not both dark and grey is drawn as before.
-- **Reef**: the same sea, with corals that burst in warm colours.
-- **Ocean**: the same sea, with corals that burst in sea colours.
-- **Deep**: nearly black water, dim rock, corals that glow.
-- **Lagoon**: turquoise shallows over sand.
-- **Drawing**: the colours of the original sheet, with green water; its corals burst in the eight gradients saved in `../gradients/`.
+A dark, grey floor is drawn as metal (`FLOOR` in `render.js`): far fewer of its
+grains go pale, so it stays dark; a slow sheen moves over it in broad bands, in
+which grains catch the light; the ground's lit edges are bright silver; and a
+bloom's stain on it is a dark tint of its colours.
 
-Each scheme also names the gradients its corals burst in (`BLOOMS` in `palette.js`); the panel shows them as strips. The gradients themselves are in `gradients.js`: six made for this piece, the eight saved ones, and seven taken from the coloured poem strips of a set of woodblock-printed pages (`print 1` to `print 7`, in the Reef scheme), and one for every reel in a screen recording of a grid of reels (`reel 1` to `reel 271`, most colourful first): each is that tile's five main colours, darkest to lightest, each as wide as its share of the tile. `tools/extract_reels.py <recording>` makes them. (It also writes `reels.js`, the 120 most colourful tiles as one picture, which nothing uses: the features that cut reels into the picture have been removed, and the file is not kept.) The recording is not in the repository.
+The gradients are in `gradients.js`; only those named `reel 1` to `reel 271`
+are used (each a reel's five main colours, darkest to lightest, each as wide as
+its share of the tile; `tools/extract_reels.py <recording>` makes them). The
+others in that file are from earlier colourways.
 
 | Colour | What takes it |
 |---|---|
@@ -363,11 +377,8 @@ Each scheme also names the gradients its corals burst in (`BLOOMS` in `palette.j
 | `shadow` | What a white grain becomes in the shadow under a layer |
 | `spark` | The fringe and forks of an arc |
 
-The creatures, the currents' streaks and the state map's drawings derive their
-colours from these. A change is kept for next time where the browser allows it, and
-the panel shows all the colours as one line of text to copy. To make a scheme
-permanent, add it to `SCHEMES` in `palette.js`. The two pages in `demos/` are frozen
-copies and keep the drawing's colours.
+The state map's drawings derive their colours from these. The two pages in
+`demos/` are frozen copies and keep the drawing's colours.
 
 ## What is in the world
 
@@ -380,10 +391,7 @@ button, where it can be switched off or moved up and down the drawing order.
 | `shadows` | | The shadow each tier of snowflake layers throws on what is below |
 | `water` | | The light through rippling water on the snowflakes |
 | `float` | `F` | The camera's slow drift |
-| `currents` | `W` | Slow eddies in the open water, shown as about 2,600 faint streaks of paler and deeper green, that also carry heat downstream |
-| `creatures` | `C` | About 40 schools of small grain dashes that swim in the open water, turn away from the shore, lean towards warmth and scatter from a large burst nearby |
 | `arcs` | `A` | When a burst lands on a crowd that is already very hot, a forked, flickering discharge of pale grain jumps 3 to 20 spacings of open water and carries half that patch's heat to the rock it lands on |
-| `sound` | `S` | The reaction made audible with the Web Audio API, after the first click: a hiss for the static, a plucked note for each burst on screen, a swell on the crystals' pulse, ticks for growing and shedding |
 | `blooms` | `G` | Corals burst, and most of the rock in view is always bursting: several times a second the feature starts a bloom on any rock in view that is not within reach of one still on the coral (and where a burst of energy lands on a crowd, or where you click). Each blooms into a gradient for 15 to 45 seconds. Most (70%) are beams: solid colours of the scheme step outwards from the spot one ring of snowflakes at a time, each snowflake's layers taking a colour in turn, top layer first, and glowing as it arrives; when its time is up the dark steps outwards the same way. The rest are, half and half, a pour out of the biggest snowflake there, in waves, and oil creeping out from the same snowflake across its neighbours as a film, thinning out in patches the further it gets. The liquid runs along each snowflake's strokes, down its layers, and lies on the snowflakes; the sea round it is stained with the same gradient, fainter, in bands several times as broad with wavering, blurred edges. A bloom ends slowly: when its 20 to 30 seconds on the coral are up it runs off into the water (a pour sends no more waves and the last run on to the edge; oil drains off the higher layers and clears from the source outwards) while the stain in the sea deepens, creeps further out and dissolves over about half a minute more. Where blooms overlap, each is a mask laid over the others and their colours blend. Up to 48 at once, counting those dissolving. Part-way through, it may set off one more on a crowd near the limit of its reach (smaller, another gradient, with a little real heat), and that one may do the same once |
 | `burst-rings` | `B` | Off by default: a faint mark where each burst lands. The worked example for writing a feature |
 

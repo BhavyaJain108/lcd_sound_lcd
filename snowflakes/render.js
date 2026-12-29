@@ -555,12 +555,16 @@ const Render = (() => {
     layout(location = 4) in vec4 iData;
     uniform vec2 uOrigin;                       // the screen's top-left corner on the surface, spacings
     uniform vec2 uPerSpacing;                   // clip units per spacing
+    uniform vec2 uSlide;                        // (for shapes that slide as they live: how far, spacings, in one round; else nothing)
+    uniform float uTime;
     out vec2 vLocal, vTurn;
     out float vKind;
     out vec4 vData;
     void main() {
       vLocal = aCorner; vTurn = iTurn; vKind = iSize.y; vData = iData;
       vec2 at = iCentre + iSize.x * vec2(aCorner.x * iTurn.x - aCorner.y * iTurn.y, aCorner.x * iTurn.y + aCorner.y * iTurn.x) - uOrigin;
+      // a sliding shape: iData.z is the seconds one round takes, iData.y where in it it starts, |iData.x| how much of the slide it makes
+      if (uSlide != vec2(0.0)) at += uSlide * abs(iData.x) * (fract(uTime / iData.z + iData.y) - 0.5);
       gl_Position = vec4(at.x * uPerSpacing.x - 1.0, 1.0 - at.y * uPerSpacing.y, 0.0, 1.0);
     }`;
 
@@ -801,6 +805,7 @@ const Render = (() => {
     GLSL, FULLSCREEN, FLAKE_VERT, QUAD_FLOATS, LEVEL, FLAKE_SIZE, SOFT, BLUR, RGB, DEEP,
     program: (vert, frag) => program(R.gl, vert, frag),
     quads, grains, blend, fullscreen, blooms,
+    get noise() { return R.noiseTex; },     // a 128 x 128 texture of random values, four to a texel
   };
 
   // What features are handed: the state of the picture this frame. One
@@ -1086,7 +1091,9 @@ const Render = (() => {
     gl.bindTexture(gl.TEXTURE_2D, R.height.tex);
     // (at a third of the screen's resolution: the ground is soft, and this is a ninth of the work)
     R.height.w = Math.ceil(R.fw / 3); R.height.h = Math.ceil(R.fh / 3);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, R.height.w, R.height.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    // (in half floats where the machine can draw into them: smooth slopes without steps, and no limit to how deep it goes)
+    const fine = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+    gl.texImage2D(gl.TEXTURE_2D, 0, fine ? gl.RGBA16F : gl.RGBA8, R.height.w, R.height.h, 0, gl.RGBA, fine ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -1373,7 +1380,6 @@ const Render = (() => {
     if (R.gl) flood();                                 // the static starts again in the new colours
   }
   recolour();
-  Palette.on(recolour);
 
   World.add({
     id: 'snowflakes', name: 'Snowflakes', stage: 'flakes', order: 50,
