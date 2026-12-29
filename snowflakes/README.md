@@ -9,7 +9,7 @@ it never repeats or settles.
 The view is zoomed far out: a snowflake is a speck a few pixels across, and there are
 thousands on screen. A quarter of the surface is rock, large ragged masses packed
 solid with snowflakes, with the reaction running through them; the rest is open
-green water. The surface is four screens in size and wraps round, and the screen is
+green water. The surface is nine screens in size (three across and three down, as the page opens) and wraps round, and the screen is
 a camera floating slowly over it. You jump in with it all already there.
 
 Open `index.html` in a browser. Nothing to install or build.
@@ -23,7 +23,7 @@ Open `index.html` in a browser. Nothing to install or build.
 | `M` or **State map** | Show every state, the energy it stores, and every transition |
 | `R` or **Restart** | Start again: a fresh reaction, already under way, somewhere else |
 | `Space` | Pause |
-| Scroll wheel / pinch | Zoom, about the cursor or the fingers. Right out is where it starts; right in is four times closer |
+| Scroll wheel / pinch | Zoom, about the cursor or the fingers. It starts in the middle of its range: right out shows 2.6 times as much across (nearly the whole surface), right in is four times closer than the start |
 | `+` / `-` | Zoom in / out, about the middle of the screen |
 | `D` | Switch between the formalised drawings and the hand-drawn originals |
 | `H` | Hide the text |
@@ -476,7 +476,7 @@ One object, the same every time, kept up to date. Distances on the surface are i
 | `W`, `H` | The screen, CSS px |
 | `dpr`, `fw`, `fh` | Device px per CSS px; the drawing buffer, device px |
 | `unit`, `unitPx` | CSS px per spacing; device px per spacing (both change with the zoom) |
-| `zoom` | 1 zoomed right out, up to 4 zoomed right in |
+| `zoom` | 1 as the page opens; 1 / 2.6 zoomed right out, up to 4 zoomed right in |
 | `seconds` | Seconds of running time (stops while paused) |
 | `frame` | A counter that goes up each time the static steps (for grain) |
 | `paused` | Whether the page is paused |

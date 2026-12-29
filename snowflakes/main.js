@@ -18,9 +18,10 @@
   const TICK = 1 / 30;
   const PACE = 1.5;          // how fast the vessel's own clock runs against ours: everything in it happens this much sooner
   const HEAD_START = 20;     // seconds the reaction has already been running when we jump in
-  const WORLD = 2;           // the surface is this many screens across, and this many down
+  const WORLD = 3;           // the surface is this many screens across, and this many down (screens as they are when the page opens)
   const PAN = 0.7;           // holding an arrow key moves this many screen-heights (shorter side) a second
-  const OUT = 56;            // zoomed right out, the screen's shorter side shows this many spacings
+  const OUT = 56;            // when the page opens, the screen's shorter side shows this many spacings
+  const FAR = 2.6;           // zoomed right out, this many times as many (less than WORLD, so the surface never shows twice)
   const IN = 14;             // and zoomed right in, this many
   // The surface: three quarters open water, the rest rock — fertile ground
   // packed solid with snowflakes from the start, in masses tens of spacings
@@ -67,7 +68,7 @@
   };
   ctx.camera = cam;
   let view = null;
-  // the zoom: 1 is right out. It eases towards zoomTo, about the point `pivot` on screen.
+  // the zoom: 1 is how the page opens, 1 / FAR right out, OUT / IN right in. It eases towards zoomTo, about the point `pivot` on screen.
   let base = 0, zoom = 1, zoomTo = 1, pivot = { x: 0, y: 0 };
   // the arrow keys held down, and how fast they are moving the camera, screen px a second
   const held = new Set(), push = { x: 0, y: 0 };
@@ -114,7 +115,7 @@
 
   // Zoom by `factor` about the point (x, y) on screen, no further than right in or right out.
   function zoomBy(factor, x, y, atOnce = false) {
-    zoomTo = Math.min(OUT / IN, Math.max(1, zoomTo * factor));
+    zoomTo = Math.min(OUT / IN, Math.max(1 / FAR, zoomTo * factor));
     pivot = { x, y };
     if (atOnce) lens(1);
   }
