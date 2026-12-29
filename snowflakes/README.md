@@ -390,8 +390,10 @@ work removed.
 
 ## Colours
 
-There is one colourway, in `palette.js`: the sea's blues and whites on a floor
-of very dark silver, with corals that burst in the colour schemes of 271 reels.
+There is one colourway, in `palette.js`: a floor of very dark silver, and
+snowflakes in that same silver carried on up, from graphite to near white, with
+no colour of their own. The colour is what the blooms bring: corals burst in
+the colour schemes of 271 reels.
 (There is no panel to pick colours any more, and nothing is kept between visits.)
 
 A dark, grey floor is drawn as metal (`FLOOR` in `render.js`): far fewer of its

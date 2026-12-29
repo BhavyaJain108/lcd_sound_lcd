@@ -7,7 +7,8 @@
 // state map) derives it from these.
 //
 //   water     the sea floor (a very dark silver: a dark, grey floor is drawn as metal, see FLOOR in render.js)
-//   corona, burst, lattice, web, star    the five layers: the sea's blues and whites
+//   corona, burst, lattice, web, star    the five layers: the floor's own silver carried on up, from graphite to near white
+//             (no colour of their own: the colour is what the blooms bring)
 //   lit, shade    grains on an edge of the ground that faces the light, or faces away
 //   shadow    what a white grain becomes in the shadow under a layer (shadows multiply)
 //   spark     the fringe and forks of an arc (its channel is white)
@@ -18,8 +19,8 @@
 const Palette = (() => {
   const fromHex = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
   const colours = Object.fromEntries(Object.entries({
-    water: '#15181d', burst: '#0b3d73', lattice: '#7cc4dc', web: '#1f86c9', star: '#cfe6f5', corona: '#eef7fb',
-    lit: '#f2f5fa', shade: '#020304', shadow: '#7f8fb0', spark: '#fff1d6',
+    water: '#15181d', burst: '#2b2f36', web: '#596069', lattice: '#8b929c', star: '#c2c7ce', corona: '#eceef1',
+    lit: '#f2f5fa', shade: '#020304', shadow: '#84878e', spark: '#fff1d6',
   }).map(([part, hex]) => [part, fromHex(hex)]));
   const blooms = GRADIENTS.filter(g => g.name.startsWith('reel ')).map(g => g.name);
   return { colours, blooms: () => blooms };
