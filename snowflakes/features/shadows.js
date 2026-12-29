@@ -23,19 +23,24 @@
     uniform uint uFrame;
     uniform vec3 uShade;            // what a shadowed grain keeps of its colour
     uniform float uBlur, uGrains;   // how blurred the outline is, and how solid the shadow
+    uniform float uRadii[5];        // how far out each layer's quad reaches on its sprite
     in vec2 vLocal, vTurn;
     in float vLayer, vEdge, vGlow, vSeed;
     out vec4 colour;
     ${GLSL.PCG}
+    ${GLSL.GRAINY}
     void main() {
       float outline = texture(uLayers, vec3(vLocal * 0.5 + 0.5, vLayer), uBlur).a;
-      float cover = outline * uGrains
+      // (a blurred outline has not quite gone by the side of its quad: fade it out there, or the quad shows as a square)
+      float side = uRadii[int(vLayer + 0.5)];
+      float cover = outline * uGrains * (1.0 - smoothstep(0.72 * side, 0.97 * side, max(abs(vLocal.x), abs(vLocal.y))))
                   * (1.0 - smoothstep(vEdge - ${SOFT.toFixed(2)}, vEdge + ${SOFT.toFixed(2)}, length(vLocal)));
       uvec2 p = uvec2(gl_FragCoord.xy);
       uint beat = pcg(uvec3(p, 11u)).x & 3u;
       uvec3 h = pcg(uvec3(p, (uFrame + beat) / 4u * 8u + 5u));
-      if (float(h.x) / 4294967296.0 >= cover) discard;
-      colour = vec4(uShade, 1.0);
+      float shows = grainy(cover, float(h.x) / 4294967296.0);
+      if (shows <= 0.003) discard;
+      colour = vec4(mix(vec3(1.0), uShade, shows), 1.0);
     }`);
     },
     // Called before each tier is drawn, with the snowflakes' vertex array bound
@@ -49,6 +54,7 @@
       gl.uniform3f(u.uShade, shade[0] / 255, shade[1] / 255, shade[2] / 255);
       gl.uniform2f(u.uLift, 2 * reach * ctx.light[0] / ctx.W, -2 * reach * ctx.light[1] / ctx.H);
       gl.uniform1f(u.uBlur, 2.5); gl.uniform1f(u.uGrains, GRAINS);
+      gl.uniform1fv(u['uRadii[0]'] || u.uRadii, ctx.kit.radii);
       ctx.kit.blend('multiply');
       gl.drawArrays(gl.TRIANGLES, ctx.tier.first, ctx.tier.count);
       // and a soft shadow close in all round it, where it rests on what is below: darker the higher it stands

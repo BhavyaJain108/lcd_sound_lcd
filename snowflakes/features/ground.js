@@ -244,6 +244,7 @@
     // the colour a grain goes towards on an edge facing the light, or away, and how far
     out vec4 colour;
     ${GLSL.PCG}
+    ${GLSL.GRAINY}
     float level(ivec2 q) {
       vec4 t = texture(uHeight, (vec2(q) + 0.5) / vec2(uSize));          // (the height buffer is coarser than the screen)
       return (t.r - t.g) / ${LEVEL.toFixed(2)};
@@ -283,19 +284,24 @@
         }
         if (weight > 0.0) tint /= weight;
       }
-      float grain = float(h.x) / 4294967296.0, edge = min(abs(facing) * ${EDGE_GRAINS.toFixed(2)}, 0.85);
+      float edge = min(abs(facing) * ${EDGE_GRAINS.toFixed(2)}, 0.85);
       // light does not get far down, and from far off fewer lit edges show
       if (facing > 0.0) edge *= uFar * (lvl < 0.0 ? exp(${TONE.sink.toFixed(2)} * lvl) : 1.0);
-      if (grain < edge) {
-        colour = facing > 0.0 ? uLit : uShade;
-        colour.rgb = mix(colour.rgb, tint * (facing > 0.0 ? 1.35 : 0.45), 0.7 * touched);     // its edges: the colour, lit or shaded
-      } else if (grain < edge + touched * (lvl < 0.0 ? min(${POOL.most.toFixed(2)}, ${POOL.level.toFixed(2)} + ${POOL.deep.toFixed(3)} * -lvl) : max(${POOL.least.toFixed(2)}, ${POOL.level.toFixed(2)} - ${POOL.peak.toFixed(3)} * lvl))) colour = vec4(tint, 0.9);
-      else {
-        // the tone of the level itself: the deep is black, the heights are silver
-        float tone = lvl < 0.0 ? min(${TONE.deepMost.toFixed(2)}, ${TONE.deep.toFixed(3)} * -lvl) : uFar * min(${TONE.highMost.toFixed(2)}, ${TONE.high.toFixed(3)} * lvl);
-        if (float(h.y) / 4294967296.0 >= tone) discard;
-        colour = lvl < 0.0 ? vec4(uShade.rgb, 0.85) : vec4(uLit.rgb, 0.5);
-      }
+      // Three things lie on the ground here, one over the other: the tone of
+      // its level (the deep is black, the heights are silver), a bloom's
+      // colour pooled on it, and the edge, lit or shaded. Each shows by its
+      // share of this pixel (see GLSL.GRAINY).
+      float tone = lvl < 0.0 ? min(${TONE.deepMost.toFixed(2)}, ${TONE.deep.toFixed(3)} * -lvl) : uFar * min(${TONE.highMost.toFixed(2)}, ${TONE.high.toFixed(3)} * lvl);
+      vec3 rgb = lvl < 0.0 ? uShade.rgb : uLit.rgb;
+      float a = (lvl < 0.0 ? 0.85 : 0.5) * grainy(tone, float(h.y) / 4294967296.0);
+      float pooled = 0.9 * grainy(touched * (lvl < 0.0 ? min(${POOL.most.toFixed(2)}, ${POOL.level.toFixed(2)} + ${POOL.deep.toFixed(3)} * -lvl) : max(${POOL.least.toFixed(2)}, ${POOL.level.toFixed(2)} - ${POOL.peak.toFixed(3)} * lvl)), float(h.z) / 4294967296.0);
+      rgb = mix(rgb, tint, pooled / max(pooled + a * (1.0 - pooled), 0.0001)); a = pooled + a * (1.0 - pooled);
+      vec4 rim = facing > 0.0 ? uLit : uShade;
+      rim.rgb = mix(rim.rgb, tint * (facing > 0.0 ? 1.35 : 0.45), 0.7 * touched);     // its edges: the colour, lit or shaded
+      float edged = rim.a * grainy(edge, float(h.x) / 4294967296.0);
+      rgb = mix(rgb, rim.rgb, edged / max(edged + a * (1.0 - edged), 0.0001)); a = edged + a * (1.0 - edged);
+      if (a <= 0.003) discard;
+      colour = vec4(rgb, a);
     }`);
     },
     draw(ctx) {

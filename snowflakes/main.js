@@ -50,7 +50,7 @@
   // Sharpness: the share of the screen's own resolution that is drawn. It
   // steps down by itself when the machine cannot keep up (below SLOW frames a
   // second for PATIENCE seconds), and Q steps through the levels by hand.
-  const SHARP = [1, 0.75, 0.5], SLOW = 28, PATIENCE = 3;
+  const SHARP = [1, 0.8, 0.65], SLOW = 24, PATIENCE = 4;
   let sharpAt = 0, slowFor = 0, byHand = false;
   function sharpen(level) {
     sharpAt = level; slowFor = -2; fps = 60;           // (and give the new level a moment before judging it)

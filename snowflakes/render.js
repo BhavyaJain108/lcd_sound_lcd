@@ -42,7 +42,14 @@ const Render = (() => {
   const FLAKE_SIZE = 1.08;    // sprite width in spacings, for a particle of size 1
   const HOT_T = 4.5;          // temperature that reads as white-hot
   const SOFT = 0.16;          // softness of a layer's growing edge, in sprite half-sizes
-  const BLUR = 1.2;           // extra softening of the weathered outline when it is drawn
+  // How grainy everything is, 0..1. At 1 a thing either colours a pixel or it does not, by the pixel's own random
+  // number, and each grain picks its own shade. At 0 everything is smooth: a thing shows by its share, in one shade.
+  const GRAININESS = 0.22;
+  const GRAINY = `
+    float grainy(float share, float rnd) {
+      return clamp((share - mix(0.5, rnd, ${GRAININESS.toFixed(3)})) / ${(1 - 0.98 * GRAININESS).toFixed(4)} + 0.5, 0.0, 1.0);
+    }`;
+  const BLUR = 0.45;          // extra softening of the weathered outline when it is drawn
   const WATER_SPAN = 4;       // spacings per unit of the water's wave pattern: the water is part of the surface, and zooms with it
   const FACETS = 4.5;         // facets across half a sprite
   const LIGHT = [0.555, 0.832];   // which way shadows fall on screen (x right, y down): the light comes from the upper left
@@ -202,6 +209,9 @@ const Render = (() => {
         ivec2 cell = ivec2(floor((uCam + vec2(q.x, float(uSize.y) - q.y)) / uCellPx));
         cell = ((cell % uGrid) + uGrid) % uGrid;          // the surface wraps round
         vec4 seed = texelFetch(uCells, ivec2(cell.x * 4 + int(h.z & 3u), cell.y), 0);
+        // (less grain: towards the four layers' colours mixed, and not one of them picked)
+        seed = mix(0.25 * (texelFetch(uCells, ivec2(cell.x * 4, cell.y), 0) + texelFetch(uCells, ivec2(cell.x * 4 + 1, cell.y), 0)
+                         + texelFetch(uCells, ivec2(cell.x * 4 + 2, cell.y), 0) + texelFetch(uCells, ivec2(cell.x * 4 + 3, cell.y), 0)), seed, ${GRAININESS.toFixed(3)});
         // A dark, grey floor is metal: where this grain is bare floor, far
         // fewer of its grains go pale (so it stays dark), and a slow sheen
         // moves over it, broad bands in which the grains catch the light.
@@ -254,14 +264,14 @@ const Render = (() => {
           }
         }
         // from the colour, through pastels, to white; heat pushes every grain lighter
-        float pale = float[8](0.0, 0.0, 0.0, 0.18, 0.18, 0.42, 0.68, 0.94)[(h.z >> 2u) & 7u];
+        float pale = mix(0.28, float[8](0.0, 0.0, 0.0, 0.18, 0.18, 0.42, 0.68, 0.94)[(h.z >> 2u) & 7u], ${GRAININESS.toFixed(3)});
         pale += (1.0 - pale) * 0.55 * seed.a;
         if (metal > 0.0) {
           vec2 at = (q + uDrift) / uUnitPx;
           float sheen = 0.6 * smoothNoise(at * 0.07 + vec2(uTime * 0.012, 0.0)) + 0.4 * smoothNoise(at * 0.23 - vec2(0.0, uTime * 0.02));
           sheen = smoothstep(${FLOOR.sheen[0].toFixed(2)}, ${FLOOR.sheen[1].toFixed(2)}, sheen);
           // (in the sheen each grain catches the light by its own amount, a few of them brightly)
-          float catches = float((h.z >> 8u) & 255u) / 255.0;
+          float catches = mix(0.58, float((h.z >> 8u) & 255u) / 255.0, ${GRAININESS.toFixed(3)});
           pale = mix(pale, pale * ${FLOOR.pale.toFixed(2)} + sheen * ${FLOOR.shine.toFixed(2)} * catches * catches, metal);
         }
         colour = vec4(mix(seed.rgb, vec3(1.0), pale), 1.0);
@@ -335,6 +345,7 @@ const Render = (() => {
     // smooth noise, 0..1, one cell per unit: a look into a small texture of random values (see init)
     uniform sampler2D uNoise;
     float smoothNoise(vec2 p) { return textureLod(uNoise, p / 128.0, 0.0).r; }
+    ${GRAINY}
     // a slow sideways push that changes from place to place and drifts with time
     vec2 fold(vec2 p, float time) { return textureLod(uNoise, (p + vec2(0.0, time)) / 128.0, 0.0).rg - 0.5; }
     void main() {
@@ -381,7 +392,8 @@ const Render = (() => {
       ivec2 tile = ivec2(gl_FragCoord.xy) / ${TILE};
       vec4 slots = texelFetch(uTiles, ivec2(tile.x * ${SLOTS / 4}, tile.y), 0);
       int first = int(slots.x * 255.0 + 0.5) - 1;
-      if (float(h.x) / 4294967296.0 >= cover && (first < 0 || abs(uBloomAt[first].w - 1.0) > 0.5)) discard;
+      float rnd = float(h.x) / 4294967296.0;
+      if (grainy(cover, rnd) <= 0.003 && (first < 0 || abs(uBloomAt[first].w - 1.0) > 0.5)) discard;
       if (first >= 0) {
         // where this snowflake's hub is on screen, and how far this grain is from it by way of the shape
         vec2 hubAt = gl_FragCoord.xy - girth * uUnitPx * vec2(vLocal.x * vTurn.x - vLocal.y * vTurn.y, -(vLocal.x * vTurn.y + vLocal.y * vTurn.x));
@@ -494,12 +506,13 @@ const Render = (() => {
         // with the snowflake showing between them, not a faint wash.
         // (as far as what is here is oil, that is; a pour stays a wash)
         if (oily > 0.0) {
-          float grainIsOil = step(float(h.z & 255u) / 255.0, on);
+          float grainIsOil = mix(on, step(float(h.z & 255u) / 255.0, on), ${GRAININESS.toFixed(3)});
           cover = max(cover, 0.94 * oily * grainIsOil * smoothstep(0.03, 0.14, texture(uLayers, at, 3.0).a));
           on = mix(on, grainIsOil, oily);
         }
       }
-      if (float(h.x) / 4294967296.0 >= cover) discard;   // grains thin out towards the edge
+      float shows = grainy(cover, rnd);                  // it thins out towards the edge
+      if (shows <= 0.003) discard;
       // the sprite is turned, so turn its normals with it: the light stays put
       vec4 t = texture(uLayers, at);                     // (only now, for the grains that are there: its relief and shade)
       vec2 slope = t.rg * 2.0 - 1.0;
@@ -509,7 +522,7 @@ const Render = (() => {
       vec3 water = mix(vec3(1.0, 0.0, 0.0), ripple(gl_FragCoord.xy + uDrift), uWater);   // without it: undisturbed, straight down
       vec3 light = normalize(vec3(-0.3 - 0.9 * water.y, -0.45 + 0.9 * water.z, 0.75));
       float lit = max(dot(n, light), 0.0);
-      float pale = float[4](0.0, 0.0, 0.14, 0.34)[h.y & 3u];
+      float pale = mix(0.12, float[4](0.0, 0.0, 0.14, 0.34)[h.y & 3u], ${GRAININESS.toFixed(3)});
       pale += (1.0 - pale) * clamp(0.4 * lit * lit + 0.7 * glimmer(water.x) + 0.6 * glow + 0.3 * (face - 0.4), 0.0, 1.0);   // each facet catches the light its own way
       pale *= 1.0 - ${STAND.full.toFixed(2)} * stands;
       vec3 body = uDeep[int(vLayer + 0.5)] * (0.75 + 0.25 * t.b);
@@ -525,7 +538,7 @@ const Render = (() => {
                           0.1 + 0.9 * (smoothstep(0.62, 0.95, lit) + 1.1 * glimmer(water.x)), oily);
         pale += (1.0 - pale) * clamp(on * smoothstep(0.5, 0.86, lightness) * gleam, 0.0, 1.0);
       }
-      colour = vec4(mix(body, vec3(1.0), pale), 1.0);
+      colour = vec4(mix(body, vec3(1.0), pale), shows);
     }`;
 
   // ---------------------------------------------------- shared with features
@@ -553,6 +566,9 @@ const Render = (() => {
       uint beat = pcg(uvec3(p, salt + 101u)).x & (every - 1u);
       return float(pcg(uvec3(p, (uFrame + beat) / every * 64u + salt)).x) / 4294967296.0;
     }`,
+    // float grainy(float share, float rnd): how much of a thing that covers `share` of the pixels here shows in this
+    // one, whose own random number is rnd: all or nothing when GRAININESS is 1, the share itself when it is 0.
+    GRAINY,
     // what a fragment shader for kit.quads() receives
     QUAD_IN: `
     in vec2 vLocal;     // where on the quad, -1..1 each way
@@ -827,7 +843,8 @@ const Render = (() => {
   const kit = {
     GLSL, FULLSCREEN, FLAKE_VERT, QUAD_FLOATS, LEVEL, FLAKE_SIZE, SOFT, BLUR, RGB, DEEP,
     program: (vert, frag) => program(R.gl, vert, frag),
-    quads, grains, blend, fullscreen, blooms,
+    quads, grains, blend, fullscreen, blooms, GRAININESS,
+    get radii() { return Chem.LAYERS.map(name => R.radii[R.style][name].rOut); },      // how far out each layer's drawing reaches on its sprite (its quad covers that much)
     get noise() { return R.noiseTex; },     // a 128 x 128 texture of random values, four to a texel
   };
 
@@ -1450,7 +1467,7 @@ const Render = (() => {
         gl.useProgram(P.flake.prog);
         gl.bindVertexArray(R.quadVao);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, R.layerTex[R.style]);
-        gl.blendFunc(gl.ONE, gl.ZERO);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);      // a layer shows by its share of each pixel
         gl.uniform1f(u.uTier, tier);
         gl.drawArrays(gl.TRIANGLES, first, n);
       }

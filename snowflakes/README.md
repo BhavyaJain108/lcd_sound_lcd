@@ -303,8 +303,8 @@ Nearly all of a frame's work is done by the graphics card, per pixel, so what
 it costs is how many pixels are filled and how much each one has to work out.
 
 - **Sharpness.** By default every screen pixel is its own grain. When the page
-  runs below 28 frames a second for three seconds it steps down to 75% of the
-  screen's resolution, then 50%: fewer, larger grains, and down to a quarter of
+  runs below 24 frames a second for four seconds it steps down to 80% of the
+  screen's resolution, then 65%: a softer picture, and down to under half of
   the work. `Q` steps through the levels by hand (and then it stays where you
   put it).
 - **The ground** is worked out at a third of the screen's resolution (it is
@@ -327,6 +327,16 @@ says nothing about the frame rate on a real machine, only about the share of
 work removed.
 
 ## Lately
+
+- **Far less grain, far more detail.** One number sets how grainy everything
+  is (`GRAININESS` in `render.js`, 0 to 1; it was in effect 1 and is now
+  0.22). At 1 a thing either colours a pixel or does not, by the pixel's own
+  random number, and every grain picks its own shade; towards 0 a thing shows
+  by its share of the pixel, in one shade. It applies to the snowflakes, the
+  static, the ground's edges and tones, and the shadows. The snowflakes'
+  outlines are also drawn sharper (`BLUR`), so their shapes read. And the
+  automatic drop in resolution is gentler (to 80%, then 65%) and is stretched
+  smoothly, not in blocks.
 
 - **Colour everywhere.** Blooms now start anywhere in view, on rock or on bare
   floor (`features/blooms.js`), up to 96 at once, and broader the further out
