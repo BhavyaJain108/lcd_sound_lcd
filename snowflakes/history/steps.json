@@ -71,10 +71,10 @@
   "changed": "About 60% less work per frame. The floor is near-black silver with a slow sheen and bright edges. Ground changes swell up or sink away at each spot's own moment. Nothing flashes on a beat. Shadows fall three times as far."
  },
  {
-  "commit": "9fbfd11",
+  "commit": "1c26f62",
   "time": "",
   "title": "Now: colour on a deep floor",
-  "asked": "Remove the fish, currents, music, colour tab and info bars. Let the sea floor go much deeper and shift like dunes; let the peaks grow higher. Let me zoom out a lot more. Colour effects everywhere, flowing into the sea aware of the depths; snowflakes on the peaks should stand out. Then: it looks compressed and not detailed enough; turn the graininess down a lot.",
-  "changed": "Only three buttons remain. The floor goes twelve levels down and its pieces slide downwind; the rock travels faster. You can zoom out 2.6 times further. Blooms start anywhere, and on the floor their colour pools in the deep. Higher layers are more solid. Far less grain and sharper outlines, so the snowflakes' shapes read."
+  "asked": "Remove the fish, currents, music, colour tab and info bars. Let the sea floor go much deeper and shift like dunes; let the peaks grow higher. Let me zoom out a lot more. Colour effects everywhere, flowing into the sea aware of the depths; snowflakes on the peaks should stand out. Then: it looks compressed and not detailed enough; turn the graininess down a lot. And the snowflakes' base colours shouldn't be that blue: an extension of the sea floor's colours, coloured by the effects.",
+  "changed": "Only three buttons remain. The floor goes twelve levels down and its pieces slide downwind; the rock travels faster. You can zoom out 2.6 times further. Blooms start anywhere, and on the floor their colour pools in the deep. Higher layers are more solid. Far less grain and sharper outlines, so the snowflakes' shapes read. The layers are silver like the floor, from graphite to near white; colour comes only from the blooms."
  }
 ]
