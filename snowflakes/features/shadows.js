@@ -9,7 +9,7 @@
 // height or above, and a snowflake of many layers stands out of the screen.
 
 (() => {
-  const REACH = 0.3;                  // a layer's shadow falls this far from it, spacings, for each tier it stands above the surface
+  const REACH = 0.55;                 // a layer's shadow falls this far from it, spacings, for each tier it stands above the surface
   const GRAINS = 1.5;                 // how solid a shadow is: this times the blurred outline is the share of grains it darkens
 
   World.add({

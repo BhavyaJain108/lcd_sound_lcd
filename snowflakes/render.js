@@ -652,7 +652,9 @@ const Render = (() => {
         this.count = count;
       },
       use() { gl.useProgram(p.prog); return u; },
-      draw(c) {
+      // (box: where on the surface everything in the set lies, [left, top, right, bottom] in spacings; then only the
+      // wrapped copies of the vessel in which that is on screen are drawn)
+      draw(c, box = null) {
         if (!this.count) return;
         gl.useProgram(p.prog);
         gl.uniform2f(u.uPerSpacing, 2 * c.unit / c.W, 2 * c.unit / c.H);
@@ -663,7 +665,9 @@ const Render = (() => {
         if (u.uLayers) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, c.layers); gl.uniform1i(u.uLayers, 0); }
         gl.bindVertexArray(vao);
         for (let k = 0; k < R.ncopies; k++) {
-          gl.uniform2f(u.uOrigin, R.copies[k * 2], R.copies[k * 2 + 1]);
+          const ox = R.copies[k * 2], oy = R.copies[k * 2 + 1];
+          if (box && (box[2] < ox || box[0] > ox + c.view[0] || box[3] < oy || box[1] > oy + c.view[1])) continue;
+          gl.uniform2f(u.uOrigin, ox, oy);
           gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.count);
         }
       },

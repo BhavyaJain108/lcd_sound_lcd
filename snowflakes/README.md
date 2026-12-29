@@ -328,6 +328,16 @@ work removed.
 
 ## Lately
 
+- **Higher peaks, a much deeper floor, and a tone for each level.** One spot
+  of the floor can now go twelve levels down (`DEEP.levels`) and a mound or a
+  terrace nine or ten up (`HIGH`); neighbours overlap, so it goes further
+  still. Hollows narrow as they go down and peaks as they go up. A level now
+  has a tone (`TONE` in `features/ground.js`): the deeper, the more of its
+  grains are black and the fainter its lit edges; the higher, the more are
+  silver. Zoomed out, the lit edges and the silver fade to 30%, so the floor
+  stays dark from far off. Towers of snowflakes stand higher too (`REACH` in
+  `features/shadows.js`: 0.55 spacings a tier).
+
 - **Nothing sits over the picture** but three buttons: the hint and status
   bars are gone, and so are the fish, the currents, the sound and the colour
   panel.
