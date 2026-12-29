@@ -9,7 +9,8 @@ show any of them running in a frame. The exported copies are not committed;
 they are in git already.
 
 Step 0 has no commit: it is the original sheet, shown on grey so that the
-handwriting on it can be read.
+handwriting on it can be read. A step with a "page" shows that page (one of the
+demos) instead of the main one. Each step's time is its commit's.
 
 Run from anywhere:  python3 snowflakes/tools/build_history.py
 """
@@ -60,18 +61,29 @@ def main():
             (dest / "index.html").write_text(SHEET_PAGE)
             shutil.copy(ROOT / "source" / "Snowflake_1.png", dest / "sheet.png")
             continue
+        step["time"] = git("log", "-1", "--format=%ad", "--date=format:%-d %b %H:%M", step["commit"]).decode().strip()
         names = git("ls-tree", "-r", "--name-only", f"{step['commit']}:snowflakes").decode().split("\n")
+        # a step may show one of the demo pages instead of the main one: then it needs that demo's folder
+        # and the few scripts of the main page that the demo borrows
+        demo = step["page"].rsplit("/", 1)[0] + "/" if "page" in step else None
         for name in names:
             # the page and its scripts, in whatever folders the page keeps them (features/ and the like),
             # but not the tests, the tools or this viewer; the cut-out layers are the same in every
             # version, so they are shared
             if not name.endswith((".html", ".js")) or name in ("layers.js", "sheet.html"):
                 continue
-            if name.split("/")[0] in ("tests", "tools", "history", "source", "layers", "demos"):
+            if demo:
+                if not name.startswith(demo) and name not in ("shapes.js", "chemistry.js", "sim.js"):
+                    continue
+            elif name.split("/")[0] in ("tests", "tools", "history", "source", "layers", "demos"):
                 continue
             text = git("show", f"{step['commit']}:snowflakes/{name}").decode()
             if name == "index.html":
                 text = text.replace('<script src="layers.js"></script>', '<script src="../../layers.js"></script>')
+            elif name == "render.js":
+                text = text.replace("script.src = 'layers.js';", "script.src = '../../layers.js';")       # (fetched only when asked for)
+            elif demo and name.endswith("index.html"):
+                text = text.replace('src="../../layers.js"', 'src="../../../../layers.js"')
             (dest / name).parent.mkdir(parents=True, exist_ok=True)
             (dest / name).write_text(text)
         print(f"{n:02d}  {step['commit']}  {step['title']}")

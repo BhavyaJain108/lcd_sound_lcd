@@ -1,72 +1,80 @@
 [
-  {
-    "commit": null,
-    "time": "the start",
-    "title": "The sheet",
-    "asked": "Work with these snowflakes that I created.",
-    "changed": "Nine drawings on a transparent sheet, with handwritten instructions in black ink that only show against a lighter background: states and transitions, energy, a chain reaction, a metallic finish, a buzzing surround."
-  },
-  {
-    "commit": "1f37feb",
-    "time": "18:38",
-    "title": "First build",
-    "asked": "The handwritten brief on the sheet.",
-    "changed": "The five base drawings cut out and stacked into eleven states. A grid of squares, one snowflake each, with a metallic finish and a buzzing halo. A spark in the centre sets off a chain reaction until every square is the full snowflake, then it resets. White rings mark each change."
-  },
-  {
-    "commit": "2233754",
-    "time": "21:43",
-    "title": "No circles, static everywhere",
-    "asked": "I don't like the circles coming out. The whole screen should have the static, no black spots, and it can all start one colour as snowflakes start to appear.",
-    "changed": "Rings and hard circular edges replaced by a soft fade from the centre. Static covers the whole screen. It opens as plain blue static, then snowflakes appear in it."
-  },
-  {
-    "commit": "f17a9a9",
-    "time": "22:06",
-    "title": "A reaction, not a formula",
-    "asked": "Start in one of the map colours. Get rid of the box positioning; overlap is fine. Energy should keep depleting so it never ends up all at the top level. More triggering. Tiny random bursts of energy forever. No floating, but they can appear anywhere, as the decay of a high-energy state.",
-    "changed": "No grid: snowflakes sit at scattered spots, sizes and angles. The energy model is flipped so that extra layers are stored energy that drains away. A snowflake that sheds layers throws them off as a new snowflake nearby. Small bursts of energy keep landing, so it never settles."
-  },
-  {
-    "commit": "0886b3e",
-    "time": "01:28",
-    "title": "Formal shapes, one light",
-    "asked": "Dense areas should be hit again, harder. Sizes can vary. One consistent, global light instead of a shine on each. Crowded places should crystallise and pulse for longer. Formalise my drawings into cleaner, stylised structures. Static at single-pixel size, fading to pastels and white, never black.",
-    "changed": "The five layers redrawn as exact eightfold geometry. Drawing moved to the graphics card: every snowflake lit by one shared light on a slow arc, static at one pixel per grain from deep colour to white. Crowded snowflakes crystallise, store heat and pulse it back, joined by thin lines."
-  },
-  {
-    "commit": "182781e",
-    "time": "01:54",
-    "title": "Fuzzy, small, jagged",
-    "asked": "Make them close to the fuzzy texture instead of metallic. Remove those dark crystal lines. Make everything a lot smaller and more blurred, like a very jagged rock forming and disappearing out of the static.",
-    "changed": "Snowflakes are now made of grain like the static, not shaded as metal. Crystal lines removed. Everything at a much finer scale, with outlines blurred and broken into jagged facets."
-  },
-  {
-    "commit": "094c79b",
-    "time": "02:07",
-    "title": "Weathered, clustered, light through water",
-    "asked": "Fade, texturise and disperse the edges of the original structures even more. Even smaller. Energy should hit in smaller groupings and disperse more strongly, so only portions of the screen crystallise. The light should feel like light shone through rippling water, not a sweep.",
-    "changed": "Each shape is blurred, eaten into by noise and given a scatter of specks before it is used. Energy lands on a few groups and fades fast; starved crystals break up, so only parts of the screen stay active. The light becomes bright threads rippling across everything."
-  },
-  {
-    "commit": "e515a9c",
-    "time": "02:17",
-    "title": "Two make a third",
-    "asked": "The light should only reflect off the snowflakes, not the bare screen. If two appear, a third should be very likely, but then the first two lose some of their potential to ignite more: tightly packed small crystal structures that keep spawning but spread slowly as they grow.",
-    "changed": "The rippling light shows only where it crosses a snowflake. Two close snowflakes now spawn a third beside them in a tight triangle, spending most of their own potential, so structures pack tightly and spread more slowly the larger they get."
-  },
-  {
-    "commit": "a5551c5",
-    "time": "02:18",
-    "title": "Always green",
-    "asked": "Make it green to start, always.",
-    "changed": "Every run opens as green static with the green burst appearing in it."
-  },
-  {
-    "commit": "fd3789e",
-    "time": "02:31",
-    "title": "Same grain, and rock",
-    "asked": "Far too much shine, and it sits on top instead of reflecting off the raised structures. The snowflakes need to be the same grain as the background, just the most solid colour at the centres of the lines. Too much colour blur around each one. Let bigger snowflakes appear. Solid structures should stay longer, like rock that doesn't move for a while.",
-    "changed": "Snowflakes use the background's own grain, solid only along the centres of their lines. The light is a faint glint off slopes of the relief, nothing laid on top. No pool of colour around each one. About one in ten is more than twice the size. Solid snowflakes harden into rock that holds still for a while before crumbling."
-  }
+ {
+  "commit": null,
+  "time": "the start",
+  "title": "The sheet",
+  "asked": "Work with these snowflakes that I created.",
+  "changed": "Nine drawings on a transparent sheet, with handwritten instructions in black ink that only show against a lighter background: states and transitions, energy, a chain reaction, a metallic finish, a buzzing surround."
+ },
+ {
+  "commit": "1f37feb",
+  "time": "18:38",
+  "title": "First build",
+  "asked": "The handwritten brief on the sheet.",
+  "changed": "The five base drawings cut out and stacked into eleven states. A grid of squares, one snowflake each, with a metallic finish and a buzzing halo. A spark in the centre sets off a chain reaction until every square is the full snowflake, then it resets. White rings mark each change."
+ },
+ {
+  "commit": "f17a9a9",
+  "time": "",
+  "title": "A reaction, not a formula",
+  "asked": "No circles, static everywhere, start in one colour. Then: get rid of the box positioning, let them overlap, make energy drain on net, more triggering, and keep injecting tiny bursts so the patterns never end.",
+  "changed": "No grid: snowflakes sit at scattered spots, sizes and angles and can overlap. Complexity is stored energy that drains away, sheds set off neighbours in chains, and small random bursts keep it going for ever."
+ },
+ {
+  "commit": "a5551c5",
+  "time": "",
+  "title": "Grain out of green static",
+  "asked": "Formalise my drawings. Make them fuzzy like the static, not metallic; a lot smaller, blurred and jagged, like rock forming and disappearing out of the static. Light like through rippling water. Two that appear should make a third. Always start green.",
+  "changed": "The layers were redrawn as exact geometry, then weathered into grain like the static. Small jagged clumps form in tight groups and dissolve, lit as if through rippling water, on green static."
+ },
+ {
+  "commit": "961012d",
+  "time": "",
+  "title": "Rocks on a sea, with depth",
+  "asked": "Float over a much larger surface, already full of coral. Zoom far out onto large rocks packed with snowflakes; let me zoom and move. Layers should cast shadows so structures come out of the screen. Give the open water depth, shown only by its edges.",
+  "changed": "A wrap-around surface that the camera floats over, with large rock masses made of thousands of tiny snowflakes. Zoom and arrow keys. Layers stand in tiers and cast shadows; the green floor has contours whose edges are lit or shaded."
+ },
+ {
+  "commit": "0afba4f",
+  "time": "",
+  "title": "Demo: a gradient like oil",
+  "asked": "Demo one of my saved gradients pouring out of the snowflakes, again and again, then a version that flows like oil. Respect the height, the shadows and the shape of each snowflake. Run the gradient there and back.",
+  "changed": "A separate page with one rock. Oil wells out of every snowflake, runs along its strokes and down its layers, and marbles; taller layers stand above it and shadow it. Keys 1 to 8 switch between the eight saved gradients.",
+  "page": "demos/oil/index.html"
+ },
+ {
+  "commit": "492b292",
+  "time": "",
+  "title": "An ocean where corals burst",
+  "asked": "Add new things to the world and make it modular. Change the joker colours to an ocean of blues and whites. Let corals burst with the two gradient effects, stain the sea, dissolve slowly into the water, and have nearly all the snowflakes going through one.",
+  "changed": "Blue water with navy, ice and white rock. Fish, currents, sound and arcs were added as switchable features (L), and a panel to pick colours (P). Corals burst into gradients that pour or flow like oil, stain the sea in wide wavy bands and dissolve; most of the rock in view is always bursting."
+ },
+ {
+  "commit": "50812f0",
+  "time": "",
+  "title": "Reels, beams and a datamosh",
+  "asked": "Use the colour scheme of every reel in this video. Colours should beam out like in this clip. Datamosh the reels in: not pixelly, not a layer on top; look up what datamoshing really is. Let the ground evolve and take colour too.",
+  "changed": "Corals burst in 271 colour schemes cut from the reels, mostly as beams: solid colours stepping outward ring by ring. Reels wash in as waves, inside which the picture is held and dragged by the motion under it. The ground's layers grow, shed and take colour."
+ },
+ {
+  "commit": "948da5c",
+  "time": "",
+  "title": "Travelling rocks",
+  "asked": "Remove the datamoshing. Make the snowflakes grow, spread and move a lot faster. Keep growth to the dense regions, but let borders grow on one side and wear away on another so these things travel on the sea floor.",
+  "changed": "The datamosh is gone; the reels' colour schemes stay. The reaction runs about six times busier. The ground under the rock drifts, so each mass takes new ground ahead of it, loses it behind, and travels."
+ },
+ {
+  "commit": "63e30ef",
+  "time": "",
+  "title": "A dark silver floor",
+  "asked": "Make it render faster. Give the floor a really dark, silvery, shiny tint. Floor changes should appear like movements in the sand. Don't make the snowflakes flash. Make the towers three times as tall.",
+  "changed": "About 60% less work per frame. The floor is near-black silver with a slow sheen and bright edges. Ground changes swell up or sink away at each spot's own moment. Nothing flashes on a beat. Shadows fall three times as far."
+ },
+ {
+  "commit": "4f6841d",
+  "time": "",
+  "title": "Now: colour on a deep floor",
+  "asked": "Remove the fish, currents, music, colour tab and info bars. Let the sea floor go much deeper and shift like dunes; let the peaks grow higher. Let me zoom out a lot more. Colour effects everywhere, flowing into the sea aware of the depths; snowflakes on the peaks should stand out.",
+  "changed": "Only three buttons remain. The floor goes twelve levels down and its pieces slide downwind; the rock travels faster. You can zoom out 2.6 times further. Blooms start anywhere, and on the floor their colour pools in the deep. Higher layers are more solid."
+ }
 ]

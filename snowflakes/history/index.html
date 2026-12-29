@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Snowflakes, step by step</title>
-<meta name="claude:search" content="A step-by-step viewer for a generative snowflake animation as it changed over one day. A list on the left names each version with what was asked for and what changed; the chosen version runs live in a frame on the right. Use the list, the Back and Next buttons or the arrow keys to move between the original hand-drawn sheet and nine versions, from a grid of metallic snowflakes to small grainy structures forming out of static.">
+<meta name="claude:search" content="A step-by-step viewer for a generative snowflake animation as it changed over a week. A list on the left names each version with what was asked for and what changed; the chosen version runs live in a frame on the right. Use the list, the Back and Next buttons or the arrow keys to move between the original hand-drawn sheet and every significant version since: from a grid of metallic snowflakes, through grainy rock on green water, gradients pouring over corals, a datamosh that came and went, to travelling rocks on a deep dark silver sea floor.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   /* One dark world, to match what it shows: a list of steps beside the running version. */
@@ -29,13 +29,14 @@
   header p { margin: 4px 0 0; color: var(--text-quiet); font-size: 13px; }
 
   ol { list-style: none; margin: 0; padding: 8px 0; overflow-y: auto; flex: 1; min-height: 0; }
-  li button { display: grid; grid-template-columns: 26px 1fr auto; gap: 4px 8px; align-items: baseline; width: 100%;
+  li button { display: grid; grid-template-columns: 26px 1fr; gap: 4px 8px; align-items: baseline; width: 100%;
               padding: 9px 20px; border: 0; border-left: 3px solid transparent; background: none; color: inherit;
               font: inherit; text-align: left; cursor: pointer; }
   li button:hover { background: rgba(255, 255, 255, 0.04); }
   li button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   li .number, li .time { font: 12px var(--font-label); color: var(--text-quiet); font-variant-numeric: tabular-nums; }
   li .title { color: var(--text-strong); }
+  li .time { grid-column: 2; margin-top: -3px; }
   li[aria-current="step"] button { border-left-color: var(--accent); background: rgba(143, 214, 140, 0.08); }
   li[aria-current="step"] .number { color: var(--accent); }
   li .detail { grid-column: 2 / -1; display: none; }
@@ -100,7 +101,7 @@ const back = document.getElementById('back'), next = document.getElementById('ne
 const narrow = document.getElementById('narrow-detail');
 let current = -1;
 
-const folder = n => `versions/${String(n).padStart(2, '0')}/index.html`;
+const folder = n => `versions/${String(n).padStart(2, '0')}/${STEPS[n].page || 'index.html'}`;
 
 function detail(step) {
   const wrap = document.createDocumentFragment();
@@ -129,7 +130,7 @@ STEPS.forEach((step, n) => {
   list.append(li);
 });
 document.getElementById('summary').textContent =
-  `The original sheet, then ${STEPS.length - 1} versions from one day. Each one runs live.`;
+  `The original sheet, then ${STEPS.length - 1} versions in the order they were made. Each one runs live.`;
 
 function show(n, quiet) {
   n = Math.max(0, Math.min(STEPS.length - 1, n));
